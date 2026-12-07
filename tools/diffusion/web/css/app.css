@@ -202,7 +202,7 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
 .trk.over{background:#22252b}
 .trk.off{opacity:.45}
 .cl{position:absolute;top:3px;bottom:3px;border-radius:5px;overflow:hidden;cursor:grab;color:#fff;touch-action:none;user-select:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
-.cl.sel{box-shadow:inset 0 0 0 2px #fff}
+.cl.sel{box-shadow:inset 0 0 0 2px #fff;margin:0;display:block}
 .cl .lb{position:absolute;left:8px;top:3px;right:8px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none;z-index:2}
 .cl.v{background:#2b4f78}
 .cl.v .fs{position:absolute;left:0;right:0;top:0;height:62%;display:flex;overflow:hidden;opacity:.85;pointer-events:none}
@@ -233,3 +233,37 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
 .elg{font-size:12px;font-weight:600;color:var(--mu);margin:8px 2px 0}
 .elg:first-child{margin-top:0}
 .el .sw{color:#fff}
+/* v3 — application Windows : 3D réelle, images clés, projet */
+.nle .eng{font-size:12px;color:var(--mu);padding:3px 8px;border:1px solid var(--bd);border-radius:20px;white-space:nowrap}
+.nle .eng.on{color:#9fe6b8;border-color:#2c5a3d}
+.nle .seg.nat .ib{min-width:34px}
+.drop.sm{padding:12px 8px;font-size:13px}
+.lib{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.lib:empty{display:none}
+.mc .tg{position:absolute;left:5px;bottom:28px;background:#7a3f78;color:#fff;font:700 10.5px Inter,sans-serif;padding:1px 6px;border-radius:4px;letter-spacing:.02em}
+.mc .tg.h{background:#8a6a1f}
+.rend .bar{width:min(320px,70%);height:6px;background:#2c2e33;border-radius:4px;overflow:hidden;margin:0;display:block}
+.rend .bar i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+.rend span{color:#b9bcc2;font-size:13px}
+.vw canvas{touch-action:none}
+.vw.drag canvas{cursor:grabbing}
+.vhint{font-size:11.5px;color:var(--mu);margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl .kd{position:absolute;bottom:2px;width:9px;height:9px;margin-left:-4.5px;transform:rotate(45deg);background:#ffd166;border:1px solid #3a2c00;z-index:2;pointer-events:none}
+.ka{display:grid;grid-template-columns:24px 70px minmax(0,1fr) auto;align-items:center;gap:6px;color:var(--mu);font-size:12.5px}
+.ka output{font-variant-numeric:tabular-nums;color:var(--tx);min-width:3.4em;text-align:right;white-space:nowrap}
+.ka input[type=range]{padding:0;border:0;background:transparent;accent-color:#e6e7e9;min-height:24px}
+.nle .kb{width:22px;min-height:22px!important;height:22px;padding:0!important;border:0!important;background:transparent!important;color:#5a5d64;display:grid;place-items:center}
+.nle .kb svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4}
+.nle .kb.anim{color:#c9a447}
+.nle .kb.on{color:#ffd166}.nle .kb.on svg{fill:#ffd166}
+.knav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.knav select{flex:1;min-width:120px}
+.nle .chk{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--mu)}
+.nle .chk input{width:auto;min-height:0}
+.fl{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#a3a6ad}
+.fl input{font:14px Inter,sans-serif;color:#e6e7e9;background:#141517;border:1px solid #34363b;border-radius:6px;padding:8px;min-height:38px;width:100%}
+.fl .row{display:flex;gap:8px}
+.dlgb .chk{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#a3a6ad}
+.dlgb .chk input{margin-top:3px}
+.dlgb .acts{display:flex;flex-wrap:wrap;gap:8px}
+.ths div.hd{height:28px}

@@ -1,0 +1,51 @@
+# Application Windows « Omnis Diffusion » (montage et diffusion des pubs RAW, RAW 2, SHARD).
+# Résultat : OmnisDiffusionSetup-<version>.exe en artefact, et dans la release « diffusion-latest » depuis main.
+name: Omnis Diffusion (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["tools/diffusion/**", ".github/workflows/diffusion-windows.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: diffusion-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: tools/diffusion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/diffusion/package-lock.json
+      - run: npm ci
+      - run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmnisDiffusionSetup
+          path: tools/diffusion/release/*.exe
+          if-no-files-found: error
+      - name: Release « diffusion-latest »
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view diffusion-latest 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create diffusion-latest --title "Omnis Diffusion (dernier build)" --notes "Installateur Windows construit automatiquement depuis main." --prerelease
+          }
+          gh release upload diffusion-latest (Get-ChildItem release/*.exe).FullName --clobber

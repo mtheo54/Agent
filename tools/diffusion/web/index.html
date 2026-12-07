@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Omnis Diffusion</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
+<link href="css/fonts.css" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -28,21 +27,30 @@
 
 <section class="nleband" id="montage"><div class="wrap">
 <div class="mhead"><div><h2 id="edTitle">Montage</h2>
-<p class="lede">Importe ta capture brute : Claude choisit les meilleurs passages, coupe les blancs, pose l'accroche, les sous-titres, la 3D, les effets, le badge produit et l'écran final, selon le modèle gagnant et le style de tes pubs. Tu retouches ensuite comme dans un logiciel de montage.</p></div></div>
+<p class="lede">Importe ta capture brute : Claude choisit les meilleurs passages, coupe les blancs, pose l'accroche, les sous-titres, la 3D, les effets, le badge produit et l'écran final, selon le modèle gagnant et le style de tes pubs. Tu retouches ensuite comme dans un logiciel de montage : images clés, vrais modèles 3D, export MP4 image par image.</p></div></div>
 <div class="nle" id="ed">
 <div class="ntop">
+<div class="seg nat" role="group" aria-label="Projet" id="projBtns"><button class="ib" id="bOpen" title="Ouvrir un projet (Ctrl+O)" aria-label="Ouvrir un projet"></button><button class="ib" id="bSave" title="Enregistrer le projet (Ctrl+S)" aria-label="Enregistrer le projet"></button></div>
 <input id="pName" class="pname" aria-label="Nom du montage" value="Montage sans titre">
 <div class="seg" role="group" aria-label="Format"><button data-r="9:16" aria-pressed="true">9:16</button><button data-r="16:9" aria-pressed="false">16:9</button></div>
 <span class="sp"></span>
+<span class="eng" id="engine"></span>
 <button class="ib" id="bUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler"></button><button class="ib" id="bRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"></button>
+<button class="ib" id="bSet" title="Réglages de l'application" aria-label="Réglages" hidden></button>
 <button class="nb ai" id="aiOpen"></button>
 <button class="nb pri" id="bExport"></button>
 </div>
 <div class="nleft">
-<div class="tabs" role="tablist"><button role="tab" data-tab="pMedia" aria-selected="true">Médias</button><button role="tab" data-tab="pEl" aria-selected="false">Éléments</button><button role="tab" data-tab="pAi" aria-selected="false">Claude</button></div>
+<div class="tabs" role="tablist"><button role="tab" data-tab="pMedia" aria-selected="true">Médias</button><button role="tab" data-tab="p3d" aria-selected="false">3D</button><button role="tab" data-tab="pEl" aria-selected="false">Éléments</button><button role="tab" data-tab="pAi" aria-selected="false">Claude</button></div>
 <div class="pane" id="pMedia">
-<label class="drop" id="drop" for="file">Glisse tes captures, sons ou images<br><span>ou clique pour choisir</span><input type="file" id="file" multiple accept="video/*,image/*,audio/*" hidden></label>
+<label class="drop" id="drop" for="file">Glisse tes captures, sons, images ou modèles 3D<br><span>ou clique pour choisir</span><input type="file" id="file" multiple accept="video/*,image/*,audio/*,.glb,.gltf,.obj,.fbx,.stl,.ply,.usdz,.hdr" hidden></label>
 <div class="grid" id="bin"></div>
+</div>
+<div class="pane" id="p3d" hidden>
+<label class="drop sm" id="drop3" for="file3">Importe un vrai modèle 3D<br><span>GLB, GLTF, FBX, OBJ, STL, PLY, USDZ · ou une HDRI (.hdr) pour l'éclairage</span><input type="file" id="file3" multiple accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.usdz,.hdr" hidden></label>
+<div class="lib" id="lib3"></div>
+<div class="els" id="els3"></div>
+<p class="note">Astuce : un modèle exporté de Blender en GLB garde ses matières et ses animations. Les modèles sont recentrés et mis à l'échelle tout seuls.</p>
 </div>
 <div class="pane" id="pEl" hidden><div class="els" id="els"></div></div>
 <div class="pane" id="pAi" hidden>
@@ -53,16 +61,17 @@
 <div class="lab">Rushes à utiliser</div><div id="aiRush" class="rush"></div>
 <label>Style de tes pubs<textarea id="aiStyle" rows="5"></textarea></label>
 <button class="nb" id="refBtn">Apprendre le style d'une pub existante</button><input type="file" id="refFile" accept="video/*" hidden>
-<label>Consigne pour ce montage<textarea id="aiNote" rows="2" placeholder="Ex. : insiste sur le passage à 0:12"></textarea></label>
+<label>Consigne pour ce montage<textarea id="aiNote" rows="2" placeholder="Ex. : insiste sur le passage à 0:12, mets le logo 3D au début"></textarea></label>
 <button class="nb ai big" id="aiGo"></button>
 <div class="aist" id="aiSt" role="status"></div>
 </div></div>
 </div>
 <div class="nview">
-<div class="vw" id="vw"><canvas id="cv" width="1080" height="1920"></canvas><div class="rend" id="rend" hidden><b id="rendPc">0 %</b><span>Rendu en cours, la vidéo est lue en temps réel</span><button class="nb" id="rendStop">Annuler</button></div></div>
+<div class="vw" id="vw"><canvas id="cv" width="1080" height="1920"></canvas><div class="rend" id="rend" hidden><b id="rendPc">0 %</b><div class="bar"><i id="rendBar"></i></div><span id="rendSt">Rendu image par image</span><button class="nb" id="rendStop">Annuler</button></div></div>
 <div class="tp">
 <button class="ib" id="tStart" aria-label="Début"></button><button class="ib" id="tPrev" aria-label="Image précédente"></button><button class="ib play" id="play" aria-label="Lecture"></button><button class="ib" id="tNext" aria-label="Image suivante"></button><button class="ib" id="tEnd" aria-label="Fin"></button>
 <span class="tc"><b id="tc">00:00:00:00</b> / <span id="td">00:00:00:00</span></span>
+<span class="vhint" id="vhint">Glisse pour déplacer · Maj+glisse pour tourner · molette pour l'échelle</span>
 <button class="ib" id="safe" aria-pressed="false" title="Zones de l'interface TikTok / Shorts" aria-label="Zones de sécurité"></button>
 </div>
 </div>
@@ -76,16 +85,22 @@
 <span class="sp"></span>
 <span class="hint" id="edMsg" role="status"></span>
 <span class="sp"></span>
-<button class="ib" id="zOut" aria-label="Dézoomer">−</button><input type="range" id="zoom" min="10" max="220" value="60" aria-label="Zoom de la timeline"><button class="ib" id="zIn" aria-label="Zoomer">+</button>
+<button class="ib" id="zOut" aria-label="Dézoomer">−</button><input type="range" id="zoom" min="10" max="320" value="60" aria-label="Zoom de la timeline"><button class="ib" id="zIn" aria-label="Zoomer">+</button>
 </div>
 <div class="tlw">
 <div class="ths" id="ths"></div>
-<div class="tls" id="tls"><div class="tli" id="tli"><div class="ruler" id="ruler"></div><div class="trk h40" data-t="x"></div><div class="trk h40" data-t="t"></div><div class="trk h40" data-t="e"></div><div class="trk h64" data-t="v"></div><div class="trk h44" data-t="m"></div><div class="ph1" id="ph"></div></div></div>
+<div class="tls" id="tls"><div class="tli" id="tli"><div class="ruler" id="ruler"></div><div class="trk" data-t="x"></div><div class="trk" data-t="t"></div><div class="trk" data-t="e"></div><div class="trk" data-t="d"></div><div class="trk" data-t="v"></div><div class="trk" data-t="m"></div><div class="ph1" id="ph"></div></div></div>
 </div>
 </div>
 </div>
-<p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper au curseur · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> effacer et refermer · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Maj</kbd>+<kbd>←</kbd> <kbd>→</kbd> une seconde · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler · la 3D et les effets réagissent au son de la piste vidéo ou de la musique</p>
+<p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper · <kbd>K</kbd> image clé sur la position · <kbd>J</kbd> <kbd>L</kbd> image clé précédente / suivante · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> refermer le trou · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliquer · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler</p>
 <div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
+<div class="dlg" id="setDlg" hidden><div class="dlgb"><h3>Réglages de l'application</h3>
+<label class="fl">Clé API Claude<input type="password" id="setKey" placeholder="sk-ant-… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>
+<p class="note" id="setKeySt"></p>
+<label class="fl">Dossier surveillé (captures brutes)<span class="row"><input id="setWatch" readonly placeholder="Aucun"><button class="nb" id="setPick">Choisir…</button></span></label>
+<label class="chk"><input type="checkbox" id="setAuto"> Monter automatiquement chaque nouvelle capture avec Claude, l'exporter dans « Montages » et la placer sur le prochain créneau libre</label>
+<div class="acts"><button class="nb pri" id="setOk">Enregistrer</button><button class="nb" id="setClose">Fermer</button></div></div></div>
 </div></section>
 
 <section class="band alt" id="selection"><div class="wrap">
@@ -128,8 +143,6 @@
 <footer class="band"><div class="wrap">Aperçu de l'interface avec des vidéos d'exemple sur RAW, RAW 2 et SHARD. Seuils, produits et montage en cours mémorisés dans ce navigateur ; les fichiers importés restent sur ton appareil.</div></footer>
 
 <script src="js/app.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/fx3d.js"></script>
-<script src="js/montage.js"></script>
+<script src="js/editor.js"></script>
 </body>
 </html>

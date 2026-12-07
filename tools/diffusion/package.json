@@ -1,0 +1,58 @@
+{
+  "name": "omnis-diffusion",
+  "productName": "Omnis Diffusion",
+  "version": "0.3.0",
+  "description": "Montage et diffusion automatique des pubs RAW, RAW 2 et SHARD",
+  "main": "electron/main.cjs",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "dist:win": "node build.mjs && electron-builder --win nsis --x64 --publish never",
+    "watch": "node build.mjs --watch"
+  },
+  "build": {
+    "appId": "fr.omnis.diffusion",
+    "productName": "Omnis Diffusion",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "web/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "artifactName": "OmnisDiffusionSetup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Omnis Diffusion"
+    },
+    "fileAssociations": [
+      {
+        "ext": "omnis",
+        "name": "Projet Omnis Diffusion"
+      }
+    ],
+    "asarUnpack": []
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "@fontsource/archivo": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "mediabunny": "^1.66.5",
+    "opentype.js": "^2.0.0",
+    "three": "^0.187.0"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  },
+  "author": "Omnis"
+}

@@ -1,0 +1,477 @@
+/* Omnis Diffusion — suite de montage. Point d'entrée : interface, timeline, inspecteur à images clés, viewport, export, Claude. */
+import { $, esc, clamp, FPS, fr, tcode, short, icon, EASE_N } from './util.js';
+import { S, TRACKS, KTR, CLS, KN, animOf, mBy, cBy, dur, add, val, setProp, toggleKey, hasKeyAt, keyTimes, PRESETS, applyPreset, snap, undo, redo, clearHist } from './state.js';
+import { OD, prod, peakAt, addDemo, importFile, kindOf } from './media.js';
+import { render, D3N } from './draw.js';
+import * as G from './gl.js';
+import { exportVideo } from './export.js';
+import * as AI from './ai.js';
+
+const cv = $('cv'), ctx = cv.getContext('2d');
+const NAT = window.odNative || null;
+const msg = s => { $('edMsg').textContent = s; $('edMsg').title = s; };
+let boxes = [], last = 0, svT;
+
+/* ---------- icônes ---------- */
+[['bUndo', 'undo'], ['bRedo', 'redo'], ['tStart', 'start'], ['tPrev', 'prev'], ['tNext', 'next'], ['tEnd', 'end'], ['toolSel', 'sel'], ['toolBlade', 'blade'], ['snapT', 'magnet'], ['bSplit', 'split'], ['bDel', 'trash'], ['safe', 'safe'], ['bOpen', 'open'], ['bSave', 'save'], ['bSet', 'gear']].forEach(([id, n]) => $(id).innerHTML = icon(n));
+$('aiOpen').innerHTML = icon('spark') + '<span>Monter avec Claude</span>'; $('bExport').innerHTML = icon('dl') + '<span>Exporter</span>'; $('play').innerHTML = icon('play');
+if (NAT) $('bSet').hidden = false;
+
+/* ---------- sauvegarde automatique ---------- */
+const projectJSON = () => ({ v: 3, name: S.name, ratio: S.ratio, clips: S.clips, uid: S.uid, media: S.media.filter(m => !m.demo).map(m => ({ id: m.id, name: m.name, type: m.type, path: m.path || null })) });
+const save = () => { clearTimeout(svT); svT = setTimeout(() => OD().store.set('od-cut4', projectJSON()), 400); };
+
+/* ---------- lecture ---------- */
+let AC = null, master = null;
+function audio() {
+  if (!AC) { try { AC = new AudioContext(); master = AC.createGain(); master.connect(AC.destination); } catch (e) { AC = null; } }
+  if (AC && AC.state === 'suspended') AC.resume();
+  S.media.forEach(m => { if (AC && m.el && m.type !== 'image' && !m.gain) { try { const s = AC.createMediaElementSource(m.el); m.gain = AC.createGain(); s.connect(m.gain); m.gain.connect(master); } catch (e) { } } });
+}
+function sync() {
+  const want = new Map();
+  S.clips.forEach(c => { const m = c.m && mBy(c.m); if (m && m.el && m.type !== 'image' && S.t >= c.s && S.t < c.s + c.l && S.on[c.tr]) want.set(m.el, { t: c.i + S.t - c.s, vol: (c.vol ?? 1) * (c.fade ? clamp(Math.min(S.t - c.s, c.s + c.l - S.t) / c.fade, 0, 1) : 1) }); });
+  S.media.forEach(m => {
+    if (!m.el || m.type === 'image') return; const w = want.get(m.el), el = m.el;
+    if (!w || !S.playing) { if (!el.paused) el.pause(); if (w && !el.seeking && Math.abs(el.currentTime - w.t) > .04) el.currentTime = w.t; return; }
+    if (m.gain) m.gain.gain.value = w.vol; else el.volume = clamp(w.vol, 0, 1);
+    if (Math.abs(el.currentTime - w.t) > .25) el.currentTime = w.t; if (el.paused) el.play().catch(() => { });
+  });
+}
+function frame() { boxes = render(ctx, S.t); sync(); $('tc').textContent = tcode(S.t); $('td').textContent = tcode(dur()); }
+function setPlay(p) { S.playing = p; $('play').innerHTML = icon(p ? 'pause' : 'play'); $('play').setAttribute('aria-label', p ? 'Pause' : 'Lecture'); if (p) { audio(); if (S.t >= dur() - .02) S.t = 0; last = performance.now(); requestAnimationFrame(tick); } else frame(); }
+function tick(now) { if (!S.playing) return; S.t += (now - last) / 1000; last = now; const D = dur(); if (S.t >= D) { S.t = D; setPlay(false); } frame(); ph(); if (S.selId) insLive(); requestAnimationFrame(tick); }
+function ph() { const x = S.t * S.pps; $('ph').style.left = x + 'px'; const s = $('tls'); if (S.playing && (x > s.scrollLeft + s.clientWidth - 60 || x < s.scrollLeft)) s.scrollLeft = x - 60; }
+const seek = v => { S.t = clamp(fr(v), 0, Math.max(dur(), 0)); ph(); if (!S.playing) frame(); insLive(); };
+
+/* ---------- timeline ---------- */
+function renderHeads() {
+  $('ths').innerHTML = '<div class="hd"></div>' + TRACKS.map(T => `<div style="height:${T.h}px"><span>${T.n}</span><button class="ib${S.on[T.t] ? '' : ' off'}" data-tk="${T.t}" aria-pressed="${!S.on[T.t]}" aria-label="${T.ic === 'eye' ? 'Masquer' : 'Couper le son'} : ${T.n}">${icon(T.ic)}</button></div>`).join('');
+  document.querySelectorAll('.trk').forEach(tr => tr.style.height = TRACKS.find(T => T.t === tr.dataset.t).h + 'px');
+}
+$('ths').addEventListener('click', e => { const b = e.target.closest('[data-tk]'); if (!b) return; S.on[b.dataset.tk] = !S.on[b.dataset.tk]; renderHeads(); renderClips(); frame(); });
+function strip(c, m, w) {
+  if (!m.thumbs || !m.thumbs.length) return ''; const th = 38, tw = Math.round(th * (m.demo || !m.el || !m.el.videoWidth ? 16 / 9 : m.el.videoWidth / m.el.videoHeight)), n = Math.min(80, Math.ceil(w / tw)); let h = '';
+  for (let k = 0; k < n; k++) { const s = c.i + (k * tw) / S.pps; let best = m.thumbs[0]; for (const o of m.thumbs) { if (o.t <= s) best = o; else break; } h += `<img src="${best.u}" style="width:${tw}px" alt="">`; }
+  return `<div class="fs">${h}</div>`;
+}
+function wave(c, m, w, hh) { if (!m.peaks) return ''; let d = ''; const st = Math.max(2, Math.ceil(w / 900)); for (let x = 0; x < w; x += st) { const a = Math.max(.04, peakAt(m, c.i + x / S.pps)) * hh * .48; d += `M${x} ${hh / 2 - a}V${hh / 2 + a}`; } return `<svg class="wf" viewBox="0 0 ${Math.max(1, w)} ${hh}" preserveAspectRatio="none"><path d="${d}" stroke="rgba(255,255,255,.55)" stroke-width="${st * .6}"/></svg>`; }
+const label = c => { const m = c.m && mBy(c.m); return c.k === 'd3' ? `${D3N[c.k3]}${c.k3 === 'texte' ? ' · ' + (c.txt || prod(c).n) : c.k3 === 'modele' && m ? ' · ' + m.name : ''}` : c.k === 'fx' ? `${G.FXN[c.fxk]} · ${c.amt} %` : c.k === 'gen' ? `Fond génératif · ${c.mode}` : m ? m.name : c.k === 'text' ? c.txt : c.k === 'badge' ? (c.txt || prod(c).n) : c.k === 'cta' ? `Écran final · ${prod(c).n}` : KN[c.k]; };
+function renderClips() {
+  document.querySelectorAll('.trk').forEach(tr => {
+    tr.style.setProperty('--pps', S.pps); tr.classList.toggle('off', !S.on[tr.dataset.t]);
+    /* les clips qui se chevauchent sur une même piste sont empilés en sous-couches */
+    const cs = S.clips.filter(c => c.tr === tr.dataset.t).sort((a, b) => a.s - b.s), ends = [], lane = new Map();
+    cs.forEach(c => { let i = ends.findIndex(e => e <= c.s + 1e-3); if (i < 0) { i = ends.length; ends.push(0); } ends[i] = c.s + c.l; lane.set(c.id, i); });
+    const nL = Math.max(1, ends.length), lh = 100 / nL;
+    tr.innerHTML = cs.map(c => {
+      const m = c.m && mBy(c.m), w = Math.max(4, c.l * S.pps), pos = nL > 1 ? `top:calc(${lane.get(c.id) * lh}% + 2px);height:calc(${lh}% - 3px);bottom:auto;` : '';
+      const inner = (c.k === 'video' && m ? strip(c, m, w) + wave(c, m, w, 24) : '') + (c.k === 'audio' && m ? wave(c, m, w, 30) : '') + keyTimes(c).map(k => `<i class="kd" style="left:${k * S.pps}px"></i>`).join('');
+      return `<div class="cl ${CLS[c.k]}${c.id === S.selId ? ' sel' : ''}" data-id="${c.id}" style="${pos}left:${c.s * S.pps}px;width:${w}px">${inner}<span class="lb">${esc(label(c))}</span><i class="hl"></i><i class="hr"></i></div>`;
+    }).join('');
+  });
+}
+function renderTL() {
+  const D = Math.max(dur() + 8, 30), major = S.pps >= 120 ? 1 : S.pps >= 50 ? 2 : S.pps >= 25 ? 5 : 10; $('tli').style.width = D * S.pps + 'px'; let r = '';
+  for (let s = 0; s <= D; s++) { if (S.pps < 25 && s % major) continue; r += `<i style="left:${s * S.pps}px;height:${s % major ? 5 : 11}px"></i>`; if (s % major === 0) r += `<span style="left:${s * S.pps}px">${short(s)}</span>`; }
+  if (S.pps >= 120) for (let s = 0; s < D; s++) for (let f = 5; f < FPS; f += 5) r += `<i style="left:${(s + f / FPS) * S.pps}px;height:3px"></i>`;
+  $('ruler').innerHTML = r; renderClips(); ph();
+}
+function renderAll() { renderTL(); renderIns(); frame(); $('pName').value = S.name; $('edTitle').textContent = S.name !== 'Montage sans titre' ? `Montage : ${S.name}` : 'Montage'; }
+
+const tli = $('tli'); let drag = null;
+const timeAt = e => (e.clientX - tli.getBoundingClientRect().left) / S.pps;
+function snapT(v, c) { if (!S.snapOn) return fr(v); const ed = [0, S.t, ...S.clips.filter(o => o !== c).flatMap(o => [o.s, o.s + o.l])]; for (const x of ed) if (Math.abs(x - v) * S.pps < 8) return x; return fr(v); }
+tli.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.cl');
+  if (!el) { if (e.target.closest('.trk')) S.selId = null; drag = { mode: 'seek' }; seek(timeAt(e)); renderClips(); renderIns(); tli.setPointerCapture(e.pointerId); return; }
+  const c = cBy(el.dataset.id);
+  if (S.tool === 'blade') { splitAt(c, snapT(timeAt(e), null)); return; }
+  S.selId = c.id; renderClips(); renderIns(); frame();
+  drag = { mode: e.target.classList.contains('hl') ? 'l' : e.target.classList.contains('hr') ? 'r' : 'm', c, x0: e.clientX, s0: c.s, l0: c.l, i0: c.i, moved: false }; tli.setPointerCapture(e.pointerId); e.preventDefault();
+});
+tli.addEventListener('pointermove', e => {
+  if (!drag) return; if (drag.mode === 'seek') { seek(timeAt(e)); return; }
+  const c = drag.c, dx = (e.clientX - drag.x0) / S.pps; if (!drag.moved) { if (Math.abs(e.clientX - drag.x0) < 3) return; snap(); drag.moved = true; }
+  const m = c.m && mBy(c.m), maxL = m && (m.type === 'video' || m.type === 'audio') ? m.dur - c.i : 1e9;
+  if (drag.mode === 'm') {
+    let ns = Math.max(0, drag.s0 + dx); const a = snapT(ns, c), b = snapT(ns + c.l, c) - c.l; ns = Math.abs(a - ns) <= Math.abs(b - ns) ? a : b; c.s = Math.max(0, ns);
+    const over = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList && x.classList.contains('trk')); if (over && KTR[c.k].includes(over.dataset.t)) c.tr = over.dataset.t;
+  }
+  if (drag.mode === 'r') c.l = Math.max(3 / FPS, Math.min(maxL, snapT(drag.s0 + drag.l0 + dx, c) - c.s));
+  if (drag.mode === 'l') { const minS = m && (m.type === 'video' || m.type === 'audio') ? drag.s0 - drag.i0 : 0; const ns = clamp(snapT(drag.s0 + dx, c), Math.max(0, minS), drag.s0 + drag.l0 - .1); c.s = ns; c.l = drag.l0 - (ns - drag.s0); if (m) c.i = drag.i0 + (ns - drag.s0); }
+  renderClips(); if (!S.playing) frame();
+});
+const endDrag = () => { if (drag && drag.moved) { renderTL(); renderIns(); save(); } drag = null; };
+tli.addEventListener('pointerup', endDrag); tli.addEventListener('pointercancel', endDrag);
+tli.addEventListener('dragover', e => { const tr = e.target.closest('.trk'); if (!tr) return; e.preventDefault(); document.querySelectorAll('.trk.over').forEach(x => x.classList.remove('over')); tr.classList.add('over'); });
+tli.addEventListener('dragleave', e => { const tr = e.target.closest('.trk'); if (tr && !tr.contains(e.relatedTarget)) tr.classList.remove('over'); });
+tli.addEventListener('drop', async e => {
+  const tr = e.target.closest('.trk'); if (!tr) return; e.preventDefault(); tr.classList.remove('over'); const at = Math.max(0, snapT(timeAt(e), null));
+  if (e.dataTransfer.files && e.dataTransfer.files.length) { for (const f of e.dataTransfer.files) { const m = await doImport(f); if (m) place('m:' + m.id, { at, tr: tr.dataset.t }); } return; }
+  place(e.dataTransfer.getData('text/plain'), { at, tr: tr.dataset.t });
+});
+
+/* ---------- bibliothèques d'éléments ---------- */
+const ELS = [
+  { k: 'fx', g: 'Effets façon TouchDesigner', n: 'Glitch RVB', d: 'Décalage des couleurs, bandes', sw: 'FX', c: '#1f6f73', p: { fxk: 'glitch', amt: 60, react: 70, l: .5 } },
+  { k: 'fx', n: 'Feedback', d: 'Traînées qui tournent', sw: 'FX', c: '#1f6f73', p: { fxk: 'feedback', amt: 60, react: 60, l: 3 } },
+  { k: 'fx', n: 'Kaléidoscope', d: 'Image en miroir tournant', sw: 'FX', c: '#1f6f73', p: { fxk: 'kaleido', amt: 70, react: 50, l: 2 } },
+  { k: 'fx', n: 'Liquide', d: 'L\'image ondule comme de l\'eau', sw: 'FX', c: '#1f6f73', p: { fxk: 'liquide', amt: 50, react: 60, l: 2 } },
+  { k: 'fx', n: 'Pixels LED', d: 'Écran de diodes', sw: 'FX', c: '#1f6f73', p: { fxk: 'pixels', amt: 60, react: 50, l: 2 } },
+  { k: 'fx', n: 'Halo lumineux', d: 'Les zones claires rayonnent', sw: 'FX', c: '#1f6f73', p: { fxk: 'bloom', amt: 55, react: 60, l: 3 } },
+  { k: 'fx', n: 'Aberration', d: 'Franges de couleur sur les bords', sw: 'FX', c: '#1f6f73', p: { fxk: 'aberration', amt: 50, react: 70, l: 1 } },
+  { k: 'fx', n: 'Grain film', d: 'Grain, vignette, lumière chaude', sw: 'FX', c: '#1f6f73', p: { fxk: 'grain', amt: 35, react: 40, l: 5 } },
+  { k: 'gen', n: 'Fond génératif', d: 'Plasma, ondes ou grille qui réagissent au son', sw: '≈', c: '#5b4a1f', p: { mode: 'plasma', speed: 1, react: 60, l: 3 } },
+  { k: 'text', g: 'Textes et habillage', n: 'Accroche', d: 'Gros texte des 2 premières secondes', sw: 'Aa', c: '#6a45a3', p: { txt: 'Écoute la différence', hl: 'différence', style: 'accroche', anim: 'pop', size: 95, y: 22, l: 2.5 } },
+  { k: 'text', n: 'Sous-titre mot à mot', d: 'Chaque mot apparaît en rythme', sw: 'Aa', c: '#6a45a3', p: { txt: 'Le son avant et après', hl: 'après', style: 'sous-titre', anim: 'mot', size: 70, y: 72, l: 2.4 } },
+  { k: 'text', n: 'Sous-titre', d: 'Blanc contouré, mot fort coloré', sw: 'Aa', c: '#6a45a3', p: { txt: 'Le son avant', hl: 'avant', style: 'sous-titre', anim: 'monte', size: 70, y: 72, l: 2 } },
+  { k: 'text', n: 'Texte encadré', d: 'Noir sur bandeau blanc', sw: 'Aa', c: '#6a45a3', p: { txt: 'Un seul bouton', hl: 'seul', style: 'encadre', anim: 'pop', size: 62, y: 62, l: 2 } },
+  { k: 'badge', n: 'Badge produit', d: 'Nom du plugin en haut à gauche', sw: '●', c: '#9a5230', p: { txt: '', l: 8 } },
+  { k: 'cta', n: 'Écran final', d: 'Produit, accroche et « Lien en bio »', sw: '→', c: '#9a5230', p: { txt: 'Lien en bio', l: 3 } },
+  { k: 'color', n: 'Fond couleur', d: 'Plan uni sur la piste vidéo', sw: '', c: '#4a4d54', p: { bg: '#101114', l: 2 } }
+];
+const ELS3 = [
+  { k: 'd3', g: 'Calques 3D prêts', n: 'Texte 3D extrudé', d: 'Vraies lettres en relief, biseau, ombre', sw: '3D', c: '#7a3f78', p: { k3: 'texte', txt: '', anim: 'entree', mat: 'laque', depth: 30, bevel: 3, scale: 90, y: -18, react: 40, l: 2.5 } },
+  { k: 'd3', n: 'Carte produit 3D', d: 'Le plugin sur une plaque qui flotte', sw: '3D', c: '#7a3f78', p: { k3: 'carte', anim: 'flottement', scale: 90, react: 30, l: 3 } },
+  { k: 'd3', n: 'Objet 3D', d: 'Nœud, tore, cristal, sphère, cube', sw: '3D', c: '#7a3f78', p: { k3: 'objet', forme: 'noeud', mat: 'chrome', anim: 'rotation', scale: 70, react: 60, l: 3 } },
+  { k: 'd3', n: 'Particules 3D', d: 'Tunnel d\'étoiles qui suit le son', sw: '3D', c: '#7a3f78', p: { k3: 'particules', anim: 'fixe', scale: 100, react: 70, l: 4 } }
+];
+const elBtn = (x, d) => `${x.g ? `<div class="elg">${x.g}</div>` : ''}<button class="el" draggable="true" data-d="${d}"><span class="sw" style="background:${x.c}">${x.sw}</span><span><b>${x.n}</b><small>${x.d}</small></span></button>`;
+$('els').innerHTML = ELS.map((x, i) => elBtn(x, 'e:' + i)).join('');
+$('els3').innerHTML = ELS3.map((x, i) => elBtn(x, 'd:' + i)).join('');
+['els', 'els3'].forEach(id => { $(id).addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) place(b.dataset.d, {}); }); $(id).addEventListener('dragstart', e => { const b = e.target.closest('[data-d]'); if (b) e.dataTransfer.setData('text/plain', b.dataset.d); }); });
+
+function place(d, { at = S.t, tr = null } = {}) {
+  const [ty, key] = String(d).split(':'); let c;
+  if (ty === 'm') {
+    const m = mBy(key); if (!m) return; snap();
+    if (m.type === 'hdri') { const sel = cBy(S.selId); if (sel && sel.k === 'd3') { sel.env = m.id; msg(`Éclairage « ${m.name} » appliqué au calque 3D.`); renderAll(); save(); } else msg('Sélectionne un calque 3D, puis clique la HDRI pour l\'éclairer avec.'); return; }
+    if (m.type === 'model') c = add({ k: 'd3', tr: 'd', k3: 'modele', m: m.id, s: at, l: Math.max(3, Math.min(m.dur || 4, 8)), mat: 'origine', anim: m.anims.length ? 'fixe' : 'flottement', scale: 100, shadow: true, react: 0, speed3: 1, anim3: 0, p: $('aiProd').value || OD().PROD[0].id });
+    else { const ok = KTR[m.type], t2 = ok.includes(tr) ? tr : ok[0]; c = add({ k: m.type === 'image' && t2 === 'e' ? 'overlay' : m.type, tr: t2, s: at, l: m.type === 'image' ? 4 : m.dur, m: m.id, scale: m.type === 'image' && t2 === 'e' ? 30 : 100, x: m.type === 'image' && t2 === 'e' ? 28 : 0, y: m.type === 'image' && t2 === 'e' ? 30 : 0, vol: m.type === 'audio' ? .35 : 1, fade: m.type === 'audio' ? 1 : 0 }); }
+  } else {
+    const x = ty === 'd' ? ELS3[+key] : ELS[+key]; snap(); const t2 = KTR[x.k].includes(tr) ? tr : KTR[x.k][0];
+    c = add({ k: x.k, tr: t2, s: at, p: $('aiProd').value || OD().PROD[0].id, ...x.p }); if (x.k === 'badge') c.l = Math.max(3, dur() - at || 8);
+  }
+  S.selId = c.id; renderAll(); save();
+}
+
+/* ---------- médias ---------- */
+const hooks = { msg, bin: () => { renderBin(); renderAiRush(); }, clips: () => renderClips(), frame: () => frame() };
+const pendingByName = new Map();
+async function doImport(f, path) {
+  const id = pendingByName.get(f.name); if (id) pendingByName.delete(f.name);
+  const kind = kindOf(f); if (kind === 'model' || kind === 'hdri') msg(`Chargement de ${f.name}…`);
+  const m = await importFile(f, hooks, { path: path || (NAT && NAT.pathOf ? NAT.pathOf(f) : null), id });
+  if (m) { msg(m.type === 'model' ? `${m.name} : ${m.tris.toLocaleString('fr-FR')} triangles${m.anims.length ? `, ${m.anims.length} animation${m.anims.length > 1 ? 's' : ''}` : ''}. Clique-le pour le poser au curseur.` : m.type === 'hdri' ? `${m.name} prête : sélectionne un calque 3D puis clique-la.` : `${m.name} importé.`); if (id) renderAll(); else frame(); save(); }
+  return m;
+}
+const importAll = async files => { for (const f of files) await doImport(f); };
+function card(m) {
+  const tag = m.type === 'model' ? `<span class="tg">3D${m.anims && m.anims.length ? ' animé' : ''}</span>` : m.type === 'hdri' ? '<span class="tg h">HDRI</span>' : '';
+  return `<div class="mc" draggable="true" data-d="m:${m.id}" title="${esc(m.name)}"><div class="th" style="${m.poster ? `background-image:url(${m.poster})` : ''}">${m.poster ? '' : icon(m.type === 'audio' ? 'music' : m.type === 'model' ? 'cube' : 'film')}</div>${tag}${m.dur && m.type !== 'model' && m.type !== 'hdri' ? `<span class="du">${short(m.dur)}</span>` : ''}<button class="ad" data-add="m:${m.id}" aria-label="Ajouter ${esc(m.name)} au curseur">+</button><div class="nm">${esc(m.name)}</div></div>`;
+}
+function renderBin() {
+  $('bin').innerHTML = S.media.filter(m => m.type !== 'model' && m.type !== 'hdri').map(card).join('');
+  $('lib3').innerHTML = S.media.filter(m => m.type === 'model' || m.type === 'hdri').map(card).join('');
+}
+['bin', 'lib3'].forEach(id => {
+  $(id).addEventListener('dragstart', e => { const b = e.target.closest('[data-d]'); if (b) e.dataTransfer.setData('text/plain', b.dataset.d); });
+  $(id).addEventListener('click', e => { const d = e.target.closest('[data-add]') || (id === 'lib3' && e.target.closest('[data-d]')); if (d) place(d.dataset.add || d.dataset.d, {}); });
+  $(id).addEventListener('dblclick', e => { const b = e.target.closest('[data-d]'); if (b && id === 'bin') place(b.dataset.d, {}); });
+});
+['file', 'file3'].forEach(id => $(id).addEventListener('change', e => { importAll([...e.target.files]); e.target.value = ''; }));
+['drop', 'drop3'].forEach(id => { const d = $(id); d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); }); d.addEventListener('dragleave', () => d.classList.remove('over')); d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); importAll([...e.dataTransfer.files]); }); });
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+function tab(id) { document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x.dataset.tab === id)); document.querySelectorAll('.pane').forEach(p => p.hidden = p.id !== id); }
+
+/* ---------- inspecteur à images clés ---------- */
+const sel = (f, lab, opts, v) => `<label class="f">${lab}<select data-f="${f}">${opts.map(([a, n]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select><span></span></label>`;
+const rng = (f, lab, min, max, st, v, unit = '') => `<label class="f">${lab}<input type="range" data-f="${f}" min="${min}" max="${max}" step="${st}" value="${v}"><output>${+(+v).toFixed(2)}${unit}</output></label>`;
+const chk = (f, lab, v) => `<label class="chk"><input type="checkbox" data-f="${f}"${v ? ' checked' : ''}> ${lab}</label>`;
+const prodOpts = () => OD().PROD.map(p => [p.id, p.n]);
+const local = c => clamp(S.t - c.s, 0, c.l);
+const kbState = (c, p) => hasKeyAt(c, p) ? 'on' : (c.kf && c.kf[p] && c.kf[p].length ? 'anim' : '');
+function animRows(c) {
+  const L = local(c), inside = S.t >= c.s && S.t <= c.s + c.l;
+  return animOf(c).map(([p, lab, min, max, st, , ]) => { const v = val(c, p, L), u = animOf(c).find(a => a[0] === p)[5]; return `<div class="ka"><button class="kb ${kbState(c, p)}" data-key="${p}" title="${inside ? 'Image clé ici (K)' : 'Place le curseur sur le clip'}" aria-label="Image clé : ${lab}">${icon('key')}</button><span>${lab}</span><input type="range" data-a="${p}" min="${min}" max="${max}" step="${st}" value="${v}"><output>${+v.toFixed(st < 1 ? 1 : 0)}${u}</output></div>`; }).join('');
+}
+function keyNav(c) {
+  const kt = keyTimes(c), here = Object.values(c.kf || {}).flat().filter(k => Math.abs(k.t - local(c)) < .5 / FPS);
+  return `<div class="knav"><button class="ib" data-kn="-1" aria-label="Image clé précédente" title="J">${icon('prev')}</button><button class="ib" data-kn="1" aria-label="Image clé suivante" title="L">${icon('next')}</button>
+  ${here.length ? `<select data-ease aria-label="Courbe de l'image clé">${EASE_N.map(([a, n]) => `<option value="${a}"${here[0].e === a ? ' selected' : ''}>Courbe : ${n}</option>`).join('')}</select>` : `<span style="color:var(--mu);font-size:12px">${kt.length ? kt.length + ' images clés' : 'Aucune image clé : clique ◆ pour animer'}</span>`}</div>
+  <select data-preset aria-label="Animation toute faite"><option value="">Appliquer une animation toute faite…</option>${PRESETS.map(([a, n]) => `<option value="${a}">${n}</option>`).join('')}</select>`;
+}
+function renderIns() {
+  const c = cBy(S.selId), I = $('ins');
+  if (!c) {
+    const D = dur(), nv = S.clips.filter(x => x.tr === 'v').length, nt = S.clips.filter(x => x.tr === 't').length, n3 = S.clips.filter(x => x.tr === 'd').length;
+    I.innerHTML = `<h3>Projet</h3><div class="sec"><b>Séquence</b><label class="f">Durée<span>${tcode(D)}</span><span></span></label><label class="f">Format<span>${S.ratio === '9:16' ? '1080 × 1920, vertical' : '1920 × 1080, horizontal'}</span><span></span></label><label class="f">Cadence<span>30 images/s</span><span></span></label><label class="f">Contenu<span>${nv} plans · ${nt} textes · ${n3} calques 3D</span><span></span></label></div><div class="sec"><b>Conseil</b><span style="color:var(--mu)">${D > 60 ? 'Plus de 60 s : trop long pour un Short.' : D && D < 8 ? 'Moins de 8 s : ajoute un passage ou un écran final.' : 'Clique un clip dans la timeline ou un élément dans l\'image pour le régler.'}</span></div>`; return;
+  }
+  const m = c.m && mBy(c.m), anims = animOf(c);
+  let h = `<h3><span class="sw cl ${CLS[c.k]}" style="position:static"></span>${c.k === 'd3' ? D3N[c.k3] : KN[c.k]}${m ? ' · ' + esc(m.name) : ''}</h3>
+  <div class="sec"><b>Temps</b><div class="f2"><label>Début (s)<input type="number" data-f="s" step="0.033" min="0" value="${(+c.s).toFixed(2)}"></label><label>Durée (s)<input type="number" data-f="l" step="0.033" min="0.1" value="${(+c.l).toFixed(2)}"></label></div></div>`;
+  if (anims.length) h += `<div class="sec" id="animSec"><b>Transformation · images clés</b><div id="animRows">${animRows(c)}</div>${keyNav(c)}</div>`;
+  if (c.k === 'video' || c.k === 'image' && c.tr === 'v') h += `<div class="sec"><b>Image</b>${sel('zoom', 'Mouvement', [['aucun', 'Aucun'], ['punch', 'Zoom punch à l\'entrée'], ['lent', 'Zoom lent']], c.zoom || 'aucun')}${sel('fit', 'Cadrage', [['cover', 'Remplir'], ['contain', 'Image entière']], c.fit || 'cover')}</div>`;
+  if (c.k === 'video' || c.k === 'audio') h += `<div class="sec"><b>Son</b>${rng('vol', 'Volume', 0, 1.5, .05, c.vol ?? 1)}${c.k === 'audio' ? rng('fade', 'Fondu', 0, 4, .25, c.fade || 0, ' s') : ''}</div>`;
+  if (c.k === 'text') h += `<div class="sec"><b>Texte</b><textarea data-f="txt" rows="2" aria-label="Texte">${esc(c.txt)}</textarea><label class="f">Mot fort<input data-f="hl" value="${esc(c.hl || '')}"><span></span></label>${sel('style', 'Style', [['accroche', 'Accroche'], ['sous-titre', 'Sous-titre'], ['encadre', 'Encadré']], c.style)}${sel('anim', 'Entrée', [['pop', 'Pop'], ['monte', 'Monte'], ['mot', 'Mot à mot'], ['fondu', 'Fondu'], ['aucune', 'Aucune']], c.anim)}${rng('size', 'Taille', 30, 160, 1, c.size)}${sel('p', 'Couleur', prodOpts(), c.p)}${chk('glow', 'Lueur néon', c.glow)}</div>`;
+  if (c.k === 'badge') h += `<div class="sec"><b>Badge</b><label class="f">Texte<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(prod(c).n)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}</div>`;
+  if (c.k === 'cta') h += `<div class="sec"><b>Écran final</b><label class="f">Bouton<input data-f="txt" value="${esc(c.txt)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}</div>`;
+  if (c.k === 'd3') {
+    const hdris = S.media.filter(x => x.type === 'hdri');
+    h += `<div class="sec"><b>${D3N[c.k3]}</b>`;
+    if (c.k3 === 'texte') h += `<label class="f">Texte<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(prod(c).n)}"><span></span></label>${rng('depth', 'Épaisseur', 2, 120, 1, c.depth ?? 30)}${rng('bevel', 'Biseau', 0, 10, .5, c.bevel ?? 3)}`;
+    if (c.k3 === 'objet') h += sel('forme', 'Forme', [['noeud', 'Nœud'], ['tore', 'Tore'], ['cristal', 'Cristal'], ['sphere', 'Sphère molle'], ['cube', 'Cube']], c.forme);
+    if (c.k3 === 'modele') { h += sel('m', 'Modèle', S.media.filter(x => x.type === 'model').map(x => [x.id, x.name]), c.m); if (m && m.anims && m.anims.length) h += sel('anim3', 'Animation', m.anims.map((a, i) => [i, a.name || 'Animation ' + (i + 1)]), c.anim3 | 0) + rng('speed3', 'Vitesse', 0, 3, .05, c.speed3 ?? 1, '×'); }
+    if (c.k3 !== 'particules' && c.k3 !== 'carte') h += sel('mat', 'Matière', G.MATS.filter(([a]) => c.k3 === 'modele' || a !== 'origine'), c.mat || 'origine');
+    h += `${sel('p', 'Couleur', prodOpts(), c.p)}</div><div class="sec"><b>Lumière et rendu</b>${sel('env', 'Éclairage', [['', 'Studio'], ...hdris.map(x => [x.id, 'HDRI · ' + x.name])], c.env || '')}${rng('envI', 'Reflets', 0, 300, 5, c.envI ?? 100, ' %')}${rng('lumI', 'Projecteur', 0, 300, 5, c.lumI ?? 100, ' %')}${rng('expo', 'Exposition', 20, 300, 5, c.expo ?? 100, ' %')}${rng('glow', 'Lueur', 0, 100, 1, c.glow || 0, ' %')}${rng('fov', 'Focale', 15, 90, 1, c.fov || 35, '°')}${chk('shadow', 'Ombre portée sur l\'image', c.shadow)}</div>
+    <div class="sec"><b>Mouvement automatique</b>${sel('anim', 'Mouvement', [['fixe', 'Aucun (images clés seules)'], ['entree', 'Entrée caméra'], ['flottement', 'Flottement'], ['rotation', 'Rotation'], ['orbite', 'Orbite']], c.anim || 'fixe')}${rng('react', 'Réagit au son', 0, 100, 1, c.react || 0, ' %')}</div>`;
+  }
+  if (c.k === 'fx') h += `<div class="sec"><b>Effet</b>${sel('fxk', 'Type', Object.entries(G.FXN), c.fxk)}${rng('react', 'Réagit au son', 0, 100, 1, c.react, ' %')}<span style="color:var(--mu)">S'applique à l'image, à la 3D et à l'habillage ; les textes restent nets.</span></div>`;
+  if (c.k === 'gen') h += `<div class="sec"><b>Fond génératif</b>${sel('mode', 'Motif', [['plasma', 'Plasma'], ['ondes', 'Ondes'], ['grille', 'Grille']], c.mode)}${rng('speed', 'Vitesse', .2, 3, .1, c.speed, '×')}${rng('react', 'Réagit au son', 0, 100, 1, c.react, ' %')}${sel('p', 'Couleur', prodOpts(), c.p)}</div>`;
+  if (c.k === 'color') h += `<div class="sec"><b>Couleur</b><label class="f">Fond<input type="color" data-f="bg" value="${c.bg}"><span></span></label></div>`;
+  h += `<div class="sec"><div class="f2"><button id="iDup">Dupliquer</button><button id="iDel">Supprimer</button></div></div>`; I.innerHTML = h;
+}
+/* rafraîchit seulement les valeurs animées (pendant la lecture ou le déplacement du curseur) */
+function insLive() { const c = cBy(S.selId), r = $('animRows'); if (!c || !r || r.contains(document.activeElement) && document.activeElement.type === 'range') return; r.innerHTML = animRows(c); const k = r.parentElement.querySelector('.knav'); if (k) { const tmp = document.createElement('div'); tmp.innerHTML = keyNav(c); r.parentElement.querySelector('.knav').replaceWith(tmp.firstElementChild); } }
+const NUM = ['s', 'l', 'vol', 'size', 'fade', 'react', 'speed', 'depth', 'bevel', 'envI', 'lumI', 'expo', 'glow', 'fov', 'speed3', 'anim3'];
+$('ins').addEventListener('focusin', e => { if (e.target.dataset.f || e.target.dataset.a) snap(); });
+$('ins').addEventListener('pointerdown', e => { if (e.target.type === 'range') snap(); });
+$('ins').addEventListener('input', e => {
+  const c = cBy(S.selId); if (!c) return; const a = e.target.dataset.a, k = e.target.dataset.f;
+  if (a) { setProp(c, a, +e.target.value); const o = e.target.parentElement.querySelector('output'), u = animOf(c).find(x => x[0] === a)[5]; o.textContent = +(+e.target.value).toFixed(1) + u; const kb = e.target.parentElement.querySelector('.kb'); kb.className = 'kb ' + kbState(c, a); renderClips(); if (!S.playing) frame(); save(); return; }
+  if (!k) return; let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (NUM.includes(k)) v = +v; if (k === 'l') v = Math.max(.1, v); if (k === 's') v = Math.max(0, v); if (k === 'env' && !v) v = null; c[k] = v;
+  const o = e.target.parentElement.querySelector('output'); if (o) o.textContent = +(+v).toFixed(2) + (o.textContent.match(/[ %s×°]+$/) || [''])[0];
+  renderClips(); if (!S.playing) frame(); save();
+});
+$('ins').addEventListener('change', e => {
+  const c = cBy(S.selId);
+  if (e.target.dataset.preset !== undefined && c && e.target.value) { snap(); applyPreset(c, e.target.value); if (S.t < c.s || S.t > c.s + c.l) S.t = c.s; renderAll(); save(); msg('Animation appliquée : ajuste les images clés si besoin.'); return; }
+  if (e.target.dataset.ease !== undefined && c) { snap(); const L = local(c); Object.values(c.kf || {}).flat().forEach(k => { if (Math.abs(k.t - L) < .5 / FPS) k.e = e.target.value; }); frame(); save(); return; }
+  if (['s', 'l', 'fxk', 'mode', 'm', 'anim3', 'k3'].includes(e.target.dataset.f)) renderAll();
+});
+$('ins').addEventListener('click', e => {
+  const c = cBy(S.selId); if (!c) return;
+  const kb = e.target.closest('[data-key]'); if (kb) { keyToggle(c, kb.dataset.key); return; }
+  const kn = e.target.closest('[data-kn]'); if (kn) { jumpKey(c, +kn.dataset.kn); return; }
+  if (e.target.id === 'iDel') del(false); if (e.target.id === 'iDup') dup();
+});
+function keyToggle(c, p) { if (S.t < c.s || S.t > c.s + c.l) { msg('Place le curseur sur le clip pour poser une image clé.'); return; } snap(); toggleKey(c, p); renderClips(); renderIns(); frame(); save(); }
+function jumpKey(c, dir) { const L = S.t - c.s, kt = keyTimes(c).sort((a, b) => a - b), n = dir > 0 ? kt.find(k => k > L + .5 / FPS) : [...kt].reverse().find(k => k < L - .5 / FPS); if (n === undefined) { msg(dir > 0 ? 'Pas d\'image clé après.' : 'Pas d\'image clé avant.'); return; } seek(c.s + n); renderIns(); }
+
+/* ---------- manipulation directe dans l'image ---------- */
+let vdrag = null;
+const cvPt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * cv.width, (e.clientY - r.top) / r.height * cv.height]; };
+cv.addEventListener('pointerdown', e => {
+  if (S.exporting) return; const [x, y] = cvPt(e);
+  const hit = [...boxes].reverse().find(([c, b]) => c.tr !== 'v' && c.k !== 'cta' && x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]) || [...boxes].reverse().find(([c]) => c.tr === 'v');
+  if (!hit) { S.selId = null; renderClips(); renderIns(); frame(); return; }
+  const c = hit[0]; if (S.selId !== c.id) { S.selId = c.id; renderClips(); renderIns(); frame(); }
+  if (!animOf(c).some(a => a[0] === 'x')) return;
+  vdrag = { c, x0: x, y0: y, rot: e.shiftKey, start: Object.fromEntries(['x', 'y', 'rx', 'ry', 'rot'].map(p => [p, val(c, p, local(c))])), moved: false };
+  cv.setPointerCapture(e.pointerId); $('vw').classList.add('drag'); e.preventDefault();
+});
+cv.addEventListener('pointermove', e => {
+  if (!vdrag) return; const [x, y] = cvPt(e), c = vdrag.c, dx = x - vdrag.x0, dy = y - vdrag.y0;
+  if (!vdrag.moved) { if (Math.hypot(dx, dy) < 4) return; snap(); vdrag.moved = true; }
+  const W = cv.width, H = cv.height, A = p => animOf(c).find(a => a[0] === p), lim = (p, v) => { const a = A(p); return a ? clamp(v, a[2], a[3]) : v; };
+  if (vdrag.rot) {
+    if (c.k === 'd3') { setProp(c, 'ry', lim('ry', vdrag.start.ry + dx / W * 360)); setProp(c, 'rx', lim('rx', vdrag.start.rx + dy / H * 360)); }
+    else if (A('rot')) setProp(c, 'rot', lim('rot', vdrag.start.rot + dx / W * 180));
+  } else {
+    setProp(c, 'x', lim('x', vdrag.start.x + dx / W * 100));
+    setProp(c, 'y', lim('y', vdrag.start.y + dy / H * 100));
+  }
+  frame(); insLive();
+});
+const vEnd = () => { if (vdrag && vdrag.moved) { renderClips(); renderIns(); save(); } vdrag = null; $('vw').classList.remove('drag'); };
+cv.addEventListener('pointerup', vEnd); cv.addEventListener('pointercancel', vEnd);
+cv.addEventListener('wheel', e => {
+  const c = cBy(S.selId); if (!c || !animOf(c).some(a => a[0] === 'scale') || S.t < c.s || S.t > c.s + c.l) return; e.preventDefault();
+  const a = animOf(c).find(x => x[0] === 'scale'); clearTimeout(cv._wt); if (!cv._w) { snap(); cv._w = true; } cv._wt = setTimeout(() => { cv._w = false; renderClips(); save(); }, 300);
+  setProp(c, 'scale', clamp(val(c, 'scale', local(c)) * Math.pow(1.0015, -e.deltaY), a[2], a[3])); frame(); insLive();
+}, { passive: false });
+
+/* ---------- actions ---------- */
+function splitAt(c, at) { if (!c || at <= c.s + .05 || at >= c.s + c.l - .05) { msg('Place le curseur au milieu d\'un clip pour le couper.'); return; } snap(); const cut = at - c.s, kf = c.kf || {}, n = add({ ...JSON.parse(JSON.stringify(c)), s: at, l: c.s + c.l - at, i: c.i + cut }); n.kf = Object.fromEntries(Object.entries(kf).map(([p, k]) => [p, k.filter(x => x.t >= cut).map(x => ({ ...x, t: fr(x.t - cut) }))]).filter(([, k]) => k.length)); c.kf = Object.fromEntries(Object.entries(kf).map(([p, k]) => [p, k.filter(x => x.t <= cut)]).filter(([, k]) => k.length)); c.l = cut; S.selId = n.id; renderAll(); save(); }
+function split() { const c = cBy(S.selId); if (c && S.t > c.s && S.t < c.s + c.l) return splitAt(c, S.t); const cs = S.clips.filter(x => S.t > x.s + .05 && S.t < x.s + x.l - .05); if (!cs.length) { msg('Rien à couper sous le curseur.'); return; } cs.forEach(x => splitAt(x, S.t)); }
+function del(ripple) { const c = cBy(S.selId); if (!c) return; snap(); S.clips = S.clips.filter(x => x !== c); if (ripple) S.clips.forEach(x => { if (x.tr === c.tr && x.s >= c.s + c.l - .001) x.s -= c.l; }); S.selId = null; renderAll(); save(); if (ripple) msg('Supprimé, le trou est refermé.'); }
+function dup() { const c = cBy(S.selId); if (!c) return; snap(); const n = add({ ...JSON.parse(JSON.stringify(c)), s: c.s + c.l }); S.selId = n.id; renderAll(); save(); }
+const hist = f => { if (!f()) return; if (!cBy(S.selId)) S.selId = null; renderAll(); save(); };
+$('bUndo').addEventListener('click', () => hist(undo)); $('bRedo').addEventListener('click', () => hist(redo));
+$('bSplit').addEventListener('click', split); $('bDel').addEventListener('click', () => del(false));
+$('play').addEventListener('click', () => setPlay(!S.playing));
+$('tStart').addEventListener('click', () => seek(0)); $('tEnd').addEventListener('click', () => seek(dur()));
+$('tPrev').addEventListener('click', () => seek(S.t - 1 / FPS)); $('tNext').addEventListener('click', () => seek(S.t + 1 / FPS));
+const setTool = v => { S.tool = v; $('toolSel').setAttribute('aria-pressed', v === 'sel'); $('toolBlade').setAttribute('aria-pressed', v === 'blade'); tli.classList.toggle('blade', v === 'blade'); };
+$('toolSel').addEventListener('click', () => setTool('sel')); $('toolBlade').addEventListener('click', () => setTool('blade'));
+$('snapT').addEventListener('click', () => { S.snapOn = !S.snapOn; $('snapT').setAttribute('aria-pressed', S.snapOn); });
+$('safe').addEventListener('click', () => { S.safeOn = !S.safeOn; $('safe').setAttribute('aria-pressed', S.safeOn); frame(); });
+const zoomTo = v => { const s = $('tls'), anchor = S.t; S.pps = clamp(v, 10, 320); $('zoom').value = S.pps; renderTL(); s.scrollLeft = anchor * S.pps - s.clientWidth / 2; };
+$('zoom').addEventListener('input', e => zoomTo(+e.target.value)); $('zOut').addEventListener('click', () => zoomTo(S.pps / 1.4)); $('zIn').addEventListener('click', () => zoomTo(S.pps * 1.4));
+document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(b => b.addEventListener('click', () => { S.ratio = b.dataset.r; setRatio(); save(); }));
+function setRatio() { document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(x => x.setAttribute('aria-pressed', x.dataset.r === S.ratio)); if (S.ratio === '9:16') { cv.width = 1080; cv.height = 1920; } else { cv.width = 1920; cv.height = 1080; } renderIns(); frame(); }
+$('pName').addEventListener('input', e => { S.name = e.target.value || 'Montage sans titre'; save(); });
+$('pName').addEventListener('change', () => renderAll());
+let edActive = false; $('ed').addEventListener('pointerdown', () => edActive = true); document.addEventListener('pointerdown', e => { if (!e.composedPath().includes($('ed'))) edActive = false; });
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && k === 's' && (edActive || NAT)) { e.preventDefault(); saveProject(); return; }
+  if (mod && k === 'o' && NAT) { e.preventDefault(); openProject(); return; }
+  if (!edActive || S.exporting || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return;
+  if (k === ' ') { e.preventDefault(); setPlay(!S.playing); } else if (mod && k === 'z') { e.preventDefault(); hist(e.shiftKey ? redo : undo); } else if (mod && k === 'y') { e.preventDefault(); hist(redo); } else if (mod && k === 'd') { e.preventDefault(); dup(); }
+  else if (mod) return; else if (k === 's') split(); else if (k === 'c') setTool('blade'); else if (k === 'v') setTool('sel'); else if (k === 'n') $('snapT').click();
+  else if (k === 'k') { const c = cBy(S.selId); if (!c || !animOf(c).length) return; if (S.t < c.s || S.t > c.s + c.l) { msg('Place le curseur sur le clip pour poser une image clé.'); return; } snap(); const ps = animOf(c).map(a => a[0]).filter(p => p === 'x' || p === 'y'); (ps.length ? ps : [animOf(c)[0][0]]).forEach(p => toggleKey(c, p)); renderClips(); renderIns(); frame(); save(); }
+  else if (k === 'j' || k === 'l') { const c = cBy(S.selId); if (c) jumpKey(c, k === 'l' ? 1 : -1); }
+  else if (k === 'delete' || k === 'backspace') { e.preventDefault(); del(e.shiftKey); } else if (k === 'arrowright') { e.preventDefault(); seek(S.t + (e.shiftKey ? 1 : 1 / FPS)); } else if (k === 'arrowleft') { e.preventDefault(); seek(S.t - (e.shiftKey ? 1 : 1 / FPS)); }
+  else if (k === 'home') seek(0); else if (k === 'end') seek(dur()); else if (k === '+' || k === '=') zoomTo(S.pps * 1.4); else if (k === '-') zoomTo(S.pps / 1.4);
+});
+if (!G.OK) msg('La 3D et les effets ont besoin de WebGL 2 : ils ne s\'afficheront pas ici.');
+
+/* ---------- export ---------- */
+let downloads = null, outBlob = null, outExt = 'mp4';
+const fileName = () => `${S.name.replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) || 'montage'}.${outExt}`;
+async function runExport() {
+  if (!S.clips.length) { msg('La timeline est vide.'); return null; }
+  if (S.clips.some(c => c.m && !mBy(c.m))) { msg('Un clip pointe vers un fichier manquant : réimporte-le (même nom).'); return null; }
+  if (S.playing) setPlay(false);
+  const keep = S.selId; S.selId = null; S.exporting = { cancel: false }; $('rend').hidden = false; $('rendPc').textContent = '0 %'; $('rendBar').style.width = '0';
+  try {
+    const r = await exportVideo({ onProgress: (p, st) => { $('rendPc').textContent = Math.round(p * 100) + ' %'; $('rendBar').style.width = p * 100 + '%'; $('rendSt').textContent = st; }, isCancelled: () => S.exporting.cancel });
+    if (!r) { msg('Rendu annulé.'); return null; }
+    outBlob = r.blob; outExt = r.ext; return r;
+  } catch (err) { console.error(err); msg(err.message === 'codec' ? 'Ce poste ne sait encoder ni H.264 ni VP9.' : 'Le rendu a échoué : ' + (err.message || err)); return null; }
+  finally { S.exporting = null; $('rend').hidden = true; S.selId = keep; frame(); }
+}
+$('bExport').addEventListener('click', async () => {
+  const r = await runExport(); if (!r) return;
+  $('dlgV').src = URL.createObjectURL(outBlob);
+  $('dlgT').textContent = `${r.ext.toUpperCase()} · ${r.codec.toUpperCase()} · ${r.w} × ${r.h} · 30 i/s · ${tcode(r.D)} · ${(outBlob.size / 1048576).toFixed(1).replace('.', ',')} Mo`;
+  $('dlgSave').hidden = false; $('dlg').hidden = false;
+});
+$('rendStop').addEventListener('click', () => { if (S.exporting) S.exporting.cancel = true; });
+$('dlgClose').addEventListener('click', () => $('dlg').hidden = true);
+$('dlgSave').addEventListener('click', async () => {
+  if (!outBlob) return;
+  try {
+    if (NAT) { const p = await NAT.saveFile({ name: fileName(), data: await outBlob.arrayBuffer() }); $('dlgT').textContent = p ? `Enregistré : ${p}` : 'Enregistrement annulé.'; return; }
+    if (downloads) { await downloads.save({ filename: fileName(), data: outBlob }); $('dlgT').textContent = 'Fichier enregistré.'; return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(outBlob); a.download = fileName(); a.click();
+  } catch (err) { $('dlgT').textContent = err && err.code === 'declined' ? 'Enregistrement refusé.' : 'Impossible d\'enregistrer ici (' + (err && (err.code || err.message) || 'erreur') + ').'; }
+});
+$('dlgAdd').addEventListener('click', () => { const where = OD().attach(S.name, S.slotIx); S.slotIx = null; $('dlgT').textContent = where ? `Ajouté à la conduite : ${where}.` : 'Plus de créneau libre cette semaine.'; });
+
+/* ---------- projet ---------- */
+async function restore(p, files) {
+  S.clips = p.clips || []; S.name = p.name || S.name; S.ratio = p.ratio || S.ratio; S.uid = Math.max(p.uid || 1, 1 + Math.max(0, ...S.clips.map(c => +String(c.id).slice(1) || 0)));
+  S.media = S.media.filter(m => m.demo); pendingByName.clear();
+  for (const d of p.media || []) {
+    const f = files && files[d.id];
+    if (f) await importFile(new File([f], d.name), hooks, { path: d.path, id: d.id });
+    else pendingByName.set(d.name, d.id);
+  }
+  clearHist(); S.selId = null; setRatio(); renderBin(); renderAll();
+  if (pendingByName.size) msg(`Fichiers à réimporter (même nom) : ${[...pendingByName.keys()].join(', ')}.`);
+}
+async function saveProject() {
+  const j = JSON.stringify(projectJSON(), null, 1);
+  if (NAT) { const p = await NAT.saveProject({ name: S.name, json: j }); if (p) msg(`Projet enregistré : ${p}`); return; }
+  const b = new Blob([j], { type: 'application/json' }), name = `${S.name.replace(/[\\/:*?"<>|]+/g, '').slice(0, 80) || 'montage'}.omnis`;
+  if (downloads) { try { await downloads.save({ filename: name, data: b }); msg('Projet enregistré.'); } catch (e) { msg('Enregistrement refusé.'); } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click();
+}
+async function openProject() {
+  if (NAT) { const r = await NAT.openProject(); if (r) { await restore(JSON.parse(r.json), r.files); msg(`Projet ouvert : ${S.name}`); } return; }
+  const i = document.createElement('input'); i.type = 'file'; i.accept = '.omnis,application/json'; i.onchange = async () => { const f = i.files[0]; if (f) { await restore(JSON.parse(await f.text()), null); } }; i.click();
+}
+$('bOpen').addEventListener('click', openProject); $('bSave').addEventListener('click', saveProject);
+
+/* ---------- Claude ---------- */
+const STYLE_DEF = 'Accroche en moins de 2 s sur le moment le plus fort du son. Coupes rapides (1 à 3 s) sur les passages où le plugin s\'entend le mieux, blancs supprimés. Zoom punch à chaque coupe importante. Sous-titres blancs très gras contourés de noir, un mot clé à la couleur du produit. Badge du plugin en haut à gauche pendant toute la vidéo. Un élément 3D (logo ou texte en relief) vers la 3e seconde. Écran final de 3 s avec le nom du produit et « Lien en bio ».';
+$('aiStyle').value = OD().store.get('od-style', STYLE_DEF); $('aiStyle').addEventListener('change', e => OD().store.set('od-style', e.target.value));
+function aiLabel() {
+  const e = AI.engine(); $('aiGo').innerHTML = icon('spark') + (e === 'auto' ? 'Monter automatiquement' : 'Monter la vidéo avec Claude'); $('refBtn').hidden = e === 'auto';
+  if (e === 'native' && NAT && !aiLabel.checked) { aiLabel.checked = true; NAT.getSettings().then(s => { aiLabel.noKey = !s.hasKey; aiLabel.checked = false; aiLabel.done = true; aiLabelTxt(); }); }
+  aiLabelTxt();
+}
+function aiLabelTxt() {
+  const e = AI.engine();
+  $('engine').textContent = e === 'native' ? (aiLabel.noKey ? 'Claude · clé à ajouter' : 'Claude · application') : e === 'sample' ? 'Claude · artefact' : 'Sans Claude'; $('engine').classList.toggle('on', e !== 'auto' && !(e === 'native' && aiLabel.noKey));
+}
+function fillAi() { const ms = OD().models(), v = $('aiTpl').value, p = $('aiProd').value; $('aiProd').innerHTML = OD().PROD.map(x => `<option value="${x.id}">${esc(x.n)}</option>`).join(''); $('aiTpl').innerHTML = ms.length ? ms.map(m => `<option value="${m.id}">${esc(OD().mName(m))}</option>`).join('') : '<option value="">Aucun modèle gagnant</option>'; if (p) $('aiProd').value = p; if (v && ms.some(m => m.id === v)) $('aiTpl').value = v; }
+function renderAiRush() {
+  const vs = S.media.filter(m => m.type === 'video' || m.type === 'audio'), prev = new Set([...document.querySelectorAll('#aiRush input:checked')].map(x => x.value));
+  $('aiRush').innerHTML = vs.length ? vs.map(m => `<label><input type="checkbox" value="${m.id}"${prev.size ? (prev.has(m.id) ? ' checked' : '') : (m.type === 'video' ? ' checked' : '')}>${icon(m.type === 'audio' ? 'music' : 'film')}<span>${esc(m.name)}${m.type === 'audio' ? ' (musique)' : ''}</span></label>`).join('') : '<span style="color:var(--mu)">Importe d\'abord ta capture brute dans Médias.</span>';
+}
+const STEPS = ['Analyse des images', 'Analyse du son', 'Montage par Claude', 'Placement sur la timeline'];
+const steps = on => { $('aiSt').innerHTML = `<ol>${STEPS.map((s, i) => `<li class="${i < on ? 'ok' : i === on ? 'on' : ''}">${s}</li>`).join('')}</ol>`; };
+async function montage({ rush, music, p, mo, D, note }) {
+  let plan = null, why = '';
+  if (AI.engine() !== 'auto') {
+    try { plan = await AI.askClaude({ rush, p, mo, D, style: $('aiStyle').value, note, steps }); }
+    catch (err) { why = err.code === 'no_key' ? 'Aucune clé API : ouvre les Réglages (roue dentée). ' : err.code === 'rate_limited' ? 'Trop de demandes, réessaie dans une minute. ' : err.code === 'refusal' ? 'Claude a refusé ce montage. ' : `Claude n'a pas pu monter (${err.message}). `; }
+  }
+  if (!plan) { steps(1); plan = AI.autoPlan(rush[0], p, mo, D); plan.explication = why + plan.explication; }
+  steps(3); const T = AI.build(plan, rush, music, p, applyPreset); steps(4);
+  renderAll(); save(); ph(); msg(`${S.clips.filter(c => c.tr === 'v').length} plans, ${S.clips.filter(c => c.tr === 't').length} textes, ${S.clips.filter(c => c.tr === 'd').length} calques 3D, ${tcode(T)}.`);
+  $('aiSt').insertAdjacentHTML('beforeend', `<p>${esc(plan.explication || 'Montage placé. Ajuste librement dans la timeline.')}</p>`);
+  return plan;
+}
+$('aiOpen').addEventListener('click', () => { tab('pAi'); $('aiGo').focus(); });
+$('aiGo').addEventListener('click', async () => {
+  const ids = [...document.querySelectorAll('#aiRush input:checked')].map(x => x.value), rush = ids.map(mBy).filter(m => m && m.type === 'video'), music = ids.map(mBy).find(m => m && m.type === 'audio');
+  if (!rush.length) { tab('pMedia'); msg('Importe ta capture brute, puis relance le montage.'); return; }
+  const ms = OD().models(), mo = ms.find(x => x.id === $('aiTpl').value) || ms[0];
+  $('aiGo').disabled = true; try { await montage({ rush, music, p: OD().prodBy($('aiProd').value), mo, D: +$('aiDur').value, note: $('aiNote').value.trim() }); } finally { $('aiGo').disabled = false; }
+});
+$('refBtn').addEventListener('click', () => $('refFile').click());
+$('refFile').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; $('aiSt').textContent = 'Claude étudie le style de cette pub…'; try { $('aiStyle').value = await AI.learnStyle(f); OD().store.set('od-style', $('aiStyle').value); $('aiSt').textContent = 'Style appris : il servira aux prochains montages.'; } catch (err) { $('aiSt').textContent = 'Impossible d\'étudier cette vidéo ici.'; } });
+
+/* ---------- application Windows : réglages et dossier surveillé ---------- */
+if (NAT) {
+  const openSet = async () => { const s = await NAT.getSettings(); $('setKey').value = ''; $('setKeySt').textContent = s.hasKey ? `Clé enregistrée (${s.keySource}).` : 'Aucune clé : colle ta clé API Claude (console.anthropic.com).'; $('setWatch').value = s.watch || ''; $('setAuto').checked = !!s.auto; $('setDlg').hidden = false; };
+  $('bSet').addEventListener('click', openSet);
+  $('setPick').addEventListener('click', async () => { const d = await NAT.pickFolder(); if (d) $('setWatch').value = d; });
+  $('setClose').addEventListener('click', () => $('setDlg').hidden = true);
+  $('setOk').addEventListener('click', async () => { try { await NAT.setSettings({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked }); } catch (e) { $('setKeySt').textContent = e.message; return; } $('setDlg').hidden = true; aiLabel.checked = false; aiLabel(); msg('Réglages enregistrés.'); });
+  NAT.onMenu && NAT.onMenu(a => ({ open: openProject, save: saveProject, export: () => $('bExport').click(), settings: openSet, undo: () => hist(undo), redo: () => hist(redo) })[a]?.());
+  /* une nouvelle capture arrive dans le dossier surveillé : montage, export, conduite */
+  const queue = []; let busy = false;
+  NAT.onCapture && NAT.onCapture(async cap => { queue.push(cap); if (!busy) { busy = true; while (queue.length) await autoRun(queue.shift()); busy = false; } });
+  async function autoRun(cap) {
+    try {
+      msg(`Nouvelle capture : ${cap.name}. Montage automatique…`);
+      const m = await doImport(new File([cap.data], cap.name), cap.path); if (!m || m.type !== 'video') return;
+      await new Promise(r => { const t0 = Date.now(), w = () => m.peaks !== undefined || Date.now() - t0 > 20000 ? r() : setTimeout(w, 200); w(); });
+      const ms = OD().models(), mo = ms[0], pid = OD().PROD.find(p => cap.name.toLowerCase().includes(p.n.toLowerCase().replace(/\s+/g, '')) || cap.name.toLowerCase().includes(p.n.toLowerCase()))?.id || $('aiProd').value;
+      await montage({ rush: [m], music: null, p: OD().prodBy(pid), mo, D: 25, note: '' });
+      const r = await runExport(); if (!r) return;
+      const where = await NAT.saveExport({ name: fileName(), data: await r.blob.arrayBuffer() });
+      const slot = OD().attach(S.name, null);
+      NAT.notify && NAT.notify({ title: 'Montage prêt', body: `${S.name}${slot ? ' → ' + slot : ''}` });
+      msg(`Montage exporté : ${where}${slot ? ` · placé sur ${slot}` : ''}.`);
+    } catch (err) { console.error(err); msg(`Montage automatique impossible pour ${cap.name} : ${err.message || err}`); }
+  }
+}
+
+/* ---------- liens avec la conduite ---------- */
+function loadTemplate(mid, pid, ttl, six) {
+  fillAi(); if (pid) $('aiProd').value = pid; if (mid) $('aiTpl').value = mid; S.slotIx = six ?? null;
+  if (ttl) { S.name = ttl; $('pName').value = S.name; $('edTitle').textContent = `Montage : ${S.name}`; } tab('pAi');
+  msg(S.media.some(m => m.type === 'video' && !m.demo) ? 'Coche ta capture et clique « Monter ».' : `Importe la capture brute de ${OD().prodBy(pid).n}, puis clique « Monter ».`);
+}
+window.ODM = { loadTemplate, refresh() { fillAi(); if (!S.playing) frame(); }, state: S, frame, seek, place, renderAll, importAll, runExport };
+
+/* ---------- démarrage ---------- */
+(async () => {
+  renderHeads(); fillAi(); aiLabel();
+  if (window.claude && window.claude.use) { window.claude.use('downloads').then(d => { downloads = d; }).catch(() => { }); window.claude.use('sample').then(s => { AI.setSample(s); aiLabel(); }).catch(() => { }); }
+  const demo = addDemo(); renderBin(); renderAiRush();
+  const saved = OD().store.get('od-cut4', null);
+  if (saved && saved.clips && saved.clips.length) {
+    let files = null;
+    if (NAT && saved.media && saved.media.some(m => m.path)) { files = {}; for (const d of saved.media) if (d.path) { const b = await NAT.readFile(d.path).catch(() => null); if (b) files[d.id] = b; } }
+    await restore(saved, files);
+  } else { setRatio(); const mo = OD().models()[0]; AI.build(AI.autoPlan(demo, OD().PROD[0], mo, 22), [demo], null, OD().PROD[0], applyPreset); clearHist(); S.t = 3.1; renderAll(); ph(); }
+  await G.fontReady(); if (document.fonts) await document.fonts.ready; frame();
+})();
