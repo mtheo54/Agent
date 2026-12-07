@@ -10,11 +10,13 @@ const WEB = path.join(__dirname, '..', 'web');
 const SET = () => path.join(app.getPath('userData'), 'reglages.json');
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i;
 const MODEL = 'claude-opus-5-5';
+const YT = require('./youtube.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
 /* ---------- réglages (la clé est chiffrée par Windows via safeStorage) ---------- */
 function readSet() { try { return JSON.parse(fs.readFileSync(SET(), 'utf8')); } catch { return {}; } }
+const enc = v => safeStorage.encryptString(v).toString('base64'), dec = v => safeStorage.decryptString(Buffer.from(v, 'base64'));
 function writeSet(s) { fs.mkdirSync(path.dirname(SET()), { recursive: true }); fs.writeFileSync(SET(), JSON.stringify(s, null, 1)); }
 function apiKey() {
   const s = readSet();
@@ -116,12 +118,22 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = readSet(), k = apiKey(); return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto }) => {
+  ipcMain.handle('getSettings', () => { const s = readSet(), k = apiKey(), y = s.yt || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, channel: y.refresh ? y.channel || { title: 'chaîne connectée' } : null, privacy: y.privacy || 'private', auto: !!y.auto } }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt }) => {
     const s = readSet();
-    if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = safeStorage.encryptString(key).toString('base64'); }
-    s.watch = watch; s.auto = !!auto; writeSet(s); startWatch(win); return true;
+    if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
+    s.watch = watch; s.auto = !!auto;
+    if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.refresh; delete s.yt.channel; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
+    writeSet(s); startWatch(win); return true;
   });
+  /* YouTube : les secrets restent chiffrés dans les réglages, la page ne les voit jamais */
+  const ytCred = () => { const y = readSet().yt || {}; if (!y.clientId || !y.refresh) throw Object.assign(new Error('YouTube n\'est pas connecté'), { code: 'auth' }); return { clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '', refresh: dec(y.refresh) }; };
+  const wrap = f => async (_e, a) => { try { return { ok: await f(a) }; } catch (e) { return { error: e.message || String(e), code: e.code || 'api' }; } };
+  ipcMain.handle('ytConnect', wrap(async () => { const s = readSet(), y = s.yt || {}; if (!y.clientId) throw new Error('Renseigne d\'abord l\'identifiant client OAuth'); const r = await YT.connect({ clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '' }); y.refresh = enc(r.refresh); y.channel = r.channel; s.yt = y; writeSet(s); return r.channel; }));
+  ipcMain.handle('ytDisconnect', wrap(async () => { const s = readSet(); if (s.yt) { delete s.yt.refresh; delete s.yt.channel; } writeSet(s); return true; }));
+  ipcMain.handle('ytUpload', wrap(async o => { const y = readSet().yt || {}; return YT.upload(ytCred(), { privacy: y.privacy || 'private', ...o }); }));
+  ipcMain.handle('ytComments', wrap(() => YT.comments(ytCred())));
+  ipcMain.handle('ytReply', wrap(o => YT.reply(ytCred(), o)));
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });
 app.on('window-all-closed', () => app.quit());

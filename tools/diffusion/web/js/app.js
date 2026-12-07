@@ -175,7 +175,10 @@ function render(){renderRd();renderDet()}
 
 /* interface partagée avec le montage */
 window.OD={SCH,DA,PROD,prodBy,models,mName,title,esc,store,omnis:()=>$('omn').checked,
- attach(name,slotIx){let s=slotIx!=null?plan[slotIx]:null;if(!s||s.none)s=plan.find(x=>!x.none&&x.k!=='me'&&x.st!=='cut'&&x.st!=='done');if(!s)return null;s.st='cut';s.cut=name;render();return `${DAYS[s.di]}, ${PF[s.k]}`}};
+ attach(name,slotIx,pref){let s=slotIx!=null?plan[slotIx]:null;const free=x=>!x.none&&x.k!=='me'&&x.st!=='cut'&&x.st!=='done'&&x.st!=='air';if(!s||s.none)s=(pref&&plan.find(x=>free(x)&&x.k===pref))||plan.find(free);if(!s)return null;s.st='cut';s.cut=name;render();
+  /* heure réelle du créneau : lundi de la semaine en cours + jour, à l'heure de la ligne */
+  const now=new Date(),mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()-((now.getDay()+6)%7)),[hh,mm]=LANES.find(l=>l.k===s.k).h.split(':').map(Number),at=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+s.di,hh,mm);
+  OD.lastSlot={k:s.k,at:at>now?at.toISOString():null,label:`${DAYS[s.di]}, ${PF[s.k]}`};return OD.lastSlot.label}};
 
 renderProds();renderSel();renderModels();genWeek();renderCm();
 }

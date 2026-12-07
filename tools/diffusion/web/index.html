@@ -72,6 +72,7 @@
 <button class="ib" id="tStart" aria-label="Début"></button><button class="ib" id="tPrev" aria-label="Image précédente"></button><button class="ib play" id="play" aria-label="Lecture"></button><button class="ib" id="tNext" aria-label="Image suivante"></button><button class="ib" id="tEnd" aria-label="Fin"></button>
 <span class="tc"><b id="tc">00:00:00:00</b> / <span id="td">00:00:00:00</span></span>
 <span class="vhint" id="vhint">Glisse pour déplacer · Maj+glisse pour tourner · molette pour l'échelle</span>
+<div class="seg" role="group" aria-label="Qualité de l'aperçu"><button data-q="1" aria-pressed="true" title="Aperçu pleine résolution">Plein</button><button data-q="0.5" aria-pressed="false" title="Aperçu allégé, plus fluide (l'export reste en pleine résolution)">½</button></div>
 <button class="ib" id="safe" aria-pressed="false" title="Zones de l'interface TikTok / Shorts" aria-label="Zones de sécurité"></button>
 </div>
 </div>
@@ -94,12 +95,19 @@
 </div>
 </div>
 <p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper · <kbd>K</kbd> image clé sur la position · <kbd>J</kbd> <kbd>L</kbd> image clé précédente / suivante · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> refermer le trou · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliquer · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler</p>
-<div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
-<div class="dlg" id="setDlg" hidden><div class="dlgb"><h3>Réglages de l'application</h3>
+<div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><button class="nb" id="dlgYt" hidden>Publier sur YouTube</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
+<div class="dlg" id="setDlg" hidden><div class="dlgb scroll-y"><h3>Réglages de l'application</h3>
 <label class="fl">Clé API Claude<input type="password" id="setKey" placeholder="sk-ant-… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>
 <p class="note" id="setKeySt"></p>
 <label class="fl">Dossier surveillé (captures brutes)<span class="row"><input id="setWatch" readonly placeholder="Aucun"><button class="nb" id="setPick">Choisir…</button></span></label>
 <label class="chk"><input type="checkbox" id="setAuto"> Monter automatiquement chaque nouvelle capture avec Claude, l'exporter dans « Montages » et la placer sur le prochain créneau libre</label>
+<h4>YouTube</h4>
+<p class="note">Crée dans Google Cloud un identifiant OAuth de type « Application de bureau » (API YouTube Data v3 activée), puis colle-le ici. Le secret et la connexion sont chiffrés sur ce PC.</p>
+<label class="fl">Identifiant client OAuth<input id="ytId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
+<label class="fl">Secret client<input type="password" id="ytSecret" placeholder="laisser vide pour garder celui enregistré" autocomplete="off"></label>
+<span class="row"><button class="nb" id="ytConn">Connecter la chaîne</button><span class="note" id="ytSt"></span></span>
+<label class="fl">Visibilité des envois<select id="ytPriv"><option value="private">Privée (tu valides toi-même)</option><option value="unlisted">Non répertoriée</option><option value="public">Publique</option></select></label>
+<label class="chk"><input type="checkbox" id="ytAuto"> Publier sur YouTube chaque montage automatique, à l'heure de son créneau</label>
 <div class="acts"><button class="nb pri" id="setOk">Enregistrer</button><button class="nb" id="setClose">Fermer</button></div></div></div>
 </div></section>
 
@@ -127,6 +135,7 @@
 <section class="band alt" id="commentaires"><div class="wrap">
 <div class="top" style="align-items:center"><div><h2 id="cmTitle">Commentaires</h2><p class="lede">Une réponse est préparée pour chaque commentaire. Tu valides, tu corriges, ou tu laisses le site répondre seul aux questions simples.</p></div>
 <label class="sw"><input type="checkbox" id="autoRep"> Répondre seul aux questions simples et aux remerciements</label></div>
+<div class="ytc" id="ytBox" hidden><div class="bar"><b>Commentaires YouTube réels</b><span class="sp"></span><button class="sm" id="ytLoad">Charger les derniers commentaires</button></div><div id="ytCms"></div></div>
 <div id="cms"></div>
 </div></section>
 

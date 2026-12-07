@@ -9,16 +9,45 @@ export const D3N = { texte: 'Texte 3D', carte: 'Carte produit 3D', objet: 'Objet
 
 /* source d'image d'un clip : élément vidéo en aperçu, image décodée exacte à l'export */
 function source(m, srcT, fetch) { if (fetch) return fetch(m, srcT); return m.el; }
+export const LOOKS = { aucun: [100, 100, 100, 0, 0], chaud: [104, 108, 112, 45, 25], froid: [100, 110, 95, -45, 20], punchy: [104, 128, 130, 8, 30], film: [98, 92, 82, 20, 45], nb: [102, 125, 0, 0, 35], nuit: [86, 118, 90, -60, 55] };
+export const TRANS = [['', 'Aucune'], ['fondu', 'Fondu au noir'], ['flash', 'Flash blanc'], ['zoom', 'Zoom'], ['glisse', 'Glisse rapide'], ['tourne', 'Rotation'], ['flou', 'Mise au point']];
+/* transitions d'entrée et de sortie, calculées sur un seul plan (fonctionne en aperçu comme à l'export) */
+function trans(c, local) {
+  const o = { a: 1, sc: 1, dx: 0, rot: 0, blur: 0, flash: 0 };
+  const one = (type, k, dir) => { /* k : 0 = au milieu de la transition, 1 = hors transition */
+    const q = 1 - EASE.out(k);
+    if (type === 'fondu') o.a *= k; else if (type === 'flash') o.flash = Math.max(o.flash, q);
+    else if (type === 'zoom') { o.sc *= 1 + .35 * q; o.blur += 14 * q; } else if (type === 'glisse') { o.dx += dir * q; o.blur += 26 * q; }
+    else if (type === 'tourne') { o.rot += dir * 10 * q; o.sc *= 1 + .25 * q; o.blur += 8 * q; } else if (type === 'flou') o.blur += 30 * q;
+  };
+  const di = c.tinD || .35, dd = c.toutD || .35;
+  if (c.tin && local < di) one(c.tin, clamp(local / di, 0, 1), 1);
+  if (c.tout && c.l - local < dd) one(c.tout, clamp((c.l - local) / dd, 0, 1), -1);
+  return o;
+}
 function cover(ctx, c, m, local, w, h, fetch) {
-  const V = p => val(c, p, local);
-  let sc = V('scale') / 100; if (c.zoom === 'punch') sc *= 1 + .12 * (1 - EASE.out(clamp(local / .35, 0, 1))); if (c.zoom === 'lent') sc *= 1 + .08 * local / c.l;
-  ctx.save(); ctx.globalAlpha *= V('opacity') / 100; ctx.translate(w / 2 + V('x') / 100 * w, h / 2 + V('y') / 100 * h); ctx.rotate(V('rot') * Math.PI / 180); ctx.scale(sc, sc);
-  const srcT = c.i + local;
-  if (m.demo) { ctx.translate(-w / 2, -h / 2); demoDraw(ctx, srcT, w, h); ctx.restore(); return; }
-  const src = source(m, srcT, fetch), iw = src && (src.videoWidth || src.naturalWidth || src.width), ih = src && (src.videoHeight || src.naturalHeight || src.height);
-  if (!iw) { ctx.fillStyle = '#111'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore(); return; }
-  const fit = c.fit === 'contain' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih), dw = iw * fit, dh = ih * fit;
-  ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh); ctx.restore();
+  const V = p => val(c, p, local), u = Math.min(w, h), tr = trans(c, local);
+  let sc = V('scale') / 100 * tr.sc; if (c.zoom === 'punch') sc *= 1 + .12 * (1 - EASE.out(clamp(local / .35, 0, 1))); if (c.zoom === 'lent') sc *= 1 + .08 * local / c.l;
+  const g = c.look && LOOKS[c.look] ? LOOKS[c.look] : [c.gExp ?? 100, c.gCon ?? 100, c.gSat ?? 100, c.gTemp ?? 0, c.gVig ?? 0];
+  const f = [];
+  if (g[0] !== 100) f.push(`brightness(${g[0] / 100})`); if (g[1] !== 100) f.push(`contrast(${g[1] / 100})`); if (g[2] !== 100) f.push(`saturate(${g[2] / 100})`);
+  if (tr.blur > .5) f.push(`blur(${(tr.blur * u / 1080).toFixed(1)}px)`);
+  ctx.save(); ctx.globalAlpha *= V('opacity') / 100 * tr.a; ctx.translate(w / 2 + V('x') / 100 * w + tr.dx * w, h / 2 + V('y') / 100 * h); ctx.rotate((V('rot') + tr.rot) * Math.PI / 180); ctx.scale(sc, sc);
+  if (f.length) ctx.filter = f.join(' ');
+  const srcT = c.i + local * (c.rate || 1);
+  let dw = w, dh = h;
+  if (m.demo) { ctx.save(); ctx.translate(-w / 2, -h / 2); demoDraw(ctx, srcT, w, h); ctx.restore(); }
+  else {
+    const src = source(m, srcT, fetch), iw = src && (src.videoWidth || src.naturalWidth || src.width), ih = src && (src.videoHeight || src.naturalHeight || src.height);
+    if (!iw) { ctx.filter = 'none'; ctx.fillStyle = '#111'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore(); return; }
+    const fit = c.fit === 'contain' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih); dw = iw * fit; dh = ih * fit;
+    ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+  }
+  ctx.filter = 'none';
+  if (g[3]) { ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = Math.abs(g[3]) / 100 * .55 * tr.a; ctx.fillStyle = g[3] > 0 ? '#ff8a2a' : '#2a7dff'; ctx.fillRect(-dw / 2, -dh / 2, dw, dh); }
+  ctx.restore();
+  if (g[4]) { const r = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .3, w / 2, h / 2, Math.hypot(w, h) * .55); r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, `rgba(0,0,0,${g[4] / 100 * .85})`); ctx.save(); ctx.fillStyle = r; ctx.fillRect(0, 0, w, h); ctx.restore(); }
+  if (tr.flash > .01) { ctx.save(); ctx.globalAlpha = tr.flash; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.restore(); }
 }
 function rich(ctx, c, local, w, h) {
   const u = Math.min(w, h), V = p => val(c, p, local), px = c.size / 100 * u * .1, acc = c.color || prod(c).c;

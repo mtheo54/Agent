@@ -20,13 +20,14 @@ export async function framesOf(m, n) {
 
 export const PLAN_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['titre', 'plans', 'textes', 'elements', 'effets', 'musique_volume', 'explication'],
+  required: ['titre', 'plans', 'textes', 'elements', 'effets', 'look', 'musique_volume', 'explication'],
   properties: {
     titre: { type: 'string' },
-    plans: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['rush', 'in', 'out', 'zoom'], properties: { rush: { type: 'string' }, in: { type: 'number' }, out: { type: 'number' }, zoom: { type: 'string', enum: ['aucun', 'punch', 'lent'] } } } },
+    plans: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['rush', 'in', 'out', 'zoom', 'transition', 'vitesse'], properties: { rush: { type: 'string' }, in: { type: 'number' }, out: { type: 'number' }, zoom: { type: 'string', enum: ['aucun', 'punch', 'lent'] }, transition: { type: 'string', enum: ['aucune', 'flash', 'zoom', 'glisse', 'tourne', 'flou', 'fondu'] }, vitesse: { type: 'number' } } } },
     textes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['debut', 'fin', 'texte', 'mot_fort', 'style', 'anim'], properties: { debut: { type: 'number' }, fin: { type: 'number' }, texte: { type: 'string' }, mot_fort: { type: 'string' }, style: { type: 'string', enum: ['accroche', 'sous-titre', 'encadre'] }, anim: { type: 'string', enum: ['pop', 'monte', 'fondu', 'mot'] } } } },
     elements: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['type', 'debut', 'fin', 'texte', 'forme', 'anim', 'matiere', 'modele'], properties: { type: { type: 'string', enum: ['badge', 'cta', 'texte3d', 'carte3d', 'objet3d', 'particules', 'modele3d'] }, debut: { type: 'number' }, fin: { type: 'number' }, texte: { type: 'string' }, forme: { type: 'string', enum: ['noeud', 'tore', 'cristal', 'sphere', 'cube'] }, anim: { type: 'string', enum: ['entree', 'flottement', 'rotation', 'orbite', 'fixe', 'pop', 'tour', 'chute'] }, matiere: { type: 'string', enum: ['origine', 'chrome', 'or', 'laque', 'verre', 'mat', 'neon', 'fil'] }, modele: { type: 'string' } } } },
     effets: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['type', 'debut', 'fin', 'intensite'], properties: { type: { type: 'string', enum: Object.keys(FXN) }, debut: { type: 'number' }, fin: { type: 'number' }, intensite: { type: 'number' } } } },
+    look: { type: 'string', enum: ['aucun', 'chaud', 'froid', 'punchy', 'film', 'nb', 'nuit'] },
     musique_volume: { type: 'number' },
     explication: { type: 'string' }
   }
@@ -40,8 +41,8 @@ Style des pubs de la chaîne : ${style}
 ${note ? `Consigne du créateur : ${note}\n` : ''}Rushes (les images jointes sont dans l'ordre indiqué) :
 ${desc}
 ${models.length ? `Modèles 3D importés par le créateur (élément "modele3d", champ "modele" = id) : ${models.map(m => `"${m.id}" (${m.name}${m.anims.length ? ', animé' : ''})`).join(', ')}. Utilise-les en priorité pour la 3D, sur 2 à 4 s.\n` : ''}Règles : n'utilise que des intervalles qui existent (0 ≤ in < out ≤ durée du rush) ; garde les passages où le son est fort ou change, coupe les silences ; commence par le moment le plus accrocheur ; plans de 0,8 à 4 s ; durée totale des plans = durée visée ; les 3 dernières secondes portent l'écran final (élément "cta") par-dessus le dernier plan ; textes en français, 6 mots maximum, sans emoji, un mot fort par texte qui apparaît dans le texte ; les temps des textes et éléments sont ceux de la vidéo finale ; textes jamais superposés entre eux.
-Habillage disponible, à doser avec goût (pas d'effet en continu sauf grain léger) : éléments 3D ("texte3d" avec "texte", "carte3d" qui montre le produit, "objet3d" avec "forme", "particules", "modele3d") avec "anim" (entree, flottement, rotation, orbite, fixe, pop, tour, chute) et "matiere" (origine, chrome, or, laque, verre, mat, neon, fil) ; effets plein écran (${Object.entries(FXN).map(([k, n]) => `"${k}" ${n.toLowerCase()}`).join(', ')}) avec "intensite" de 0 à 100 ; un glitch dure 0,2 à 0,5 s, sur une coupe forte. Un élément 3D ne doit pas cacher le passage qui montre le plugin. Champs inutiles : chaîne vide.
-Réponds uniquement avec ce JSON : {"titre":"…","plans":[{"rush":"id","in":0,"out":2.5,"zoom":"aucun|punch|lent"}],"textes":[{"debut":0,"fin":2,"texte":"…","mot_fort":"…","style":"accroche|sous-titre|encadre","anim":"pop|monte|fondu|mot"}],"elements":[{"type":"…","debut":0,"fin":3,"texte":"","forme":"noeud","anim":"entree","matiere":"chrome","modele":""}],"effets":[{"type":"glitch","debut":0,"fin":0.3,"intensite":60}],"musique_volume":0.35,"explication":"2 phrases sur tes choix"}`;
+Habillage disponible, à doser avec goût (pas d'effet en continu sauf grain léger) : éléments 3D ("texte3d" avec "texte", "carte3d" qui montre le produit, "objet3d" avec "forme", "particules", "modele3d") avec "anim" (entree, flottement, rotation, orbite, fixe, pop, tour, chute) et "matiere" (origine, chrome, or, laque, verre, mat, neon, fil) ; effets plein écran (${Object.entries(FXN).map(([k, n]) => `"${k}" ${n.toLowerCase()}`).join(', ')}) avec "intensite" de 0 à 100 ; un glitch dure 0,2 à 0,5 s, sur une coupe forte. Chaque plan peut entrer avec une transition (flash, zoom, glisse, tourne, flou, fondu ; « aucune » le plus souvent, une transition marquée toutes les 2 ou 3 coupes) et une vitesse (1 normale, 0,5 ralenti sur un moment fort, 2 pour accélérer un réglage long ; la durée à l'écran vaut (out − in) / vitesse). Un « look » couleur s'applique à tous les plans. Un élément 3D ne doit pas cacher le passage qui montre le plugin. Champs inutiles : chaîne vide.
+Réponds uniquement avec ce JSON : {"titre":"…","plans":[{"rush":"id","in":0,"out":2.5,"zoom":"aucun|punch|lent","transition":"aucune|flash|zoom|glisse|tourne|flou|fondu","vitesse":1}],"textes":[{"debut":0,"fin":2,"texte":"…","mot_fort":"…","style":"accroche|sous-titre|encadre","anim":"pop|monte|fondu|mot"}],"elements":[{"type":"…","debut":0,"fin":3,"texte":"","forme":"noeud","anim":"entree","matiere":"chrome","modele":""}],"effets":[{"type":"glitch","debut":0,"fin":0.3,"intensite":60}],"look":"aucun|chaud|froid|punchy|film|nb|nuit","musique_volume":0.35,"explication":"2 phrases sur tes choix"}`;
 }
 
 /* demande le plan à Claude ; lève une erreur si Claude n'est pas joignable */
@@ -84,7 +85,7 @@ export function autoPlan(m, p, mo, D) {
   const seg = segs.filter(s => s.out - s.in >= .9).flatMap(s => { const r = []; for (let a = s.in; a < s.out - .4; a += 3) r.push({ in: a, out: Math.min(s.out, a + 3) }); return r; });
   const best = seg.reduce((b, s) => { let a = 0; for (let x = s.in; x < s.out; x += .1) a += peakAt(m, x); return a / (s.out - s.in) > b.a ? { s, a: a / (s.out - s.in) } : b; }, { s: seg[0], a: -1 }).s;
   const order = best ? [best, ...seg.filter(s => s !== best)] : [{ in: 0, out: Math.min(m.dur, D) }]; let tot = 0; const plans = [];
-  for (const s of order) { if (tot >= D) break; const l = Math.min(s.out - s.in, D - tot); plans.push({ rush: m.id, in: s.in, out: s.in + l, zoom: plans.length % 2 ? 'aucun' : 'punch' }); tot += l; }
+  for (const s of order) { if (tot >= D) break; const l = Math.min(s.out - s.in, D - tot); plans.push({ rush: m.id, in: s.in, out: s.in + l, zoom: plans.length % 2 ? 'aucun' : 'punch', transition: plans.length === 0 ? 'flash' : plans.length % 3 === 0 ? 'glisse' : plans.length % 3 === 2 ? 'zoom' : 'aucune', vitesse: 1 }); tot += l; }
   const hook = mo ? o.title(mo, p, 0) : `${p.n} : écoute ça`;
   const tx = [{ debut: 0, fin: 2.2, texte: hook.split(' ').slice(0, 6).join(' '), mot_fort: p.n, style: 'accroche', anim: 'pop' }], cap = ['Sans le plugin', `Avec ${p.n}`, 'Écoute la différence', 'Un seul réglage'];
   for (let s = 2.6, k = 0; s < tot - 3.5; s += 3.2, k++) tx.push({ debut: s, fin: Math.min(s + 2.4, tot - 3.2), texte: cap[k % cap.length], mot_fort: k % cap.length === 1 ? p.n : cap[k % cap.length].split(' ').pop(), style: 'sous-titre', anim: k % 2 ? 'monte' : 'mot' });
@@ -93,14 +94,16 @@ export function autoPlan(m, p, mo, D) {
   const mdl = S.media.find(x => x.type === 'model');
   const els = [{ type: 'texte3d', debut: 2.3, fin: 4.6, texte: p.n, anim: 'entree', matiere: 'laque' }, { type: 'particules', debut: Math.max(0, tot - 3), fin: tot }, { type: 'badge', debut: 0, fin: Math.max(0, tot - 3) }, { type: 'cta', debut: Math.max(0, tot - 3), fin: tot, texte: S.ratio === '9:16' ? 'Lien en bio' : 'Lien en description' }];
   if (mdl) els.push({ type: 'modele3d', modele: mdl.id, debut: Math.min(8, tot / 2), fin: Math.min(11, tot - 3.2), anim: 'tour', matiere: 'origine' });
-  return { titre: hook, plans, textes: tx, effets: fxs, elements: els, musique_volume: .3, explication: 'Montage fait sur place à partir du volume sonore : les passages les plus forts sont gardés, le plus fort en ouverture.' };
+  return { titre: hook, look: 'punchy', plans, textes: tx, effets: fxs, elements: els, musique_volume: .3, explication: 'Montage fait sur place à partir du volume sonore : les passages les plus forts sont gardés, le plus fort en ouverture.' };
 }
 
 /* pose le plan sur la timeline */
 export function build(plan, rush, music, p, applyPreset) {
   if (!plan || !Array.isArray(plan.plans)) throw new Error('plan');
   snap(); S.clips = []; let s = 0; const num = (v, d = 0) => isFinite(+v) ? +v : d;
-  plan.plans.forEach(x => { const m = rush.find(r => r.id === x.rush) || rush[0]; const a = clamp(num(x.in), 0, m.dur - .1), b = clamp(num(x.out), a + .1, m.dur), l = fr(b - a); if (l < .1) return; add({ k: 'video', tr: 'v', s: fr(s), l, i: a, m: m.id, zoom: ['punch', 'lent'].includes(x.zoom) ? x.zoom : 'aucun' }); s += l; });
+  plan.plans.forEach(x => { const m = rush.find(r => r.id === x.rush) || rush[0]; const a = clamp(num(x.in), 0, m.dur - .1), b = clamp(num(x.out), a + .1, m.dur), l = fr(b - a); if (l < .1) return; const rate = [.25, .5, .75, 1, 1.5, 2, 3].reduce((b, r) => Math.abs(r - num(x.vitesse, 1)) < Math.abs(b - num(x.vitesse, 1)) ? r : b, 1), L2 = fr(l / rate), TR = { flash: 'flash', zoom: 'zoom', glisse: 'glisse', tourne: 'tourne', flou: 'flou', fondu: 'fondu' };
+    const look = { chaud: 1, froid: 1, punchy: 1, film: 1, nb: 1, nuit: 1 }[plan.look] ? plan.look : undefined;
+    add({ k: 'video', tr: 'v', s: fr(s), l: L2, i: a, m: m.id, rate, look, tin: TR[x.transition], tinD: x.transition === 'flash' ? .25 : .35, zoom: ['punch', 'lent'].includes(x.zoom) ? x.zoom : 'aucun' }); s += L2; });
   const T = s;
   (plan.textes || []).forEach(x => {
     const a = clamp(num(x.debut), 0, T), b = clamp(num(x.fin, a + 2), a + .3, T); if (b - a < .3 || !x.texte) return; const st = ['accroche', 'sous-titre', 'encadre'].includes(x.style) ? x.style : 'sous-titre';

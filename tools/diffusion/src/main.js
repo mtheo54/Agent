@@ -2,7 +2,7 @@
 import { $, esc, clamp, FPS, fr, tcode, short, icon, EASE_N } from './util.js';
 import { S, TRACKS, KTR, CLS, KN, animOf, mBy, cBy, dur, add, val, setProp, toggleKey, hasKeyAt, keyTimes, PRESETS, applyPreset, snap, undo, redo, clearHist } from './state.js';
 import { OD, prod, peakAt, addDemo, importFile, kindOf } from './media.js';
-import { render, D3N } from './draw.js';
+import { render, D3N, TRANS } from './draw.js';
 import * as G from './gl.js';
 import { exportVideo } from './export.js';
 import * as AI from './ai.js';
@@ -30,11 +30,11 @@ function audio() {
 }
 function sync() {
   const want = new Map();
-  S.clips.forEach(c => { const m = c.m && mBy(c.m); if (m && m.el && m.type !== 'image' && S.t >= c.s && S.t < c.s + c.l && S.on[c.tr]) want.set(m.el, { t: c.i + S.t - c.s, vol: (c.vol ?? 1) * (c.fade ? clamp(Math.min(S.t - c.s, c.s + c.l - S.t) / c.fade, 0, 1) : 1) }); });
+  S.clips.forEach(c => { const m = c.m && mBy(c.m); if (m && m.el && m.type !== 'image' && S.t >= c.s && S.t < c.s + c.l && S.on[c.tr]) want.set(m.el, { t: c.i + (S.t - c.s) * (c.rate || 1), rate: c.rate || 1, vol: (c.vol ?? 1) * (c.fade ? clamp(Math.min(S.t - c.s, c.s + c.l - S.t) / c.fade, 0, 1) : 1) }); });
   S.media.forEach(m => {
     if (!m.el || m.type === 'image') return; const w = want.get(m.el), el = m.el;
     if (!w || !S.playing) { if (!el.paused) el.pause(); if (w && !el.seeking && Math.abs(el.currentTime - w.t) > .04) el.currentTime = w.t; return; }
-    if (m.gain) m.gain.gain.value = w.vol; else el.volume = clamp(w.vol, 0, 1);
+    if (m.gain) m.gain.gain.value = w.vol; else el.volume = clamp(w.vol, 0, 1); if (el.playbackRate !== w.rate) el.playbackRate = w.rate;
     if (Math.abs(el.currentTime - w.t) > .25) el.currentTime = w.t; if (el.paused) el.play().catch(() => { });
   });
 }
@@ -52,10 +52,10 @@ function renderHeads() {
 $('ths').addEventListener('click', e => { const b = e.target.closest('[data-tk]'); if (!b) return; S.on[b.dataset.tk] = !S.on[b.dataset.tk]; renderHeads(); renderClips(); frame(); });
 function strip(c, m, w) {
   if (!m.thumbs || !m.thumbs.length) return ''; const th = 38, tw = Math.round(th * (m.demo || !m.el || !m.el.videoWidth ? 16 / 9 : m.el.videoWidth / m.el.videoHeight)), n = Math.min(80, Math.ceil(w / tw)); let h = '';
-  for (let k = 0; k < n; k++) { const s = c.i + (k * tw) / S.pps; let best = m.thumbs[0]; for (const o of m.thumbs) { if (o.t <= s) best = o; else break; } h += `<img src="${best.u}" style="width:${tw}px" alt="">`; }
+  for (let k = 0; k < n; k++) { const s = c.i + (k * tw) / S.pps * (c.rate || 1); let best = m.thumbs[0]; for (const o of m.thumbs) { if (o.t <= s) best = o; else break; } h += `<img src="${best.u}" style="width:${tw}px" alt="">`; }
   return `<div class="fs">${h}</div>`;
 }
-function wave(c, m, w, hh) { if (!m.peaks) return ''; let d = ''; const st = Math.max(2, Math.ceil(w / 900)); for (let x = 0; x < w; x += st) { const a = Math.max(.04, peakAt(m, c.i + x / S.pps)) * hh * .48; d += `M${x} ${hh / 2 - a}V${hh / 2 + a}`; } return `<svg class="wf" viewBox="0 0 ${Math.max(1, w)} ${hh}" preserveAspectRatio="none"><path d="${d}" stroke="rgba(255,255,255,.55)" stroke-width="${st * .6}"/></svg>`; }
+function wave(c, m, w, hh) { if (!m.peaks) return ''; let d = ''; const st = Math.max(2, Math.ceil(w / 900)); for (let x = 0; x < w; x += st) { const a = Math.max(.04, peakAt(m, c.i + x / S.pps * (c.rate || 1))) * hh * .48; d += `M${x} ${hh / 2 - a}V${hh / 2 + a}`; } return `<svg class="wf" viewBox="0 0 ${Math.max(1, w)} ${hh}" preserveAspectRatio="none"><path d="${d}" stroke="rgba(255,255,255,.55)" stroke-width="${st * .6}"/></svg>`; }
 const label = c => { const m = c.m && mBy(c.m); return c.k === 'd3' ? `${D3N[c.k3]}${c.k3 === 'texte' ? ' · ' + (c.txt || prod(c).n) : c.k3 === 'modele' && m ? ' · ' + m.name : ''}` : c.k === 'fx' ? `${G.FXN[c.fxk]} · ${c.amt} %` : c.k === 'gen' ? `Fond génératif · ${c.mode}` : m ? m.name : c.k === 'text' ? c.txt : c.k === 'badge' ? (c.txt || prod(c).n) : c.k === 'cta' ? `Écran final · ${prod(c).n}` : KN[c.k]; };
 function renderClips() {
   document.querySelectorAll('.trk').forEach(tr => {
@@ -93,13 +93,13 @@ tli.addEventListener('pointerdown', e => {
 tli.addEventListener('pointermove', e => {
   if (!drag) return; if (drag.mode === 'seek') { seek(timeAt(e)); return; }
   const c = drag.c, dx = (e.clientX - drag.x0) / S.pps; if (!drag.moved) { if (Math.abs(e.clientX - drag.x0) < 3) return; snap(); drag.moved = true; }
-  const m = c.m && mBy(c.m), maxL = m && (m.type === 'video' || m.type === 'audio') ? m.dur - c.i : 1e9;
+  const m = c.m && mBy(c.m), maxL = m && (m.type === 'video' || m.type === 'audio') ? (m.dur - c.i) / (c.rate || 1) : 1e9;
   if (drag.mode === 'm') {
     let ns = Math.max(0, drag.s0 + dx); const a = snapT(ns, c), b = snapT(ns + c.l, c) - c.l; ns = Math.abs(a - ns) <= Math.abs(b - ns) ? a : b; c.s = Math.max(0, ns);
     const over = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList && x.classList.contains('trk')); if (over && KTR[c.k].includes(over.dataset.t)) c.tr = over.dataset.t;
   }
   if (drag.mode === 'r') c.l = Math.max(3 / FPS, Math.min(maxL, snapT(drag.s0 + drag.l0 + dx, c) - c.s));
-  if (drag.mode === 'l') { const minS = m && (m.type === 'video' || m.type === 'audio') ? drag.s0 - drag.i0 : 0; const ns = clamp(snapT(drag.s0 + dx, c), Math.max(0, minS), drag.s0 + drag.l0 - .1); c.s = ns; c.l = drag.l0 - (ns - drag.s0); if (m) c.i = drag.i0 + (ns - drag.s0); }
+  if (drag.mode === 'l') { const minS = m && (m.type === 'video' || m.type === 'audio') ? drag.s0 - drag.i0 / (c.rate || 1) : 0; const ns = clamp(snapT(drag.s0 + dx, c), Math.max(0, minS), drag.s0 + drag.l0 - .1); c.s = ns; c.l = drag.l0 - (ns - drag.s0); if (m) c.i = drag.i0 + (ns - drag.s0) * (c.rate || 1); }
   renderClips(); if (!S.playing) frame();
 });
 const endDrag = () => { if (drag && drag.moved) { renderTL(); renderIns(); save(); } drag = null; };
@@ -212,7 +212,11 @@ function renderIns() {
   let h = `<h3><span class="sw cl ${CLS[c.k]}" style="position:static"></span>${c.k === 'd3' ? D3N[c.k3] : KN[c.k]}${m ? ' · ' + esc(m.name) : ''}</h3>
   <div class="sec"><b>Temps</b><div class="f2"><label>Début (s)<input type="number" data-f="s" step="0.033" min="0" value="${(+c.s).toFixed(2)}"></label><label>Durée (s)<input type="number" data-f="l" step="0.033" min="0.1" value="${(+c.l).toFixed(2)}"></label></div></div>`;
   if (anims.length) h += `<div class="sec" id="animSec"><b>Transformation · images clés</b><div id="animRows">${animRows(c)}</div>${keyNav(c)}</div>`;
-  if (c.k === 'video' || c.k === 'image' && c.tr === 'v') h += `<div class="sec"><b>Image</b>${sel('zoom', 'Mouvement', [['aucun', 'Aucun'], ['punch', 'Zoom punch à l\'entrée'], ['lent', 'Zoom lent']], c.zoom || 'aucun')}${sel('fit', 'Cadrage', [['cover', 'Remplir'], ['contain', 'Image entière']], c.fit || 'cover')}</div>`;
+  if (c.k === 'video' || c.k === 'image' && c.tr === 'v') {
+    h += `<div class="sec"><b>Image</b>${sel('zoom', 'Mouvement', [['aucun', 'Aucun'], ['punch', 'Zoom punch à l\'entrée'], ['lent', 'Zoom lent']], c.zoom || 'aucun')}${sel('fit', 'Cadrage', [['cover', 'Remplir'], ['contain', 'Image entière']], c.fit || 'cover')}${c.k === 'video' ? sel('rate', 'Vitesse', [[.25, '× 0,25 (ralenti)'], [.5, '× 0,5'], [.75, '× 0,75'], [1, 'Normale'], [1.5, '× 1,5'], [2, '× 2'], [3, '× 3']], c.rate || 1) : ''}</div>
+    <div class="sec"><b>Transitions</b>${sel('tin', 'Entrée', TRANS, c.tin || '')}${rng('tinD', 'Durée', .1, 1.5, .05, c.tinD || .35, ' s')}${sel('tout', 'Sortie', TRANS, c.tout || '')}${rng('toutD', 'Durée', .1, 1.5, .05, c.toutD || .35, ' s')}</div>
+    <div class="sec"><b>Couleur</b>${sel('look', 'Look', [['', 'Réglages manuels'], ['chaud', 'Chaud'], ['froid', 'Froid'], ['punchy', 'Punchy'], ['film', 'Film'], ['nb', 'Noir et blanc'], ['nuit', 'Nuit']], c.look || '')}${c.look ? '' : rng('gExp', 'Lumière', 40, 180, 1, c.gExp ?? 100, ' %') + rng('gCon', 'Contraste', 40, 180, 1, c.gCon ?? 100, ' %') + rng('gSat', 'Saturation', 0, 220, 1, c.gSat ?? 100, ' %') + rng('gTemp', 'Température', -100, 100, 1, c.gTemp ?? 0) + rng('gVig', 'Vignette', 0, 100, 1, c.gVig ?? 0, ' %')}<div class="f2"><button data-grade="all">Appliquer à tous les plans</button><button data-grade="reset">Réinitialiser</button></div></div>`;
+  }
   if (c.k === 'video' || c.k === 'audio') h += `<div class="sec"><b>Son</b>${rng('vol', 'Volume', 0, 1.5, .05, c.vol ?? 1)}${c.k === 'audio' ? rng('fade', 'Fondu', 0, 4, .25, c.fade || 0, ' s') : ''}</div>`;
   if (c.k === 'text') h += `<div class="sec"><b>Texte</b><textarea data-f="txt" rows="2" aria-label="Texte">${esc(c.txt)}</textarea><label class="f">Mot fort<input data-f="hl" value="${esc(c.hl || '')}"><span></span></label>${sel('style', 'Style', [['accroche', 'Accroche'], ['sous-titre', 'Sous-titre'], ['encadre', 'Encadré']], c.style)}${sel('anim', 'Entrée', [['pop', 'Pop'], ['monte', 'Monte'], ['mot', 'Mot à mot'], ['fondu', 'Fondu'], ['aucune', 'Aucune']], c.anim)}${rng('size', 'Taille', 30, 160, 1, c.size)}${sel('p', 'Couleur', prodOpts(), c.p)}${chk('glow', 'Lueur néon', c.glow)}</div>`;
   if (c.k === 'badge') h += `<div class="sec"><b>Badge</b><label class="f">Texte<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(prod(c).n)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}</div>`;
@@ -234,7 +238,7 @@ function renderIns() {
 }
 /* rafraîchit seulement les valeurs animées (pendant la lecture ou le déplacement du curseur) */
 function insLive() { const c = cBy(S.selId), r = $('animRows'); if (!c || !r || r.contains(document.activeElement) && document.activeElement.type === 'range') return; r.innerHTML = animRows(c); const k = r.parentElement.querySelector('.knav'); if (k) { const tmp = document.createElement('div'); tmp.innerHTML = keyNav(c); r.parentElement.querySelector('.knav').replaceWith(tmp.firstElementChild); } }
-const NUM = ['s', 'l', 'vol', 'size', 'fade', 'react', 'speed', 'depth', 'bevel', 'envI', 'lumI', 'expo', 'glow', 'fov', 'speed3', 'anim3'];
+const NUM = ['rate', 'tinD', 'toutD', 'gExp', 'gCon', 'gSat', 'gTemp', 'gVig', 's', 'l', 'vol', 'size', 'fade', 'react', 'speed', 'depth', 'bevel', 'envI', 'lumI', 'expo', 'glow', 'fov', 'speed3', 'anim3'];
 $('ins').addEventListener('focusin', e => { if (e.target.dataset.f || e.target.dataset.a) snap(); });
 $('ins').addEventListener('pointerdown', e => { if (e.target.type === 'range') snap(); });
 $('ins').addEventListener('input', e => {
@@ -248,11 +252,15 @@ $('ins').addEventListener('change', e => {
   const c = cBy(S.selId);
   if (e.target.dataset.preset !== undefined && c && e.target.value) { snap(); applyPreset(c, e.target.value); if (S.t < c.s || S.t > c.s + c.l) S.t = c.s; renderAll(); save(); msg('Animation appliquée : ajuste les images clés si besoin.'); return; }
   if (e.target.dataset.ease !== undefined && c) { snap(); const L = local(c); Object.values(c.kf || {}).flat().forEach(k => { if (Math.abs(k.t - L) < .5 / FPS) k.e = e.target.value; }); frame(); save(); return; }
-  if (['s', 'l', 'fxk', 'mode', 'm', 'anim3', 'k3'].includes(e.target.dataset.f)) renderAll();
+  if (e.target.dataset.f === 'rate' && c) { const m = c.m && mBy(c.m); if (m) c.l = Math.min(c.l, fr((m.dur - c.i) / c.rate)); }
+  if (['s', 'l', 'fxk', 'mode', 'm', 'anim3', 'k3', 'rate', 'look'].includes(e.target.dataset.f)) renderAll();
 });
 $('ins').addEventListener('click', e => {
   const c = cBy(S.selId); if (!c) return;
   const kb = e.target.closest('[data-key]'); if (kb) { keyToggle(c, kb.dataset.key); return; }
+  const gb = e.target.closest('[data-grade]'); if (gb) { snap(); const G5 = ['look', 'gExp', 'gCon', 'gSat', 'gTemp', 'gVig'];
+    if (gb.dataset.grade === 'reset') G5.forEach(k => delete c[k]); else S.clips.filter(x => x.k === 'video' && x !== c).forEach(x => G5.forEach(k => { if (c[k] === undefined) delete x[k]; else x[k] = c[k]; }));
+    renderIns(); frame(); save(); msg(gb.dataset.grade === 'reset' ? 'Couleur réinitialisée.' : 'Étalonnage copié sur tous les plans.'); return; }
   const kn = e.target.closest('[data-kn]'); if (kn) { jumpKey(c, +kn.dataset.kn); return; }
   if (e.target.id === 'iDel') del(false); if (e.target.id === 'iDup') dup();
 });
@@ -293,7 +301,7 @@ cv.addEventListener('wheel', e => {
 }, { passive: false });
 
 /* ---------- actions ---------- */
-function splitAt(c, at) { if (!c || at <= c.s + .05 || at >= c.s + c.l - .05) { msg('Place le curseur au milieu d\'un clip pour le couper.'); return; } snap(); const cut = at - c.s, kf = c.kf || {}, n = add({ ...JSON.parse(JSON.stringify(c)), s: at, l: c.s + c.l - at, i: c.i + cut }); n.kf = Object.fromEntries(Object.entries(kf).map(([p, k]) => [p, k.filter(x => x.t >= cut).map(x => ({ ...x, t: fr(x.t - cut) }))]).filter(([, k]) => k.length)); c.kf = Object.fromEntries(Object.entries(kf).map(([p, k]) => [p, k.filter(x => x.t <= cut)]).filter(([, k]) => k.length)); c.l = cut; S.selId = n.id; renderAll(); save(); }
+function splitAt(c, at) { if (!c || at <= c.s + .05 || at >= c.s + c.l - .05) { msg('Place le curseur au milieu d\'un clip pour le couper.'); return; } snap(); const cut = at - c.s, kf = c.kf || {}, n = add({ ...JSON.parse(JSON.stringify(c)), s: at, l: c.s + c.l - at, i: c.i + cut * (c.rate || 1) }); n.kf = Object.fromEntries(Object.entries(kf).map(([p, k]) => [p, k.filter(x => x.t >= cut).map(x => ({ ...x, t: fr(x.t - cut) }))]).filter(([, k]) => k.length)); c.kf = Object.fromEntries(Object.entries(kf).map(([p, k]) => [p, k.filter(x => x.t <= cut)]).filter(([, k]) => k.length)); c.l = cut; S.selId = n.id; renderAll(); save(); }
 function split() { const c = cBy(S.selId); if (c && S.t > c.s && S.t < c.s + c.l) return splitAt(c, S.t); const cs = S.clips.filter(x => S.t > x.s + .05 && S.t < x.s + x.l - .05); if (!cs.length) { msg('Rien à couper sous le curseur.'); return; } cs.forEach(x => splitAt(x, S.t)); }
 function del(ripple) { const c = cBy(S.selId); if (!c) return; snap(); S.clips = S.clips.filter(x => x !== c); if (ripple) S.clips.forEach(x => { if (x.tr === c.tr && x.s >= c.s + c.l - .001) x.s -= c.l; }); S.selId = null; renderAll(); save(); if (ripple) msg('Supprimé, le trou est refermé.'); }
 function dup() { const c = cBy(S.selId); if (!c) return; snap(); const n = add({ ...JSON.parse(JSON.stringify(c)), s: c.s + c.l }); S.selId = n.id; renderAll(); save(); }
@@ -310,7 +318,9 @@ $('safe').addEventListener('click', () => { S.safeOn = !S.safeOn; $('safe').setA
 const zoomTo = v => { const s = $('tls'), anchor = S.t; S.pps = clamp(v, 10, 320); $('zoom').value = S.pps; renderTL(); s.scrollLeft = anchor * S.pps - s.clientWidth / 2; };
 $('zoom').addEventListener('input', e => zoomTo(+e.target.value)); $('zOut').addEventListener('click', () => zoomTo(S.pps / 1.4)); $('zIn').addEventListener('click', () => zoomTo(S.pps * 1.4));
 document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(b => b.addEventListener('click', () => { S.ratio = b.dataset.r; setRatio(); save(); }));
-function setRatio() { document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(x => x.setAttribute('aria-pressed', x.dataset.r === S.ratio)); if (S.ratio === '9:16') { cv.width = 1080; cv.height = 1920; } else { cv.width = 1920; cv.height = 1080; } renderIns(); frame(); }
+function setRatio() { document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(x => x.setAttribute('aria-pressed', x.dataset.r === S.ratio)); const q = S.pq || 1; if (S.ratio === '9:16') { cv.width = 1080 * q; cv.height = 1920 * q; } else { cv.width = 1920 * q; cv.height = 1080 * q; } renderIns(); frame(); }
+S.pq = +(OD().store.get('od-pq', 1)) || 1;
+document.querySelectorAll('[data-q]').forEach(b => { b.setAttribute('aria-pressed', +b.dataset.q === S.pq); b.addEventListener('click', () => { S.pq = +b.dataset.q; OD().store.set('od-pq', S.pq); document.querySelectorAll('[data-q]').forEach(x => x.setAttribute('aria-pressed', x === b)); setRatio(); }); });
 $('pName').addEventListener('input', e => { S.name = e.target.value || 'Montage sans titre'; save(); });
 $('pName').addEventListener('change', () => renderAll());
 let edActive = false; $('ed').addEventListener('pointerdown', () => edActive = true); document.addEventListener('pointerdown', e => { if (!e.composedPath().includes($('ed'))) edActive = false; });
@@ -429,12 +439,41 @@ $('refFile').addEventListener('change', async e => { const f = e.target.files[0]
 
 /* ---------- application Windows : réglages et dossier surveillé ---------- */
 if (NAT) {
-  const openSet = async () => { const s = await NAT.getSettings(); $('setKey').value = ''; $('setKeySt').textContent = s.hasKey ? `Clé enregistrée (${s.keySource}).` : 'Aucune clé : colle ta clé API Claude (console.anthropic.com).'; $('setWatch').value = s.watch || ''; $('setAuto').checked = !!s.auto; $('setDlg').hidden = false; };
+  const ytStatus = y => { $('ytSt').textContent = y.channel ? `Connectée : ${y.channel.title}` : y.clientId ? 'Pas encore connectée.' : ''; $('ytConn').textContent = y.channel ? 'Déconnecter' : 'Connecter la chaîne'; $('ytConn').dataset.on = y.channel ? '1' : ''; };
+  const openSet = async () => { const s = await NAT.getSettings(); $('setKey').value = ''; $('setKeySt').textContent = s.hasKey ? `Clé enregistrée (${s.keySource}).` : 'Aucune clé : colle ta clé API Claude (console.anthropic.com).'; $('setWatch').value = s.watch || ''; $('setAuto').checked = !!s.auto;
+    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; ytStatus(s.yt); $('setDlg').hidden = false; };
+  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked } });
+  $('ytConn').addEventListener('click', async () => {
+    if ($('ytConn').dataset.on) { await NAT.ytDisconnect(); } else { await NAT.setSettings(setVals()); $('ytSt').textContent = 'Valide la connexion dans ton navigateur…'; const r = await NAT.ytConnect(); if (r.error) { $('ytSt').textContent = 'Échec : ' + r.error; return; } }
+    ytStatus((await NAT.getSettings()).yt); ytBtn();
+  });
   $('bSet').addEventListener('click', openSet);
   $('setPick').addEventListener('click', async () => { const d = await NAT.pickFolder(); if (d) $('setWatch').value = d; });
   $('setClose').addEventListener('click', () => $('setDlg').hidden = true);
-  $('setOk').addEventListener('click', async () => { try { await NAT.setSettings({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked }); } catch (e) { $('setKeySt').textContent = e.message; return; } $('setDlg').hidden = true; aiLabel.checked = false; aiLabel(); msg('Réglages enregistrés.'); });
+  $('setOk').addEventListener('click', async () => { try { await NAT.setSettings(setVals()); } catch (e) { $('setKeySt').textContent = e.message; return; } $('setDlg').hidden = true; aiLabel.checked = false; aiLabel(); ytBtn(); msg('Réglages enregistrés.'); });
   NAT.onMenu && NAT.onMenu(a => ({ open: openProject, save: saveProject, export: () => $('bExport').click(), settings: openSet, undo: () => hist(undo), redo: () => hist(redo) })[a]?.());
+  /* ---------- YouTube ---------- */
+  let yt = null; const ytBtn = async () => { yt = (await NAT.getSettings()).yt; $('dlgYt').hidden = !yt.channel; $('ytBox').hidden = !yt.channel; }; ytBtn();
+  const ytMeta = () => { const p = OD().prodBy($('aiProd').value); return { title: S.name.slice(0, 95) + (S.ratio === '9:16' && !/#shorts/i.test(S.name) ? ' #shorts' : ''), description: `${p.n} — ${p.d}\n\nLien en description.\n\n#${p.n.replace(/\s+/g, '')} #plugin #mixage #productionmusicale`, tags: [p.n, 'plugin', 'VST', 'mixage', 'production musicale'], mime: outExt === 'mp4' ? 'video/mp4' : 'video/webm' }; };
+  async function publishYT(blob, publishAt) {
+    const r = await NAT.ytUpload({ ...ytMeta(), data: await blob.arrayBuffer(), publishAt });
+    if (r.error) throw Object.assign(new Error(r.error), { code: r.code }); return r.ok;
+  }
+  $('dlgYt').addEventListener('click', async () => { if (!outBlob) return; $('dlgYt').disabled = true; $('dlgT').textContent = 'Envoi sur YouTube…'; try { const v = await publishYT(outBlob, null); $('dlgT').innerHTML = `Envoyée sur YouTube (${yt.privacy === 'public' ? 'publique' : yt.privacy === 'unlisted' ? 'non répertoriée' : 'privée'}) : <a href="${v.url}" target="_blank" rel="noopener">${v.url}</a>`; } catch (e) { $('dlgT').textContent = 'YouTube : ' + e.message; } finally { $('dlgYt').disabled = false; } });
+  /* commentaires réels : Claude rédige, tu relis et tu envoies */
+  $('ytLoad').addEventListener('click', async () => {
+    $('ytCms').innerHTML = '<p class="note">Chargement…</p>'; const r = await NAT.ytComments(); if (r.error) { $('ytCms').innerHTML = `<p class="note">${esc(r.error)}</p>`; return; }
+    const list = r.ok.filter(c => !c.replies); window.__ytc = list;
+    $('ytCms').innerHTML = list.length ? list.map((c, i) => `<div class="ytcm"><div class="who">${esc(c.author)} <small>· ${new Date(c.at).toLocaleString('fr-FR')}</small></div><div>${esc(c.text)}</div><textarea rows="2" data-yi="${i}" placeholder="Ta réponse"></textarea><div class="acts"><button class="sm" data-yd="${i}">Rédiger avec Claude</button><button class="sm pri" data-ys="${i}">Envoyer</button></div></div>`).join('') : '<p class="note">Aucun commentaire sans réponse.</p>';
+  });
+  $('ytCms').addEventListener('click', async e => {
+    const d = e.target.dataset.yd, sd = e.target.dataset.ys, list = window.__ytc || [];
+    if (d !== undefined) { const c = list[+d], ta = $('ytCms').querySelector(`[data-yi="${d}"]`); e.target.disabled = true; ta.value = 'Claude rédige…';
+      const prods = OD().PROD.map(p => `${p.n} (${p.d})`).join(', ');
+      const r = await NAT.claude({ prompt: `Tu gères la chaîne YouTube d'un créateur qui vend les plugins audio ${prods}. Rédige une réponse courte (1 à 2 phrases), chaleureuse, en français familier, sans emoji excessif, au commentaire suivant. Si c'est une question technique dont tu n'es pas sûr, dis qu'il répondra en détail. Réponds uniquement par le texte de la réponse.\n\nCommentaire de ${c.author} : « ${c.text} »` });
+      ta.value = r.error ? '' : r.text.trim(); if (r.error) msg('Claude : ' + r.error); e.target.disabled = false; }
+    if (sd !== undefined) { const c = list[+sd], ta = $('ytCms').querySelector(`[data-yi="${sd}"]`); if (!ta.value.trim()) return; e.target.disabled = true; const r = await NAT.ytReply({ parentId: c.id, text: ta.value.trim() }); e.target.textContent = r.error ? 'Échec' : 'Envoyée'; if (r.error) { e.target.disabled = false; msg('YouTube : ' + r.error); } }
+  });
   /* une nouvelle capture arrive dans le dossier surveillé : montage, export, conduite */
   const queue = []; let busy = false;
   NAT.onCapture && NAT.onCapture(async cap => { queue.push(cap); if (!busy) { busy = true; while (queue.length) await autoRun(queue.shift()); busy = false; } });
@@ -447,9 +486,11 @@ if (NAT) {
       await montage({ rush: [m], music: null, p: OD().prodBy(pid), mo, D: 25, note: '' });
       const r = await runExport(); if (!r) return;
       const where = await NAT.saveExport({ name: fileName(), data: await r.blob.arrayBuffer() });
-      const slot = OD().attach(S.name, null);
-      NAT.notify && NAT.notify({ title: 'Montage prêt', body: `${S.name}${slot ? ' → ' + slot : ''}` });
-      msg(`Montage exporté : ${where}${slot ? ` · placé sur ${slot}` : ''}.`);
+      const slot = OD().attach(S.name, null, yt && yt.auto && yt.channel ? 'yt' : null), info = OD().lastSlot;
+      let online = '';
+      if (yt && yt.auto && yt.channel) { try { const v = await publishYT(r.blob, info && info.k === 'yt' ? info.at : null); online = ` · YouTube ${info && info.at ? 'programmée' : 'envoyée'} : ${v.url}`; } catch (e) { online = ` · YouTube : ${e.message}`; } }
+      NAT.notify && NAT.notify({ title: 'Montage prêt', body: `${S.name}${slot ? ' → ' + slot : ''}${online}` });
+      msg(`Montage exporté : ${where}${slot ? ` · placé sur ${slot}` : ''}${online}.`);
     } catch (err) { console.error(err); msg(`Montage automatique impossible pour ${cap.name} : ${err.message || err}`); }
   }
 }

@@ -242,7 +242,7 @@ function pass(k, u, target) { const m = mat(k); for (const [a, v] of Object.entr
 const plain = () => { R.toneMapping = T.NoToneMapping; R.outputColorSpace = T.LinearSRGBColorSpace; };
 export function post(cv, list, time, L) {
   size(cv.width, cv.height); plain();
-  if (srcCv !== cv) { srcTex && srcTex.dispose(); srcTex = new T.CanvasTexture(cv); srcTex.minFilter = T.LinearFilter; srcTex.generateMipmaps = false; srcCv = cv; }
+  if (srcCv !== cv || srcTex.image.width !== srcTex._w || srcTex.image.height !== srcTex._h) { srcTex && srcTex.dispose(); srcTex = new T.CanvasTexture(cv); srcTex._w = cv.width; srcTex._h = cv.height; srcTex.minFilter = T.LinearFilter; srcTex.generateMipmaps = false; srcCv = cv; }
   srcTex.needsUpdate = true; let inp = srcTex;
   list.forEach((f, i) => {
     const u = { tD: inp, uA: f.amt, uT: time, uL: L, uR: 1 };

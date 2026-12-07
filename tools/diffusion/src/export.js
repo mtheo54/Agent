@@ -15,7 +15,7 @@ async function mixAudio(D) {
     const v = c.vol ?? 1, f = c.fade || 0;
     if (f > 0) { g.gain.setValueAtTime(0, c.s); g.gain.linearRampToValueAtTime(v, c.s + Math.min(f, c.l / 2)); g.gain.setValueAtTime(v, Math.max(c.s, c.s + c.l - f)); g.gain.linearRampToValueAtTime(0, c.s + c.l); }
     else g.gain.value = v;
-    src.start(c.s, c.i, c.l); any = true;
+    src.playbackRate.value = c.rate || 1; src.start(c.s, c.i, c.l * (c.rate || 1)); any = true;
   }
   return any ? ac.startRendering() : null;
 }
@@ -45,7 +45,7 @@ export async function exportVideo({ onProgress, isCancelled }) {
     frames.clear();
     for (const c of S.clips) {
       if (c.tr !== 'v' || t < c.s || t >= c.s + c.l) continue; const sk = sinks.get(c.m); if (!sk) continue;
-      const w = await sk.getCanvas(clamp(c.i + t - c.s, 0, 1e9)); if (w) frames.set(c.m + '@' + (c.i + t - c.s).toFixed(3), w.canvas);
+      const st = c.i + (t - c.s) * (c.rate || 1), w = await sk.getCanvas(clamp(st, 0, 1e9)); if (w) frames.set(c.m + '@' + st.toFixed(3), w.canvas);
     }
     render(ctx, t, { clean: true, fetch: (m, srcT) => frames.get(m.id + '@' + srcT.toFixed(3)) || m.el });
     await vs.add(t, 1 / FPS);
