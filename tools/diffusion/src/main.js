@@ -439,7 +439,7 @@ $('dlgSave').addEventListener('click', async () => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(outBlob); a.download = fileName(); a.click();
   } catch (err) { $('dlgT').textContent = err && err.code === 'declined' ? 'Enregistrement refusé.' : 'Impossible d\'enregistrer ici (' + (err && (err.code || err.message) || 'erreur') + ').'; }
 });
-$('dlgAdd').addEventListener('click', () => { const where = OD().attach(S.name, S.slotIx); S.slotIx = null; $('dlgT').textContent = where ? `Ajouté à la conduite : ${where}.` : 'Plus de créneau libre cette semaine.'; });
+$('dlgAdd').addEventListener('click', () => { const where = OD().attach(S.name, S.slotIx); S.slotIx = null; $('dlgT').textContent = where ? `Ajouté à la conduite : ${where}.` : 'Plus de créneau à préparer pour l\'instant.'; });
 
 /* ---------- projet ---------- */
 async function restore(p, files) {
@@ -495,13 +495,13 @@ async function resolveModels(plan) {
     x.type = '';
   }
 }
-async function montage({ rush, music, p, mo, D, note }) {
+async function montage({ rush, music, p, mo, D, note, style, hab }) {
   let plan = null, why = '';
   if (AI.engine() !== 'auto') {
-    try { plan = await AI.askClaude({ rush, p, mo, D, style: $('aiStyle').value, note, steps }); }
+    try { plan = await AI.askClaude({ rush, p, mo, D, style: style || $('aiStyle').value, note, steps }); }
     catch (err) { why = err.code === 'no_key' ? 'Aucune clé API : ouvre les Réglages (roue dentée). ' : err.code === 'rate_limited' ? 'Trop de demandes, réessaie dans une minute. ' : err.code === 'refusal' ? 'Claude a refusé ce montage. ' : `Claude n'a pas pu monter (${err.message}). `; }
   }
-  if (!plan) { steps(1); plan = AI.autoPlan(rush[0], p, mo, D); plan.explication = why + plan.explication; }
+  if (!plan) { steps(1); plan = AI.autoPlan(rush[0], p, mo, D, hab); plan.explication = why + plan.explication; }
   await resolveModels(plan);
   steps(3); const T = AI.build(plan, rush, music, p, applyPreset); steps(4);
   REC.use(S.clips, label).then(renderRecent);
@@ -519,65 +519,160 @@ $('aiGo').addEventListener('click', async () => {
 $('refBtn').addEventListener('click', () => $('refFile').click());
 $('refFile').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; $('aiSt').textContent = 'Claude étudie le style de cette pub…'; try { $('aiStyle').value = await AI.learnStyle(f); OD().store.set('od-style', $('aiStyle').value); $('aiSt').textContent = 'Style appris : il servira aux prochains montages.'; } catch (err) { $('aiSt').textContent = 'Impossible d\'étudier cette vidéo ici.'; } });
 
-/* ---------- application Windows : réglages et dossier surveillé ---------- */
+/* ---------- application Windows : réglages, trois chaînes YouTube, dossier surveillé ---------- */
+const ACCN = { abrasion: 'ABRASION', omnis: 'OMNIS', perso: 'Perso' };
+let yt = null; const ytOn = k => !!(yt && yt.accounts && yt.accounts[k]);
+const ytMeta = (acc, p) => { p = p || OD().prodBy($('aiProd').value); const syn = p.type !== 'effet', offre = [p.prix, (p.offre || '').replace(/\n/g, ' ').toLowerCase(), p.remise].filter(Boolean).join(' · ');
+  const intro = acc === 'omnis' ? `Omnis te présente ${p.n}, de ${p.marque || 'ABRASION'} : ${p.d}.` : `${p.n} par ${p.marque || 'ABRASION'} : ${p.d}.`;
+  return { title: S.name.slice(0, 95) + (S.ratio !== '16:9' && !/#shorts/i.test(S.name) ? ' #shorts' : ''),
+    description: `${intro}${offre ? `\n${offre.charAt(0).toUpperCase() + offre.slice(1)}.` : ''}\n\n${p.site ? 'https://' + p.site : ''}\n\n#${p.n.replace(/\s+/g, '')} #${(p.marque || 'abrasion').toLowerCase()}${acc === 'omnis' ? ' #omnis' : ''} ${syn ? '#synthé #vst3 #wavetable #beatmaking' : '#plugin #vst3 #sounddesign'} #productionmusicale`,
+    tags: [p.n, p.marque || 'ABRASION', ...(acc === 'omnis' ? ['Omnis'] : []), ...(syn ? ['synthé', 'synthétiseur', 'VST3', 'wavetable', 'beatmaking', '808'] : ['plugin effet', 'VST3', 'sound design']), ...(p.prix === 'Gratuit' ? ['VST gratuit', 'synthé gratuit'] : []), 'production musicale'], mime: outExt === 'mp4' ? 'video/mp4' : 'video/webm' }; };
+async function publishYT(blob, publishAt, acc, p) {
+  const r = await NAT.ytUpload({ ...ytMeta(acc, p), acc, data: await blob.arrayBuffer(), publishAt });
+  if (r.error) throw Object.assign(new Error(r.error), { code: r.code }); return r.ok;
+}
+const ytBtn = async () => { if (!NAT) return; const s = await NAT.getSettings(); yt = s.yt; const any = Object.values(yt.accounts || {}).some(Boolean);
+  $('dlgYt').hidden = !any; $('ytBox').hidden = !any; $('visBox').hidden = !ytOn('perso');
+  $('ytAcc').innerHTML = Object.keys(ACCN).filter(ytOn).map(k => `<option value="${k}">${ACCN[k]} · ${esc(yt.accounts[k].title)}</option>`).join('');
+  $('dlgAcc').innerHTML = $('ytAcc').innerHTML; $('dlgAcc').hidden = !any;
+  Object.keys(ACCN).forEach(k => OD().setConn(k, ytOn(k) ? `YouTube connecté : ${yt.accounts[k].title}.` : 'YouTube : pas encore connecté (Réglages, roue dentée).'));
+  OD().ahead = s.ahead; };
 if (NAT) {
-  const ytStatus = y => { $('ytSt').textContent = y.channel ? `Connectée : ${y.channel.title}` : y.clientId ? 'Pas encore connectée.' : ''; $('ytConn').textContent = y.channel ? 'Déconnecter' : 'Connecter la chaîne'; $('ytConn').dataset.on = y.channel ? '1' : ''; };
+  const ytStatus = y => Object.keys(ACCN).forEach(k => { const c = y.accounts && y.accounts[k], b = document.querySelector(`[data-ytc="${k}"]`); document.querySelector(`[data-yts="${k}"]`).textContent = c ? `Connectée : ${c.title}` : y.clientId ? 'Pas encore connectée.' : ''; b.textContent = c ? 'Déconnecter' : 'Connecter'; b.dataset.on = c ? '1' : ''; });
   const openSet = async () => { const s = await NAT.getSettings(); $('setKey').value = ''; $('setKeySt').textContent = s.hasKey ? `Clé enregistrée (${s.keySource}).` : 'Aucune clé : colle ta clé API Claude (console.anthropic.com).'; $('setWatch').value = s.watch || ''; $('setAuto').checked = !!s.auto;
-    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; ytStatus(s.yt); $('setDlg').hidden = false; };
-  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked } });
-  $('ytConn').addEventListener('click', async () => {
-    if ($('ytConn').dataset.on) { await NAT.ytDisconnect(); } else { await NAT.setSettings(setVals()); $('ytSt').textContent = 'Valide la connexion dans ton navigateur…'; const r = await NAT.ytConnect(); if (r.error) { $('ytSt').textContent = 'Échec : ' + r.error; return; } }
+    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; $('setPrep').checked = s.prep; $('setAhead').value = s.ahead; $('setLogin').checked = s.login; ytStatus(s.yt); $('setDlg').hidden = false; };
+  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, prep: $('setPrep').checked, ahead: +$('setAhead').value || 2, login: $('setLogin').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked } });
+  document.querySelectorAll('[data-ytc]').forEach(b => b.addEventListener('click', async () => {
+    const k = b.dataset.ytc, st = document.querySelector(`[data-yts="${k}"]`);
+    if (b.dataset.on) await NAT.ytDisconnect(k); else { await NAT.setSettings(setVals()); st.textContent = 'Valide la connexion dans ton navigateur, avec la chaîne de ce compte…'; const r = await NAT.ytConnect(k); if (r.error) { st.textContent = 'Échec : ' + r.error; return; } }
     ytStatus((await NAT.getSettings()).yt); ytBtn();
-  });
+  }));
   $('bSet').addEventListener('click', openSet);
   $('setPick').addEventListener('click', async () => { const d = await NAT.pickFolder(); if (d) $('setWatch').value = d; });
   $('setClose').addEventListener('click', () => $('setDlg').hidden = true);
   $('setOk').addEventListener('click', async () => { try { await NAT.setSettings(setVals()); } catch (e) { $('setKeySt').textContent = e.message; return; } $('setDlg').hidden = true; aiLabel.checked = false; aiLabel(); ytBtn(); msg('Réglages enregistrés.'); });
   NAT.onMenu && NAT.onMenu(a => ({ open: openProject, save: saveProject, export: () => $('bExport').click(), settings: openSet, undo: () => hist(undo), redo: () => hist(redo) })[a]?.());
-  /* ---------- YouTube ---------- */
-  let yt = null; const ytBtn = async () => { yt = (await NAT.getSettings()).yt; $('dlgYt').hidden = !yt.channel; $('ytBox').hidden = !yt.channel; }; ytBtn();
-  const ytMeta = () => { const p = OD().prodBy($('aiProd').value), syn = p.type !== 'effet', offre = [p.prix, (p.offre || '').replace(/\n/g, ' ').toLowerCase(), p.remise].filter(Boolean).join(' · ');
-    return { title: S.name.slice(0, 95) + (S.ratio !== '16:9' && !/#shorts/i.test(S.name) ? ' #shorts' : ''),
-      description: `${p.n} par ${p.marque || 'ABRASION'} : ${p.d}.${offre ? `\n${offre.charAt(0).toUpperCase() + offre.slice(1)}.` : ''}\n\n${p.site ? 'https://' + p.site : ''}\n\n#${p.n.replace(/\s+/g, '')} #${(p.marque || 'abrasion').toLowerCase()} ${syn ? '#synthé #vst3 #wavetable #beatmaking' : '#plugin #vst3 #sounddesign'} #productionmusicale`,
-      tags: [p.n, p.marque || 'ABRASION', ...(syn ? ['synthé', 'synthétiseur', 'VST3', 'wavetable', 'beatmaking', '808'] : ['plugin effet', 'VST3', 'sound design']), ...(p.prix === 'Gratuit' ? ['VST gratuit', 'synthé gratuit'] : []), 'production musicale'], mime: outExt === 'mp4' ? 'video/mp4' : 'video/webm' }; };
-  async function publishYT(blob, publishAt) {
-    const r = await NAT.ytUpload({ ...ytMeta(), data: await blob.arrayBuffer(), publishAt });
-    if (r.error) throw Object.assign(new Error(r.error), { code: r.code }); return r.ok;
+  ytBtn();
+  $('dlgYt').addEventListener('click', async () => { if (!outBlob) return; const acc = $('dlgAcc').value || 'abrasion', sl = S.slotIx && OD().slot(S.slotIx); $('dlgYt').disabled = true; $('dlgT').textContent = `Envoi sur la chaîne ${ACCN[acc]}…`;
+    try { const v = await publishYT(outBlob, null, acc, sl && sl.p ? OD().prodBy(sl.p) : null); $('dlgT').innerHTML = `Envoyée sur ${ACCN[acc]} (${yt.privacy === 'public' ? 'publique' : yt.privacy === 'unlisted' ? 'non répertoriée' : 'privée'}) : <a href="${v.url}" target="_blank" rel="noopener">${v.url}</a>`; } catch (e) { $('dlgT').textContent = 'YouTube : ' + e.message; } finally { $('dlgYt').disabled = false; } });
+  /* commentaires réels, compte par compte : Claude trie et rédige dans la voix du compte */
+  const VOICE = { abrasion: 'Tu réponds au nom de la marque ABRASION, qui fait les plugins : ton direct, chaleureux, précis.', omnis: 'Tu es Omnis, la petite mascotte chromée qui présente les plugins : tu parles à la première personne, ton joueur et sympa.', perso: 'Tu réponds à la place du créateur lui-même, sur sa chaîne perso : à la première personne, simple, naturel, comme lui.' };
+  const facts = () => OD().PROD.map(p => `${p.n} : ${p.faits || p.d}${p.prix ? ' Prix : ' + p.prix + '.' : ''}`).join(' ');
+  const RSCHEMA = { type: 'object', additionalProperties: false, required: ['type', 'simple', 'reponse'], properties: { type: { type: 'string', enum: ['question', 'question technique', 'compliment', 'critique', 'idee', 'spam', 'autre'] }, simple: { type: 'boolean' }, reponse: { type: 'string' } } };
+  async function draft(acc, c) {
+    const r = await NAT.claude({ schema: RSCHEMA, prompt: `${VOICE[acc]} Faits à respecter, n'invente rien d'autre : ${facts()}\n${OD().lessons(acc) ? 'Ce que tu sais déjà de ce public :\n' + OD().lessons(acc) + '\n' : ''}Classe le commentaire, dis s'il est simple (remerciement, compliment, question dont la réponse est dans les faits) et rédige une réponse courte (1 à 2 phrases), en français familier, sans emoji excessif. Question technique incertaine : dis qu'une réponse détaillée arrive. Spam : réponse vide.\n\nCommentaire de ${c.author} : « ${c.text} »` });
+    if (r.error) throw new Error(r.error); return r.plan;
   }
-  $('dlgYt').addEventListener('click', async () => { if (!outBlob) return; $('dlgYt').disabled = true; $('dlgT').textContent = 'Envoi sur YouTube…'; try { const v = await publishYT(outBlob, null); $('dlgT').innerHTML = `Envoyée sur YouTube (${yt.privacy === 'public' ? 'publique' : yt.privacy === 'unlisted' ? 'non répertoriée' : 'privée'}) : <a href="${v.url}" target="_blank" rel="noopener">${v.url}</a>`; } catch (e) { $('dlgT').textContent = 'YouTube : ' + e.message; } finally { $('dlgYt').disabled = false; } });
-  /* commentaires réels : Claude rédige, tu relis et tu envoies */
+  const done = () => OD().store.get('od-ytdone', {});
   $('ytLoad').addEventListener('click', async () => {
-    $('ytCms').innerHTML = '<p class="note">Chargement…</p>'; const r = await NAT.ytComments(); if (r.error) { $('ytCms').innerHTML = `<p class="note">${esc(r.error)}</p>`; return; }
-    const list = r.ok.filter(c => !c.replies); window.__ytc = list;
-    $('ytCms').innerHTML = list.length ? list.map((c, i) => `<div class="ytcm"><div class="who">${esc(c.author)} <small>· ${new Date(c.at).toLocaleString('fr-FR')}</small></div><div>${esc(c.text)}</div><textarea rows="2" data-yi="${i}" placeholder="Ta réponse"></textarea><div class="acts"><button class="sm" data-yd="${i}">Rédiger avec Claude</button><button class="sm pri" data-ys="${i}">Envoyer</button></div></div>`).join('') : '<p class="note">Aucun commentaire sans réponse.</p>';
+    const acc = $('ytAcc').value; $('ytCms').innerHTML = '<p class="note">Chargement…</p>'; const r = await NAT.ytComments(acc); if (r.error) { $('ytCms').innerHTML = `<p class="note">${esc(r.error)}</p>`; return; }
+    const dn = done(), list = r.ok.filter(c => !c.replies && !dn[c.id]); window.__ytc = { acc, list };
+    $('ytCms').innerHTML = list.length ? list.map((c, i) => `<div class="ytcm"><div class="who">${esc(c.author)} <small>· ${new Date(c.at).toLocaleString('fr-FR')}</small> <span class="tag" data-yk="${i}"></span></div><div>${esc(c.text)}</div><textarea rows="2" data-yi="${i}" placeholder="Ta réponse"></textarea><div class="acts"><button class="sm" data-yd="${i}">Rédiger avec Claude</button><button class="sm pri" data-ys="${i}">Envoyer</button></div></div>`).join('') + '<div class="acts"><button class="sm pri" id="ytAll">Tout traiter avec Claude</button></div>' : '<p class="note">Aucun commentaire sans réponse.</p>';
   });
+  const send = async (acc, c, text, btn) => { const r = await NAT.ytReply({ acc, parentId: c.id, text }); if (r.error) { msg('YouTube : ' + r.error); if (btn) btn.textContent = 'Échec'; return false; } const dn = done(); dn[c.id] = Date.now(); OD().store.set('od-ytdone', dn); if (btn) { btn.textContent = 'Envoyée'; btn.disabled = true; } return true; };
   $('ytCms').addEventListener('click', async e => {
-    const d = e.target.dataset.yd, sd = e.target.dataset.ys, list = window.__ytc || [];
-    if (d !== undefined) { const c = list[+d], ta = $('ytCms').querySelector(`[data-yi="${d}"]`); e.target.disabled = true; ta.value = 'Claude rédige…';
-      const prods = OD().PROD.map(p => `${p.n} (${p.d})`).join(', ');
-      const r = await NAT.claude({ prompt: `Tu gères la chaîne YouTube d'ABRASION, qui fait les plugins ${prods}. Faits à respecter (n'invente rien d'autre) : ${OD().PROD.map(p => `${p.n} : ${p.faits || p.d}${p.prix ? ' Prix : ' + p.prix + '.' : ''}`).join(' ')} Rédige une réponse courte (1 à 2 phrases), chaleureuse, en français familier, sans emoji excessif, au commentaire suivant. Si c'est une question technique dont tu n'es pas sûr, dis qu'il répondra en détail. Réponds uniquement par le texte de la réponse.\n\nCommentaire de ${c.author} : « ${c.text} »` });
-      ta.value = r.error ? '' : r.text.trim(); if (r.error) msg('Claude : ' + r.error); e.target.disabled = false; }
-    if (sd !== undefined) { const c = list[+sd], ta = $('ytCms').querySelector(`[data-yi="${sd}"]`); if (!ta.value.trim()) return; e.target.disabled = true; const r = await NAT.ytReply({ parentId: c.id, text: ta.value.trim() }); e.target.textContent = r.error ? 'Échec' : 'Envoyée'; if (r.error) { e.target.disabled = false; msg('YouTube : ' + r.error); } }
+    const { acc, list } = window.__ytc || {}; if (!list) return; const d = e.target.dataset.yd, sd = e.target.dataset.ys;
+    const one = async i => { const c = list[i], ta = $('ytCms').querySelector(`[data-yi="${i}"]`), tg = $('ytCms').querySelector(`[data-yk="${i}"]`); ta.value = 'Claude rédige…';
+      try { const r = await draft(acc, c); tg.textContent = r.type + (r.simple ? ' · simple' : ''); ta.value = r.reponse || ''; if (r.simple && r.reponse && $('autoRep').checked) await send(acc, c, r.reponse, $('ytCms').querySelector(`[data-ys="${i}"]`)); } catch (err) { ta.value = ''; msg('Claude : ' + err.message); } };
+    if (e.target.id === 'ytAll') { e.target.disabled = true; for (let i = 0; i < list.length; i++) await one(i); e.target.textContent = 'Traité'; return; }
+    if (d !== undefined) { e.target.disabled = true; await one(+d); e.target.disabled = false; }
+    if (sd !== undefined) { const ta = $('ytCms').querySelector(`[data-yi="${sd}"]`); if (!ta.value.trim()) return; e.target.disabled = true; if (!await send(acc, list[+sd], ta.value.trim(), e.target)) e.target.disabled = false; }
   });
-  /* une nouvelle capture arrive dans le dossier surveillé : montage, export, conduite */
-  const queue = []; let busy = false;
-  NAT.onCapture && NAT.onCapture(async cap => { queue.push(cap); if (!busy) { busy = true; while (queue.length) await autoRun(queue.shift()); busy = false; } });
+  /* visibilité du compte perso : Claude propose titre et tags, tu appliques sur YouTube */
+  const VSCHEMA = { type: 'object', additionalProperties: false, required: ['titre', 'tags', 'pourquoi'], properties: { titre: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, pourquoi: { type: 'string' } } };
+  $('visGo').addEventListener('click', async () => {
+    $('visList').innerHTML = '<p class="note">Lecture de tes vidéos…</p>'; const r = await NAT.ytStats('perso'); if (r.error) { $('visList').innerHTML = `<p class="note">${esc(r.error)}</p>`; return; }
+    const vs = r.ok.videos.slice(0, 6); window.__vis = vs;
+    $('visList').innerHTML = vs.map((v, i) => `<div class="ytcm"><div class="who">${esc(v.title)} <small>· ${fmtN(v.views)} vues${v.retention != null ? ` · ${Math.round(v.retention)} % regardés` : ''}</small></div><div class="note" data-vp="${i}"></div><div class="acts"><button class="sm" data-vd="${i}">Proposer mieux</button><button class="sm pri" data-va="${i}" hidden>Appliquer sur YouTube</button></div></div>`).join('') || '<p class="note">Aucune vidéo sur cette chaîne.</p>';
+  });
+  const fmtN = n => n.toLocaleString('fr-FR');
+  $('visList').addEventListener('click', async e => {
+    const vs = window.__vis || [], d = e.target.dataset.vd, a = e.target.dataset.va;
+    if (d !== undefined) { const v = vs[+d], out = $('visList').querySelector(`[data-vp="${d}"]`); e.target.disabled = true; out.textContent = 'Claude réfléchit…';
+      const r = await NAT.claude({ schema: VSCHEMA, prompt: `Tu t'occupes de la visibilité de la chaîne YouTube perso d'un créateur de musique (il fait aussi les plugins ABRASION). Tu ne changes pas le sujet de la vidéo : tu proposes un titre plus accrocheur (60 caractères max, français, sans mensonge ni majuscules partout) et 8 à 12 tags.\n${OD().lessons('perso') ? 'Ce que tu sais de son public :\n' + OD().lessons('perso') + '\n' : ''}Vidéo : « ${v.title} », ${v.views} vues, ${v.likes} j'aime, ${v.comments} commentaires${v.retention != null ? `, ${Math.round(v.retention)} % regardés en moyenne` : ''}. Tags actuels : ${v.tags.join(', ') || 'aucun'}. Description : ${v.description.slice(0, 600)}` });
+      e.target.disabled = false; if (r.error) { out.textContent = 'Claude : ' + r.error; return; } v.prop = r.plan; out.innerHTML = `<b>${esc(r.plan.titre)}</b><br>${esc(r.plan.tags.join(', '))}<br><i>${esc(r.plan.pourquoi)}</i>`; $('visList').querySelector(`[data-va="${d}"]`).hidden = false; }
+    if (a !== undefined) { const v = vs[+a]; if (!v.prop) return; e.target.disabled = true; const r = await NAT.ytUpdate({ acc: 'perso', id: v.id, title: v.prop.titre, tags: v.prop.tags }); e.target.textContent = r.error ? 'Échec' : 'Appliqué'; if (r.error) { msg('YouTube : ' + r.error); e.target.disabled = false; } }
+  });
+  /* une nouvelle capture arrive dans le dossier surveillé : montage, export, créneau ABRASION */
+  const queue = []; let qbusy = false;
+  NAT.onCapture && NAT.onCapture(async cap => { queue.push(cap); if (!qbusy) { qbusy = true; while (queue.length) await autoRun(queue.shift()); qbusy = false; } });
   async function autoRun(cap) {
     try {
-      msg(`Nouvelle capture : ${cap.name}. Montage automatique…`);
-      const m = await doImport(new File([cap.data], cap.name), cap.path); if (!m || m.type !== 'video') return;
-      await new Promise(r => { const t0 = Date.now(), w = () => m.peaks !== undefined || Date.now() - t0 > 20000 ? r() : setTimeout(w, 200); w(); });
-      const ms = OD().models(), mo = ms[0], pid = OD().PROD.find(p => cap.name.toLowerCase().includes(p.n.toLowerCase().replace(/\s+/g, '')) || cap.name.toLowerCase().includes(p.n.toLowerCase()))?.id || $('aiProd').value;
-      await montage({ rush: [m], music: null, p: OD().prodBy(pid), mo, D: 25, note: '' });
-      const r = await runExport(); if (!r) return;
-      const where = await NAT.saveExport({ name: fileName(), data: await r.blob.arrayBuffer() });
-      const slot = OD().attach(S.name, null, yt && yt.auto && yt.channel ? 'yt' : null), info = OD().lastSlot;
-      let online = '';
-      if (yt && yt.auto && yt.channel) { try { const v = await publishYT(r.blob, info && info.k === 'yt' ? info.at : null); online = ` · YouTube ${info && info.at ? 'programmée' : 'envoyée'} : ${v.url}`; } catch (e) { online = ` · YouTube : ${e.message}`; } }
-      NAT.notify && NAT.notify({ title: 'Montage prêt', body: `${S.name}${slot ? ' → ' + slot : ''}${online}` });
-      msg(`Montage exporté : ${where}${slot ? ` · placé sur ${slot}` : ''}${online}.`);
+      const slot = OD().due().find(s => s.acc === 'abrasion') || null;
+      const pid = OD().PROD.find(p => norm(cap.name).includes(norm(p.n)))?.id;
+      if (slot) { if (pid) OD().setSlot(slot.id, { p: pid }); await prepare([slot], { file: new File([cap.data], cap.name), path: cap.path }); }
+      else msg(`Nouvelle capture : ${cap.name}. Tous les créneaux sont déjà prêts : elle servira aux prochains.`);
     } catch (err) { console.error(err); msg(`Montage automatique impossible pour ${cap.name} : ${err.message || err}`); }
   }
+  /* toutes les heures : préparer ce qui doit l'être, et faire le bilan quotidien des comptes connectés */
+  let lastInput = 0; ['pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true }));
+  const tick = async () => {
+    const s = await NAT.getSettings(); if (prepBusy || S.exporting || S.playing || Date.now() - lastInput < 5 * 60e3) return;
+    if (s.prep && OD().due().length) await prepare(OD().due());
+    for (const k of Object.keys(ACCN)) if (s.yt.accounts && s.yt.accounts[k] && Date.now() - OD().learnAt(k) > 22 * 3600e3) await OD().bilan(k).catch(() => { });
+  };
+  setTimeout(tick, 20000); setInterval(tick, 3600e3);
+}
+const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+
+/* ---------- préparation à l'avance : rush, montage, export, programmation ---------- */
+const OMNIS_STYLE = 'Compte OMNIS : Omnis, la mascotte chromée, présente le plugin. Habillage classique (pas la charte ABRASION) : accroche très grosse en 2 s, sous-titres blancs contourés avec un mot fort coloré, coupes rapides sur les meilleurs passages, un élément 3D (de préférence le modèle 3D d\'Omnis s\'il est dans les récents), écran final avec le produit. Ton léger, curieux, pédagogique.';
+let prepBusy = false;
+async function pickRush(p, forced) {
+  if (forced) return (S.media.find(m => m.path && m.path === forced.path)) || await doImport(forced.file, forced.path);
+  if (!NAT || !NAT.listCaptures) return S.media.find(m => m.type === 'video' && !m.demo) || S.media.find(m => m.demo);
+  const caps = await NAT.listCaptures(); if (!caps.length) throw new Error('aucune capture dans le dossier surveillé (Réglages)');
+  const use = OD().store.get('od-rushuse', {}), mine = caps.filter(c => norm(c.name).includes(norm(p.n))), pool = mine.length ? mine : caps;
+  const c = [...pool].sort((a, b) => (use[a.path] || 0) - (use[b.path] || 0) || b.at - a.at)[0];
+  use[c.path] = (use[c.path] || 0) + 1; OD().store.set('od-rushuse', use);
+  const have = S.media.find(m => m.path === c.path); if (have) return have;
+  return doImport(new File([await NAT.readFile(c.path)], c.name), c.path);
+}
+async function prepare(list, forced) {
+  if (prepBusy || !list || !list.length) return; prepBusy = true;
+  const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId, slot: S.slotIx }; let ok = 0;
+  try {
+    for (const s0 of list) {
+      const s = OD().slot(s0.id); if (!s || s.st !== 'todo') continue; const a = OD().accBy(s.acc), p = OD().prodBy(s.p), mo = OD().models().find(m => m.id === s.m) || OD().models()[0];
+      OD().setSlot(s.id, { st: 'prep', err: null }); msg(`Préparation : ${a.n} · ${s.pf === 'yt' ? 'YouTube' : 'TikTok'}, ${new Date(s.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })} — ${s.t}`);
+      try {
+        const rush = await pickRush(p, forced); forced = null; if (!rush) throw new Error('rush illisible');
+        await new Promise(r => { const t0 = Date.now(), w = () => rush.peaks !== undefined || rush.demo || Date.now() - t0 > 20000 ? r() : setTimeout(w, 200); w(); });
+        S.ratio = '9:16'; setRatio(); $('aiProd').value = p.id;
+        const note = [`Compte ${a.n} : ${a.role}`, OD().lessons(s.acc) ? `Leçons tirées des commentaires et des statistiques de ce compte :\n${OD().lessons(s.acc)}` : ''].filter(Boolean).join('\n');
+        await montage({ rush: [rush], music: null, p, mo, D: 22, note, style: a.hab === 'classique' ? OMNIS_STYLE : undefined, hab: a.hab });
+        S.name = s.t; $('pName').value = S.name;
+        const r = await runExport(); if (!r) throw new Error('export impossible sur ce poste');
+        let file = null, st = 'cut', url = null, err = null;
+        if (NAT) file = await NAT.saveExport({ name: `${a.n} ${s.at.slice(0, 10)} ${s.pf === 'yt' ? 'YouTube' : 'TikTok'} - ${fileName()}`, data: await r.blob.arrayBuffer() });
+        if (NAT && yt && yt.auto && s.pf === 'yt' && a.mode === 'auto' && ytOn(s.acc)) {
+          try { const v = await publishYT(r.blob, s.at, s.acc, p); st = 'prog'; url = v.url; OD().published(v.id, { acc: s.acc, s: mo && mo.s, d: mo && mo.d, f: mo && mo.form, p: p.id, t: S.name }); }
+          catch (e) { err = 'YouTube : ' + e.message; }
+        }
+        OD().setSlot(s.id, { st, cut: S.name, file, url, err: err || (s.pf === 'tt' ? 'À poster sur TikTok à l\'heure du créneau (fichier prêt).' : null) }); ok++;
+      } catch (e) { console.error(e); OD().setSlot(s.id, { st: 'todo', err: e.message || String(e) }); msg(`${a.n} : préparation impossible (${e.message || e}).`); }
+    }
+  } finally {
+    Object.assign(S, { clips: bak.clips, name: bak.name, ratio: bak.ratio, selId: bak.sel, slotIx: bak.slot }); $('pName').value = S.name; setRatio(); renderAll(); save(); prepBusy = false;
+  }
+  if (ok) { msg(`${ok} vidéo${ok > 1 ? 's' : ''} préparée${ok > 1 ? 's' : ''} à l'avance.`); NAT && NAT.notify && NAT.notify({ title: 'Omnis Diffusion', body: `${ok} vidéo${ok > 1 ? 's' : ''} préparée${ok > 1 ? 's' : ''} à l'avance.` }); }
+}
+
+/* ---------- bilan d'un compte : statistiques et commentaires → leçons pour les prochaines vidéos ---------- */
+const LSCHEMA = { type: 'object', additionalProperties: false, required: ['resume', 'garder', 'eviter', 'idees', 'visibilite'], properties: { resume: { type: 'string' }, garder: { type: 'array', items: { type: 'string' } }, eviter: { type: 'array', items: { type: 'string' } }, idees: { type: 'array', items: { type: 'string' } }, visibilite: { type: 'array', items: { type: 'string' } } } };
+async function bilan(k, sample) {
+  let vids = sample.V.map(v => ({ titre: v.t, vues: v.v, retention: v.r, interactions: v.i, schema: v.s ? OD().SCH[v.s].map(x => x[0]).join(' > ') : null, direction: v.d ? OD().DA[v.d].n : null, formule: v.f })), coms = sample.C.map(c => `${c.w} sur « ${c.on} » : ${c.c}`), src = 'exemples';
+  if (NAT && ytOn(k)) {
+    const st = await NAT.ytStats(k); if (st.ok) { OD().setVideos(k, st.ok.videos); const pub = OD().store.get('od-pub', {}); vids = st.ok.videos.map(v => { const m = pub[v.id] || {}; return { titre: v.title, vues: v.views, retention: v.retention, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at, schema: m.s ? OD().SCH[m.s].map(x => x[0]).join(' > ') : null, direction: m.d ? OD().DA[m.d].n : null, formule: m.f || null }; }); src = 'YouTube'; }
+    const cm = await NAT.ytComments(k); if (cm.ok) coms = cm.ok.map(c => `${c.author} : ${c.text}`);
+  }
+  if (AI.engine() === 'auto') return null;
+  const a = OD().accBy(k), prompt = `Tu fais le bilan du compte ${a.n} (${a.role}). Voici ses dernières vidéos (rétention = part moyenne regardée, en %) et ses derniers commentaires. Tire des leçons concrètes et courtes pour les prochaines vidéos : ce qu'il faut garder, ce qu'il faut éviter, des idées de vidéos venues des commentaires (questions, demandes), et des conseils de visibilité (titres, heures, tags). 3 à 5 points par liste, en français, sans inventer de chiffres. Si les données sont trop maigres, dis-le dans le résumé.\nVidéos : ${JSON.stringify(vids.slice(0, 30))}\nCommentaires : ${JSON.stringify(coms.slice(0, 60))}\nAnciennes leçons : ${OD().lessons(k) || 'aucune'}`;
+  try {
+    const r = AI.native() ? await AI.native().claude({ prompt, schema: LSCHEMA }) : null;
+    const plan = r ? (r.error ? null : r.plan) : await AI.sampleJSON(prompt); if (!plan) return null;
+    return { ...plan, src: `Claude · ${src}` };
+  } catch (e) { console.warn('bilan', e); return null; }
 }
 
 /* ---------- liens avec la conduite ---------- */
@@ -586,7 +681,7 @@ function loadTemplate(mid, pid, ttl, six) {
   if (ttl) { S.name = ttl; $('pName').value = S.name; $('edTitle').textContent = `Montage : ${S.name}`; } tab('pAi');
   msg(S.media.some(m => m.type === 'video' && !m.demo) ? 'Coche ta capture et clique « Monter ».' : `Importe la capture brute de ${OD().prodBy(pid).n}, puis clique « Monter ».`);
 }
-window.ODM = { loadTemplate, refresh() { fillAi(); if (!S.playing) frame(); }, state: S, frame, seek, place, renderAll, importAll, runExport };
+window.ODM = { loadTemplate, refresh() { fillAi(); if (!S.playing) frame(); }, state: S, frame, seek, place, renderAll, importAll, runExport, prepare, bilan };
 
 /* ---------- démarrage ---------- */
 (async () => {

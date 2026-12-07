@@ -69,6 +69,11 @@ function startWatch(win) {
     }, 1000);
   });
 }
+/* captures brutes du dossier surveillé, pour préparer les vidéos à l'avance */
+function listCaptures() { const s = readSet(); if (!s.watch || !fs.existsSync(s.watch)) return []; return fs.readdirSync(s.watch).filter(f => VIDEO.test(f)).map(f => { const p = path.join(s.watch, f), st = fs.statSync(p); return { name: f, path: p, size: st.size, at: st.mtimeMs }; }).sort((a, b) => b.at - a.at); }
+const ACCS = ['abrasion', 'omnis', 'perso'];
+/* ancienne connexion unique → compte ABRASION (les pubs des plugins) */
+function migrateYt(s) { const y = s.yt; if (y && y.refresh) { y.accounts = y.accounts || {}; if (!y.accounts.abrasion) y.accounts.abrasion = { refresh: y.refresh, channel: y.channel || null }; delete y.refresh; delete y.channel; } return s; }
 function exportDir() { const s = readSet(); const d = s.watch ? path.join(s.watch, 'Montages') : path.join(app.getPath('videos'), 'Omnis Diffusion'); fs.mkdirSync(d, { recursive: true }); return d; }
 const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
@@ -118,22 +123,30 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = readSet(), k = apiKey(), y = s.yt || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, channel: y.refresh ? y.channel || { title: 'chaîne connectée' } : null, privacy: y.privacy || 'private', auto: !!y.auto } }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt }) => {
-    const s = readSet();
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto } }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, prep, ahead, login }) => {
+    const s = migrateYt(readSet());
+    if (prep !== undefined) s.prep = !!prep; if (ahead !== undefined) s.ahead = Math.max(2, Math.min(14, +ahead || 2));
+    if (login !== undefined) app.setLoginItemSettings({ openAtLogin: !!login });
     if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
     s.watch = watch; s.auto = !!auto;
-    if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.refresh; delete s.yt.channel; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
+    if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
     writeSet(s); startWatch(win); return true;
   });
   /* YouTube : les secrets restent chiffrés dans les réglages, la page ne les voit jamais */
-  const ytCred = () => { const y = readSet().yt || {}; if (!y.clientId || !y.refresh) throw Object.assign(new Error('YouTube n\'est pas connecté'), { code: 'auth' }); return { clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '', refresh: dec(y.refresh) }; };
+  const NAMES = { abrasion: 'ABRASION', omnis: 'OMNIS', perso: 'perso' };
+  const ytCred = acc => { const y = migrateYt(readSet()).yt || {}, a = (y.accounts || {})[acc || 'abrasion']; if (!y.clientId || !a || !a.refresh) throw Object.assign(new Error(`La chaîne YouTube du compte ${NAMES[acc] || acc} n'est pas connectée`), { code: 'auth' }); return { clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '', refresh: dec(a.refresh) }; };
   const wrap = f => async (_e, a) => { try { return { ok: await f(a) }; } catch (e) { return { error: e.message || String(e), code: e.code || 'api' }; } };
-  ipcMain.handle('ytConnect', wrap(async () => { const s = readSet(), y = s.yt || {}; if (!y.clientId) throw new Error('Renseigne d\'abord l\'identifiant client OAuth'); const r = await YT.connect({ clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '' }); y.refresh = enc(r.refresh); y.channel = r.channel; s.yt = y; writeSet(s); return r.channel; }));
-  ipcMain.handle('ytDisconnect', wrap(async () => { const s = readSet(); if (s.yt) { delete s.yt.refresh; delete s.yt.channel; } writeSet(s); return true; }));
-  ipcMain.handle('ytUpload', wrap(async o => { const y = readSet().yt || {}; return YT.upload(ytCred(), { privacy: y.privacy || 'private', ...o }); }));
-  ipcMain.handle('ytComments', wrap(() => YT.comments(ytCred())));
-  ipcMain.handle('ytReply', wrap(o => YT.reply(ytCred(), o)));
+  ipcMain.handle('ytConnect', wrap(async acc => { if (!ACCS.includes(acc)) throw new Error('Compte inconnu'); const s = migrateYt(readSet()), y = s.yt || {}; if (!y.clientId) throw new Error('Renseigne d\'abord l\'identifiant client OAuth'); const r = await YT.connect({ clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '' });
+    const other = Object.entries(y.accounts || {}).find(([k, v]) => k !== acc && v.channel && r.channel && v.channel.id === r.channel.id); if (other) throw new Error(`Cette chaîne est déjà reliée au compte ${NAMES[other[0]]} : choisis une autre chaîne Google`);
+    y.accounts = y.accounts || {}; y.accounts[acc] = { refresh: enc(r.refresh), channel: r.channel }; s.yt = y; writeSet(s); return r.channel; }));
+  ipcMain.handle('ytDisconnect', wrap(async acc => { const s = migrateYt(readSet()); if (s.yt && s.yt.accounts) delete s.yt.accounts[acc]; writeSet(s); return true; }));
+  ipcMain.handle('ytUpload', wrap(async o => { const y = readSet().yt || {}; return YT.upload(ytCred(o.acc), { privacy: y.privacy || 'private', ...o }); }));
+  ipcMain.handle('ytComments', wrap(acc => YT.comments(ytCred(acc))));
+  ipcMain.handle('ytReply', wrap(o => YT.reply(ytCred(o.acc), o)));
+  ipcMain.handle('ytStats', wrap(acc => YT.stats(ytCred(acc))));
+  ipcMain.handle('ytUpdate', wrap(o => YT.update(ytCred(o.acc), o)));
+  ipcMain.handle('listCaptures', () => listCaptures());
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });
 app.on('window-all-closed', () => app.quit());

@@ -10,6 +10,7 @@ import * as REC from './recent.js';
 let sample = null;
 export const native = () => window.odNative && window.odNative.claude ? window.odNative : null;
 export const setSample = s => { sample = s; };
+export const sampleJSON = p => sample ? sample.json(p, { modelTier: 'default' }) : Promise.resolve(null);
 export const engine = () => native() ? 'native' : sample ? 'sample' : 'auto';
 
 const envStr = m => { if (!m.peaks && !m.demo) return 'inconnue'; let s = ''; for (let x = 0; x < Math.min(m.dur, 180); x += .5) { let a = 0; for (let k = 0; k < 25; k++) a += peakAt(m, x + k / 50); s += Math.min(9, Math.round(a / 25 * 12)); } return s; };
@@ -93,7 +94,7 @@ export async function learnStyle(file) {
 }
 
 /* montage sans Claude : passages les plus forts, le plus fort en ouverture */
-export function autoPlan(m, p, mo, D) {
+export function autoPlan(m, p, mo, D, hab = 'abrasion') {
   const o = OD(), n = Math.floor(m.dur * 2), w = [];
   for (let i = 0; i < n; i++) { let a = 0; for (let k = 0; k < 25; k++) a += peakAt(m, i / 2 + k / 50); w.push({ i, a: m.peaks || m.demo ? a : Math.random() }); }
   const keep = new Set([...w].sort((x, y) => y.a - x.a).slice(0, Math.ceil(D * 2)).map(o => o.i)); const segs = []; let cur = null;
@@ -113,6 +114,11 @@ export function autoPlan(m, p, mo, D) {
   const mdl = S.media.find(x => x.type === 'model'), cta = Math.max(0, tot - 3.5);
   const els = [{ type: 'carte3d', debut: Math.min(2.4, tot / 3), fin: Math.min(4.6, cta), anim: 'chute', matiere: 'origine' }, { type: 'badge', debut: 0, fin: cta }, { type: 'cta', debut: cta, fin: tot, texte: p.appel || 'DISPONIBLE SUR ABRASION' }, ...(noel ? [{ type: 'neige', debut: 0, fin: tot }] : [])];
   if (mdl) els.push({ type: 'modele3d', modele: mdl.id, debut: Math.min(8, tot / 2), fin: Math.min(11, cta - .2), anim: 'tour', matiere: 'origine' });
+  if (hab === 'classique') { /* compte OMNIS : accroche et sous-titres classiques, pas de charte ABRASION ni de neige */
+    tx.splice(0, tx.length, { debut: 0, fin: 2.2, texte: hook.split(' ').slice(0, 6).join(' '), mot_fort: p.n, style: 'accroche', anim: 'pop' }, ...tx.filter(x => x.style === 'pixel').map((x, k) => ({ ...x, texte: x.texte.charAt(0) + x.texte.slice(1).toLowerCase(), style: 'sous-titre', anim: k % 2 ? 'monte' : 'mot', y: 72 })));
+    for (let i = els.length - 1; i >= 0; i--) if (els[i].type === 'neige') els.splice(i, 1);
+    return { titre: hook, habillage: 'classique', noel: false, look: 'punchy', plans, textes: tx, effets: fxs, elements: els, musique_volume: .3, explication: 'Montage fait sur place à partir du volume sonore, habillage classique du compte OMNIS.' };
+  }
   return { titre: hook, habillage: 'abrasion', noel, look: 'aucun', plans, textes: tx, effets: fxs, elements: els, musique_volume: .3, explication: 'Montage fait sur place à partir du volume sonore, avec la structure des pubs RAW 2 : terminal, une fiche par plan, carton ABRASION.' };
 }
 

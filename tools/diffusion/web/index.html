@@ -9,15 +9,15 @@
 </head>
 <body>
 <header><div class="wrap"><div class="brand"><span class="dot"></span>Omnis Diffusion</div>
-<nav><a href="#conduite">Conduite</a><a href="#montage">Montage</a><a href="#selection">Sélection</a><a href="#modeles">Modèles</a><a href="#commentaires">Commentaires</a><a href="#comptes">Comptes</a></nav></div></header>
+<nav><a href="#conduite">Conduite</a><a href="#montage">Montage</a><a href="#selection">Sélection</a><a href="#modeles">Modèles</a><a href="#commentaires">Commentaires</a><a href="#bilan">Bilan</a><a href="#comptes">Comptes</a></nav></div></header>
 
 <section class="band" id="conduite"><div class="wrap">
 <div class="top">
-<div><h1>Semaine du 7 au 13 décembre</h1>
-<p class="lede">Une pub par jour et par plateforme pour RAW, RAW 2 et SHARD, montée à partir des modèles qui marchent, présentée par Omnis. Ta vidéo perso de la semaine garde sa case : tu la publies toi-même.</p></div>
+<div><h1 id="rdTitle">Conduite</h1>
+<p class="lede">Trois comptes séparés. ABRASION et OMNIS : Claude monte, exporte et programme chaque vidéo au moins 2 jours avant sa sortie, en tenant compte du bilan des commentaires et des statistiques. Perso : tes idées, tu publies ; Claude s'occupe des commentaires et de la visibilité.</p></div>
 <div class="figs" id="figs"></div>
 </div>
-<div class="bar"><button class="pri" id="gen">Régénérer la semaine</button><button id="pauseAll">Tout mettre en pause</button><label class="sw"><input type="checkbox" id="omn" checked> Omnis présente les vidéos</label><span class="sp"></span><span class="note">Données d'exemple : rien n'est réellement publié dans cet aperçu.</span></div>
+<div class="bar"><button class="pri" id="prepAll">Préparer les prochains jours</button><button id="gen">Recalculer les créneaux à préparer</button><button id="pauseAll">Tout mettre en pause</button><label class="sw">Avance minimale <input type="number" id="ahead" min="2" max="14" step="1" style="width:4.2em"> jours</label><span class="sp"></span><button class="sm" id="wkPrev" aria-label="Semaine précédente">‹</button><button class="sm" id="wkNext" aria-label="Semaine suivante">›</button></div>
 <div class="scroll"><div class="rd" id="rd"></div></div>
 <div class="det" id="det" hidden></div>
 <h3 style="margin-top:26px">Produits mis en avant</h3>
@@ -100,7 +100,7 @@
 </div>
 </div>
 <p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper · <kbd>K</kbd> image clé sur la position · <kbd>J</kbd> <kbd>L</kbd> image clé précédente / suivante · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> refermer le trou · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliquer · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler</p>
-<div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><button class="nb" id="dlgYt" hidden>Publier sur YouTube</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
+<div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><select id="dlgAcc" hidden aria-label="Chaîne"></select><button class="nb" id="dlgYt" hidden>Publier sur YouTube</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
 <div class="dlg" id="setDlg" hidden><div class="dlgb scroll-y"><h3>Réglages de l'application</h3>
 <label class="fl">Clé API Claude<input type="password" id="setKey" placeholder="sk-ant-… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>
 <p class="note" id="setKeySt"></p>
@@ -110,15 +110,23 @@
 <p class="note">Crée dans Google Cloud un identifiant OAuth de type « Application de bureau » (API YouTube Data v3 activée), puis colle-le ici. Le secret et la connexion sont chiffrés sur ce PC.</p>
 <label class="fl">Identifiant client OAuth<input id="ytId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
 <label class="fl">Secret client<input type="password" id="ytSecret" placeholder="laisser vide pour garder celui enregistré" autocomplete="off"></label>
-<span class="row"><button class="nb" id="ytConn">Connecter la chaîne</button><span class="note" id="ytSt"></span></span>
+<div class="ytaccs"><span class="row"><b>ABRASION</b><button class="nb" data-ytc="abrasion">Connecter</button><span class="note" data-yts="abrasion"></span></span>
+<span class="row"><b>OMNIS</b><button class="nb" data-ytc="omnis">Connecter</button><span class="note" data-yts="omnis"></span></span>
+<span class="row"><b>Perso</b><button class="nb" data-ytc="perso">Connecter</button><span class="note" data-yts="perso"></span></span></div>
+<p class="note">À chaque connexion, choisis dans Google la chaîne du compte concerné : une chaîne ne peut être reliée qu'à un seul compte.</p>
 <label class="fl">Visibilité des envois<select id="ytPriv"><option value="private">Privée (tu valides toi-même)</option><option value="unlisted">Non répertoriée</option><option value="public">Publique</option></select></label>
-<label class="chk"><input type="checkbox" id="ytAuto"> Publier sur YouTube chaque montage automatique, à l'heure de son créneau</label>
+<label class="chk"><input type="checkbox" id="ytAuto"> Programmer sur YouTube les vidéos préparées pour ABRASION et OMNIS, à l'heure de leur créneau (jamais sur ton compte perso)</label>
+<h4>Préparation à l'avance</h4>
+<label class="chk"><input type="checkbox" id="setPrep"> Préparer tout seul les vidéos des comptes ABRASION et OMNIS (vérifié à l'ouverture puis toutes les heures)</label>
+<label class="fl">Avance minimale (jours)<input type="number" id="setAhead" min="2" max="14" step="1"></label>
+<label class="chk"><input type="checkbox" id="setLogin"> Ouvrir Omnis Diffusion au démarrage de Windows, pour que la préparation et le bilan quotidien tournent sans y penser</label>
 <div class="acts"><button class="nb pri" id="setOk">Enregistrer</button><button class="nb" id="setClose">Fermer</button></div></div></div>
 </div></section>
 
 <section class="band alt" id="selection"><div class="wrap">
 <h2 id="selTitle">Ce qui garde l'attention</h2>
-<p class="lede">Chaque point est une vidéo des deux dernières semaines. Une vidéo devient un modèle quand elle dépasse les trois seuils : son schéma, sa direction artistique et sa formule de titre sont réutilisés.</p>
+<p class="note" id="selSrc"></p>
+<p class="lede">Chaque point est une vidéo. Une vidéo devient un modèle quand elle dépasse les trois seuils : son schéma, sa direction artistique et sa formule de titre sont réutilisés.</p>
 <div class="sel">
 <div class="fig" id="chart"><svg id="sv" role="img" aria-label="Rétention selon le taux d'interaction"></svg></div>
 <div class="ctl">
@@ -128,7 +136,7 @@
 <div class="rule" id="ruleTxt"></div>
 <button id="resetR">Revenir aux seuils conseillés</button>
 </div></div>
-<div class="scroll" style="margin-top:22px"><table class="stack"><thead><tr><th>Vidéo</th><th>Plateforme</th><th class="n">Vues</th><th class="n">Rétention</th><th class="n">Interactions</th><th>Verdict</th></tr></thead><tbody id="tb"></tbody></table></div>
+<div class="scroll" style="margin-top:22px"><table class="stack"><thead><tr><th>Vidéo</th><th>Compte</th><th class="n">Vues</th><th class="n">Rétention</th><th class="n">Interactions</th><th>Verdict</th></tr></thead><tbody id="tb"></tbody></table></div>
 </div></section>
 
 <section class="band" id="modeles"><div class="wrap">
@@ -140,18 +148,22 @@
 <section class="band alt" id="commentaires"><div class="wrap">
 <div class="top" style="align-items:center"><div><h2 id="cmTitle">Commentaires</h2><p class="lede">Une réponse est préparée pour chaque commentaire. Tu valides, tu corriges, ou tu laisses le site répondre seul aux questions simples.</p></div>
 <label class="sw"><input type="checkbox" id="autoRep"> Répondre seul aux questions simples et aux remerciements</label></div>
-<div class="ytc" id="ytBox" hidden><div class="bar"><b>Commentaires YouTube réels</b><span class="sp"></span><button class="sm" id="ytLoad">Charger les derniers commentaires</button></div><div id="ytCms"></div></div>
+<div class="ytc" id="ytBox" hidden><div class="bar"><b>Commentaires YouTube réels</b><select id="ytAcc" aria-label="Compte"></select><span class="sp"></span><button class="sm" id="ytLoad">Charger les derniers commentaires</button></div><div id="ytCms"></div></div>
+<div class="seg cmaccs" id="cmAccs" role="group" aria-label="Compte"><button data-cmacc="" aria-pressed="true">Tous</button><button data-cmacc="abrasion" aria-pressed="false">ABRASION</button><button data-cmacc="omnis" aria-pressed="false">OMNIS</button><button data-cmacc="perso" aria-pressed="false">Perso</button></div>
 <div id="cms"></div>
 </div></section>
 
-<section class="band" id="comptes"><div class="wrap">
+<section class="band" id="bilan"><div class="wrap">
+<h2>Ce que Claude a appris</h2>
+<p class="lede">Chaque jour, Claude relit les commentaires et les statistiques de chaque compte. Ce qu'il en tire sert aux montages suivants, aux titres et aux réponses. Tu peux effacer une leçon d'un clic.</p>
+<div class="learn" id="learn"></div>
+<div class="ytc" id="visBox" hidden><div class="bar"><b>Visibilité de ta chaîne perso</b><span class="sp"></span><button class="sm" id="visGo">Relire mes dernières vidéos</button></div><p class="note">Claude ne touche jamais au contenu : il propose un titre et des tags, tu appliques si ça te va.</p><div id="visList"></div></div>
+</div></section>
+
+<section class="band alt" id="comptes"><div class="wrap">
 <h2>Comptes et publication</h2>
-<p class="lede">Dans la version locale, le site monte et publie tout seul chaque jour par les API officielles, avec tes jetons stockés chez toi uniquement.</p>
-<div class="acc">
-<div><h3>YouTube — chaîne pub</h3><p><span class="st">À connecter en local</span></p><p class="note">API YouTube Data v3 : envoi des vidéos, programmation, statistiques et réponses aux commentaires. Quota par défaut de 10 000 unités par jour ; un envoi en coûte environ 1 600, soit 6 vidéos par jour au plus.</p></div>
-<div><h3>TikTok — compte pub</h3><p><span class="st">À connecter en local</span></p><p class="note">Content Posting API. Tant que l'application n'est pas validée par TikTok, les vidéos ne peuvent être publiées qu'en privé. Pas d'API publique pour répondre aux commentaires : ils sont lus et la réponse t'est proposée à copier.</p></div>
-<div><h3>Compte perso</h3><p><span class="st ok">Manuel, 1 par semaine</span></p><p class="note">Le site ne publie jamais dessus. Il te rappelle le créneau du samedi et te prépare un montage à partir du modèle le plus fort de la semaine.</p></div>
-</div>
+<p class="lede">Les trois comptes restent séparés : chaque chaîne se connecte à part dans les Réglages de l'application, avec ses jetons gardés chiffrés sur ton PC.</p>
+<div class="accs" id="accs"></div>
 </div></section>
 
 <footer class="band"><div class="wrap">Aperçu de l'interface avec des vidéos d'exemple sur RAW, RAW 2 et SHARD. Seuils, produits et montage en cours mémorisés dans ce navigateur ; les fichiers importés restent sur ton appareil.</div></footer>

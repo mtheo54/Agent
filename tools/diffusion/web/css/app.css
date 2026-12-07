@@ -302,3 +302,30 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
 .phi img{width:100%;aspect-ratio:1;object-fit:contain;display:block}
 .phi span{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .phi.ld{opacity:.45;cursor:progress}
+/* v5 : comptes, avance, bilan */
+.an{display:inline-block;font:700 11px Inter,sans-serif;letter-spacing:.04em;padding:1px 6px;border-radius:4px;color:#fff;background:#555;vertical-align:1px}
+.an.abrasion{background:#FF4D00}.an.omnis{background:#7a3f78}.an.perso{background:var(--ink);color:var(--bg)}
+.rd .ln{gap:4px}
+.slot.perso{background:var(--soft)}
+.slot.omnis .pr{opacity:.9}
+.st.late{background:var(--red);color:#fff}
+.st.off{opacity:.7}
+.fg.warn b{color:var(--red)}
+.bar .sw input[type=number]{margin:0 4px}
+.cmaccs{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:10px 0}
+.cmaccs button{border:0;border-radius:0;min-height:32px;background:transparent;padding:0 12px}
+.cmaccs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.learn,.accs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.lrn,.acard{border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.lrn h3,.acard h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
+.lrn h3 small,.acard h3 small{font:400 13px Inter,sans-serif;color:var(--mute)}
+.lrn .k{font-size:12.5px;font-weight:700;color:var(--mute);margin-top:4px}
+.lrn ul{margin:0;padding-left:18px}
+.lrn li{margin:3px 0}
+.lrn .x{border:0;background:none;color:var(--mute);cursor:pointer;padding:0 4px;min-height:0;font-size:15px}
+.lane{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px}
+.lane input[type=time]{width:auto}
+#visBox{margin-top:16px}
+.ytaccs{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.ytaccs b{min-width:84px;display:inline-block}
+.slot .st{white-space:normal;line-height:1.3;padding:2px 7px}
