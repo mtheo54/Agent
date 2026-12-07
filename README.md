@@ -581,6 +581,13 @@ Pendant l'auto-entraînement (PC inactif), une fois les vidéos étudiées, il f
 
 Il ne publie jamais lui-même. Il fait 2 propositions par jour au plus, et pas plus de 4 en attente.
 
+Ce qu'il apprend de l'extérieur passe par ses lignes rouges :
+- un sujet demandé (par toi ou en commentaire) qui cite un groupe protégé ou qui pousse au pire (clash, infos privées, triche, piratage) est refusé ;
+- une correction ou une leçon qui les franchit n'est pas apprise ;
+- une vidéo qui attire surtout de la haine compte comme un échec.
+
+Il écrit ses scripts pour la durée que son public regarde le mieux, telle qu'Omnis Diffusion l'a apprise. Un sujet demandé prend le format des idées voisines : un sujet LoL devient une tech LoL. Test sur 50 vidéos avec un faux TikTok : `tools/sim/tiktoksim_rapport.md`.
+
 | Phrase | Ce qui se passe |
 |---|---|
 | « Fais un TikTok sur le wave management » | Le sujet passe en premier à la prochaine séance |

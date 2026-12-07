@@ -199,7 +199,7 @@ fs::path ContentBridgeDir(const CompanionConfig& cfg) {
 
 bool QueueContentTopic(const fs::path& dataDir, const std::string& topic) {
     std::string t = content_detail::Trim(topic);
-    if (t.size() < 3 || t.size() > 200 || !CrossesLine(t, {}).empty()) return false;
+    if (t.size() < 3 || t.size() > 200 || !TopicProblem(t).empty()) return false;
     for (auto& c : t)
         if (c == '\n' || c == '\r') c = ' ';
     std::ofstream(dataDir / L"content_queue.txt", std::ios::app | std::ios::binary) << t << "\n";
@@ -249,16 +249,9 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     int newLessons = 0;
     for (const auto& f : fb) {
         if (f.verdict == "en-attente") continue;
-        const std::string key = f.id + ":" + f.verdict + ":" + (f.publie ? "1" : "0") + ":" + std::to_string(static_cast<long long>(std::max(0.0, f.vues) / 100));
+        const std::string key = f.id + ":" + f.verdict + ":" + (f.publie ? "1" : "0") + ":" + std::to_string(static_cast<long long>(std::max(0.0, f.vues) / 100)) + ":" + std::to_string(f.conseils.size());
         if (learned.contains(key)) continue;
-        std::string fiche = "Verdict de Claude : " + f.verdict + (f.raison.empty() ? "" : " (" + f.raison + ")") + ".";
-        for (const auto& c : f.corrections)
-            fiche += " Correction (" + c.quoi + ") : « " + c.avant + " » devient « " + c.apres + " », parce que " + c.pourquoi + ".";
-        if (f.publie && f.vues >= 0)
-            fiche += std::format(" Résultat : {} vues", static_cast<long long>(f.vues)) +
-                     (f.pctVu >= 0 ? std::format(", regardée à {} %", static_cast<int>(f.pctVu)) : "") +
-                     (f.partages >= 0 ? std::format(", {} partages", static_cast<long long>(f.partages)) : "") + ".";
-        if (!f.lecon.empty()) fiche += " Leçon : " + f.lecon;
+        const std::string fiche = FeedbackFiche(f);
         ctx.db.AddLesson("tiktok " + f.format, f.titre, fiche);
         learned.insert(key);
         ++newLessons;
@@ -339,16 +332,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         freeTopic = training.web[rng() % training.web.size()];
     }
     std::string format = idea ? idea->format : std::string{};
-    if (format.empty()) {  // sujet libre : format tiré selon les poids, parmi les piliers de la chaîne
-        std::vector<std::string> ids;
-        std::vector<double> w;
-        for (const auto& f : training.formats) ids.push_back(f.id), w.push_back(weights.contains(f.id) ? weights.at(f.id) : 1.0);
-        std::discrete_distribution<std::size_t> d(w.begin(), w.end());
-        format = ids[d(rng)];
-        const std::string lt = content_detail::Lower(freeTopic);
-        if (lt.find("tuto") != std::string::npos || lt.find("raccourci") != std::string::npos || lt.find("astuce") != std::string::npos)
-            format = "tuto-logiciel";
-    }
+    if (format.empty()) format = FormatForTopic(training, freeTopic, weights, rng());  // sujet libre : le format des idées voisines
     const FormatSpec* spec = training.Format(format);
     if (!spec) return report;
 
@@ -365,7 +349,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         return report;  // pas de chiffre de patch inventé : on retentera avec le web
     }
 
-    // 5) Script : écrit, contrôlé, réécrit (3 essais), le meilleur gardé.
+    // 5) Script : écrit, contrôlé, réécrit (3 essais), le meilleur gardé. Durée visée : ce que le public regarde le mieux.
+    const double target = TargetSeconds(*spec, fb);
     const std::string system = ScriptSystem(training, *spec);
     const std::string prompt = ScriptPrompt(idea, freeTopic, research, CorrectionRules(fb), PerformanceNotes(fb), hooks.Sample(4, rng()),
                                             [&] {
@@ -373,7 +358,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                                                 std::ranges::shuffle(a, rng);
                                                 if (a.size() > 4) a.resize(4);
                                                 return a;
-                                            }());
+                                            }(),
+                                            target);
     GenerateOptions o;
     o.maxTokens = 900;
     o.temperature = 0.85f;
@@ -393,7 +379,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         if (!out) continue;
         Script s = ParseScript(*out);
         if (s.Empty()) continue;
-        auto problems = CheckScript(s, *spec);
+        auto problems = CheckScript(s, *spec, target);
         log::Info("ContentStudio: essai {} -> {} problème(s)", attempt + 1, problems.size());
         if (best.Empty() || problems.size() < bestProblems.size()) {
             best = std::move(s);

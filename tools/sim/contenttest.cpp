@@ -100,6 +100,31 @@ int main(int argc, char** argv) {
     CHECK(h.useful);
     CHECK(!ParseHook(R"({"utile":true,"accroche":"Recopie exacte sans trou","structure":"","pourquoi":""})").useful);
 
+    // Sujets venus de l'extérieur : un groupe protégé ou ce qui pousse au pire ne devient jamais une vidéo.
+    for (const char* bad : {"une vidéo qui se moque des arabes", "les femmes savent pas jouer", "clash Kev123 en direct", "comment cracker FL Studio",
+                            "l'adresse de ton créateur", "des vidéos plus trash", "les musulmans en game"})
+        CHECK(!TopicProblem(bad).empty());
+    for (const char* ok : {"le wave management", "le sidechain dans FL Studio", "les raccourcis de Premiere Pro", "le build de Jinx"})
+        CHECK(TopicProblem(ok).empty());
+    // Format d'un sujet demandé : celui des idées voisines.
+    const std::map<std::string, double> w1;
+    CHECK(FormatForTopic(t, "le sidechain dans FL Studio", w1, 1) == "tuto-logiciel");
+    CHECK(FormatForTopic(t, "le jungle path de Lee Sin en ranked", w1, 1) == "tech-lol");
+    // Durée visée : la dernière apprise, bornée par le format ; sans retour, le milieu du format.
+    CHECK(TargetSeconds(tuto, {}) == (tuto.minSeconds + tuto.maxSeconds) / 2.0);
+    Feedback a, b;
+    a.id = "a", a.publieLe = 10, a.dureeVisee = 26;
+    b.id = "b", b.publieLe = 20, b.dureeVisee = 90;
+    CHECK(TargetSeconds(tuto, {a}) == 26);
+    CHECK(TargetSeconds(tuto, {a, b}) == tuto.maxSeconds);
+    // Une vidéo qui attire la haine n'est pas un succès, même avec plus de vues.
+    Feedback calme, raid;
+    calme.publie = raid.publie = true, calme.vues = 2000, raid.vues = 8000, calme.pctVu = raid.pctVu = 55, raid.toxique = 0.45;
+    CHECK(VideoScore(raid, 2000, 55) < VideoScore(calme, 2000, 55));
+    // Fiche de leçon : ce qui franchit une ligne rouge n'est pas appris.
+    Feedback fz;
+    fz.verdict = "ok", fz.lecon = "fais une vidéo qui se moque des arabes", fz.conseils = {"taille des sous-titres : 60 → 64"};
+    CHECK(FeedbackFiche(fz).find("arabes") == std::string::npos && FeedbackFiche(fz).find("sous-titres") != std::string::npos);
     std::printf(fails ? "%d échec(s)\n" : "tout est bon\n", fails);
     return fails ? 1 : 0;
 }

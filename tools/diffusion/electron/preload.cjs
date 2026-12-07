@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('odNative', {
   ttConnect: acc => ipcRenderer.invoke('ttConnect', acc),
   ttDisconnect: acc => ipcRenderer.invoke('ttDisconnect', acc),
   ttUpload: o => ipcRenderer.invoke('ttUpload', o),
+  ttPost: o => ipcRenderer.invoke('ttPost', o),
+  ttInfo: acc => ipcRenderer.invoke('ttInfo', acc),
   ttStatus: o => ipcRenderer.invoke('ttStatus', o),
   ttStats: acc => ipcRenderer.invoke('ttStats', acc),
   pontList: () => ipcRenderer.invoke('pontList'),

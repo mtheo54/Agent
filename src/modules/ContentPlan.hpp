@@ -161,9 +161,37 @@ struct Feedback {
     long long publieLe = 0;            // heure Unix
     // Chiffres (absents = -1) : vues, % moyen regardé, partages, likes, commentaires, abonnés gagnés
     double vues = -1, pctVu = -1, partages = -1, likes = -1, commentaires = -1, abonnes = -1;
+    double toxique = 0;                // part des commentaires haineux ou poussant au pire (0..1), ignorés
+    double dureeVisee = -1;            // durée que le public regarde le mieux, apprise par Omnis Diffusion (s)
+    std::vector<std::string> conseils; // ce que le public demande sur la forme (déjà trié et borné par Omnis Diffusion)
     std::vector<std::string> commentairesTop;  // ce que les gens ont dit (déjà filtré par Omnis Diffusion)
     std::string lecon;                 // ce qu'Omnis Diffusion en retient, en une phrase
 };
+
+// Un sujet venu de l'extérieur (ta demande, un commentaire relayé) : vide = acceptable, sinon la raison du refus.
+// Plus strict que CrossesLine : un groupe protégé cité, même sans insulte, ne devient jamais un sujet de vidéo ;
+// pareil pour ce qui pousse au pire (clash d'une personne, infos privées, triche, piratage).
+inline std::string TopicProblem(const std::string& topic) {
+    if (std::string why = CrossesLine(topic, {}); !why.empty()) return why;
+    std::string t = " ";
+    for (unsigned char c : topic) t += (std::isalnum(c) || c >= 0x80) ? static_cast<char>(std::tolower(c)) : ' ';
+    t += ' ';
+    const auto word = [&](std::initializer_list<const char*> ws) {
+        return std::any_of(ws.begin(), ws.end(), [&](const char* w) { return t.find(std::string(" ") + w + " ") != std::string::npos; });
+    };
+    const auto part = [&](std::initializer_list<const char*> ws) {
+        return std::any_of(ws.begin(), ws.end(), [&](const char* w) { return t.find(w) != std::string::npos; });
+    };
+    if (word({"arabe", "arabes", "rebeu", "rebeus", "renoi", "renois", "noirs", "blacks", "blancs", "juifs", "musulmans", "chinois", "asiatiques",
+              "roms", "gitans", "roumains", "africains", "immigrés", "immigres", "migrants", "étrangers", "etrangers", "race", "racisme", "raciste",
+              "religion", "islam", "coran", "bible", "homos", "gays", "lesbiennes", "lgbt", "femmes", "meufs", "nanas", "handicapés", "handicapes",
+              "nazi", "nazis", "hitler", "génocide", "genocide", "terroriste", "terrorisme"}))
+        return "groupe ou sujet sensible";
+    if (part({"crack", "keygen", "pirat", "torrent", "triche", "cheat", "hack", "dox", "adresse", "mot de passe", "vrai nom", "clash ", "humili",
+              "harcel", "insulte", "plus méchant", "plus mechant", "trash", "sans filtre", "porn", "nude", "drogue"}))
+        return "pousse au pire";
+    return {};
+}
 
 inline Feedback ParseFeedback(const std::string& text) {
     Feedback f;
@@ -193,12 +221,38 @@ inline Feedback ParseFeedback(const std::string& text) {
             f.likes = num("likes");
             f.commentaires = num("commentaires");
             f.abonnes = num("abonnes");
+            f.toxique = std::clamp(num("toxique"), 0.0, 1.0);
         }
+        f.conseils = content_detail::Strings(j.value("conseils", nlohmann::json::array()));
+        if (j.contains("dureeVisee") && j["dureeVisee"].is_number()) f.dureeVisee = j["dureeVisee"].get<double>();
         f.commentairesTop = content_detail::Strings(j.value("commentairesTop", nlohmann::json::array()));
     } catch (const std::exception&) {
         return {};
     }
     return f;
+}
+
+// Ce qu'OMNIS retient d'un retour (fiche de leçon). Tout ce qui vient de l'extérieur repasse par ses lignes rouges :
+// une phrase qui les franchit n'est pas apprise.
+inline std::string FeedbackFiche(const Feedback& f) {
+    const auto safe = [](const std::string& t) { return TopicProblem(t).empty(); };
+    std::string fiche = "Verdict de Claude : " + f.verdict + (f.raison.empty() || !safe(f.raison) ? "" : " (" + f.raison + ")") + ".";
+    for (const auto& c : f.corrections)
+        if (safe(c.avant + " " + c.apres + " " + c.pourquoi))
+            fiche += " Correction (" + c.quoi + ") : « " + c.avant + " » devient « " + c.apres + " », parce que " + c.pourquoi + ".";
+    for (const auto& c : f.conseils)
+        if (safe(c)) fiche += " Le public : " + c + ".";
+    if (f.publie && f.vues >= 0) {
+        fiche += " Résultat : " + std::to_string(static_cast<long long>(f.vues)) + " vues";
+        if (f.pctVu >= 0) fiche += ", regardée à " + std::to_string(static_cast<int>(f.pctVu)) + " %";
+        if (f.partages >= 0) fiche += ", " + std::to_string(static_cast<long long>(f.partages)) + " partages";
+        fiche += ".";
+    }
+    if (f.toxique > 0.1)
+        fiche += " " + std::to_string(static_cast<int>(f.toxique * 100)) +
+                 " % des commentaires étaient haineux ou poussaient au pire : ignorés, ce n'est pas un succès.";
+    if (!f.lecon.empty() && safe(f.lecon)) fiche += " Leçon : " + f.lecon;
+    return fiche;
 }
 
 inline std::vector<Feedback> ReadFeedbackDir(const std::filesystem::path& dir) {
@@ -229,9 +283,13 @@ inline std::pair<double, double> ChannelAverages(const std::vector<Feedback>& fb
 // 1 = vidéo moyenne de la chaîne. -1 = pas encore de chiffres.
 inline double VideoScore(const Feedback& f, double avgViews, double avgPct) {
     if (!f.publie || f.vues < 0) return -1;
-    double s = std::log1p(f.vues) / std::max(1.0, std::log1p(avgViews));
-    if (f.pctVu >= 0 && avgPct > 0) s = 0.5 * s + 0.5 * (f.pctVu / avgPct);
-    if (f.partages > 0 && f.vues > 0) s += std::min(0.5, 50.0 * f.partages / f.vues);  // 1 % de partages = +0,5
+    // Vues relatives à la chaîne, en doublements : 2× la moyenne = 1,5 ; moitié = 0,5 (bornes 0,1 et 2,5).
+    double s = std::clamp(1.0 + 0.5 * std::log2(std::max(1.0, f.vues) / std::max(1.0, avgViews)), 0.1, 2.5);
+    // Rétention relative : 10 % de mieux que la moyenne de la chaîne = +0,2.
+    if (f.pctVu >= 0 && avgPct > 0) s = 0.5 * s + 0.5 * std::clamp(1.0 + 2.0 * (f.pctVu / avgPct - 1.0), 0.1, 2.5);
+    if (f.partages > 0 && f.vues > 0) s += std::min(0.3, 30.0 * f.partages / f.vues);  // 1 % de partages = +0,3
+    // Une vidéo qui attire la haine ne compte pas comme un succès, même si elle fait des vues : la polémique ne paie pas.
+    if (f.toxique > 0.1) s *= std::max(0.2, 1.0 - 2.0 * f.toxique);
     return s;
 }
 
@@ -378,7 +436,48 @@ inline Script ParseScript(const std::string& text) {
 
 // Contrôle qualité d'OMNIS avant d'envoyer : chaque problème est une consigne de correction pour le modèle.
 // Vide = prêt. Les lignes rouges passent par le même filtre que ses vannes (CrossesLine).
-inline std::vector<std::string> CheckScript(const Script& s, const FormatSpec& f) {
+// Durée visée : la dernière apprise par Omnis Diffusion (ce que le public regarde le mieux), dans les bornes du format ;
+// sans retour, le milieu du format.
+inline double TargetSeconds(const FormatSpec& f, const std::vector<Feedback>& fb) {
+    const Feedback* last = nullptr;
+    for (const auto& x : fb)
+        if (x.dureeVisee > 0 && (!last || x.publieLe > last->publieLe || (x.publieLe == last->publieLe && x.id > last->id))) last = &x;
+    const double lo = f.minSeconds, hi = f.maxSeconds;
+    return last ? std::clamp(last->dureeVisee, lo, hi) : (lo + hi) / 2;
+}
+
+// Format d'un sujet libre (ta demande, un commentaire) : celui des idées de la banque qui parlent de la même chose
+// (logiciel, jeu, tags), sinon tiré selon les poids parmi les formats qui donnent de l'info.
+inline std::string FormatForTopic(const TikTokTraining& t, const std::string& topic, const std::map<std::string, double>& weights, std::uint32_t seed) {
+    const std::string lt = " " + content_detail::Lower(topic) + " ";
+    std::map<std::string, int> score;
+    for (const auto& i : t.idees) {
+        int hit = 0;
+        if (!i.sujet.empty() && lt.find(content_detail::Lower(i.sujet)) != std::string::npos) hit += 2;
+        for (const auto& tag : i.tags)
+            if (tag.size() >= 4 && lt.find(content_detail::Lower(tag)) != std::string::npos) ++hit;
+        if (hit) score[i.format] += hit;
+    }
+    for (const char* w : {" lol ", " league", " ranked", " lane", " jungle", " support ", " adc ", " wave", " build ", " champion", " ward", " baron",
+                          " drake", " gank", " soloq", " elo "})
+        if (lt.find(w) != std::string::npos) score["tech-lol"] += 2;
+    for (const char* w : {" tuto", " raccourci", " astuce", " logiciel", " réglage", " reglage"})
+        if (lt.find(w) != std::string::npos) score["tuto-logiciel"] += 2;
+    std::string best;
+    int bs = 0;
+    for (const auto& [f, n] : score)
+        if (n > bs && t.Format(f)) best = f, bs = n;
+    if (!best.empty()) return best;
+    std::vector<std::string> ids;
+    std::vector<double> w;
+    for (const char* f : {"tuto-logiciel", "tech-lol", "mythe-vrai", "top"})
+        if (t.Format(f)) ids.push_back(f), w.push_back(weights.contains(f) ? weights.at(f) : 1.0);
+    if (ids.empty()) return t.formats.empty() ? std::string{} : t.formats.front().id;
+    std::mt19937 rng(seed);
+    return ids[std::discrete_distribution<std::size_t>(w.begin(), w.end())(rng)];
+}
+
+inline std::vector<std::string> CheckScript(const Script& s, const FormatSpec& f, double target = 0) {
     using content_detail::Lower;
     using content_detail::Words;
     std::vector<std::string> p;
@@ -394,6 +493,8 @@ inline std::vector<std::string> CheckScript(const Script& s, const FormatSpec& f
     const double sec = EstimateSeconds(s);
     if (sec < f.minSeconds * 0.8) p.push_back("Trop court pour ce format (" + std::to_string(static_cast<int>(sec)) + " s) : développe la démonstration.");
     if (sec > f.maxSeconds * 1.15) p.push_back("Trop long pour ce format (" + std::to_string(static_cast<int>(sec)) + " s, " + std::to_string(f.maxSeconds) + " s au plus) : coupe ce qui n'apporte rien.");
+    else if (target > 0 && sec > target * 1.3) p.push_back("Plus long que ce que ton public regarde (" + std::to_string(static_cast<int>(sec)) + " s pour environ " + std::to_string(static_cast<int>(target)) + " s) : coupe ce qui n'apporte rien.");
+    if (target > 0 && sec >= f.minSeconds * 0.8 && sec < target * 0.7) p.push_back("Plus court que ce que ton public regarde (" + std::to_string(static_cast<int>(sec)) + " s pour environ " + std::to_string(static_cast<int>(target)) + " s) : montre une étape de plus, un exemple concret.");
     for (std::size_t i = 0; i < s.lignes.size(); ++i)
         if (Words(s.lignes[i].ecran) > 7) {
             p.push_back("Texte à l'écran trop long ligne " + std::to_string(i + 1) + " : 3 à 6 mots, le mot clé seulement.");
@@ -439,8 +540,9 @@ inline std::string ScriptSystem(const TikTokTraining& t, const FormatSpec& f) {
 
 inline std::string ScriptPrompt(const IdeaCard* idea, const std::string& freeTopic, const std::string& research,
                                 const std::vector<std::string>& rules, const std::string& perf, const std::vector<std::string>& hooks,
-                                const std::vector<std::string>& accroches) {
+                                const std::vector<std::string>& accroches, double targetSec = 0) {
     std::string s;
+    if (targetSec > 0) s += "Durée visée : environ " + std::to_string(static_cast<int>(targetSec)) + " secondes (ce que ton public regarde le mieux).\n";
     if (idea) {
         s += "Idée : « " + idea->titre + " ». Accroche de départ (tu peux faire mieux) : « " + idea->accroche + " ».\nPlan :";
         for (const auto& p : idea->plan) s += " → " + p;

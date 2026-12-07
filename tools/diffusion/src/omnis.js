@@ -8,6 +8,7 @@
 import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
+import * as AD from './adapt.js';
 
 const RELSCHEMA = { type: 'object', additionalProperties: false, required: ['compris', 'verdict', 'raison', 'corrections', 'ecran', 'voix', 'couper', 'legende', 'hashtags', 'titre_youtube', 'lecon'], properties: {
   compris: { type: 'string' }, verdict: { type: 'string', enum: ['ok', 'corrige', 'refuse'] }, raison: { type: 'string' },
@@ -19,9 +20,11 @@ const ACCENT = '#4fd1ff';
 const words = s => String(s || '').trim().split(/\s+/).filter(Boolean);
 
 export function makeOmnis(h) {
-  const { NAT, OD, msg, doImport, runExport, setRatio, renderAll, save, REC, recentMedia, ytOn, ttOn, ytAuto, ttAuto } = h;
+  const { NAT, OD, msg, doImport, runExport, setRatio, renderAll, save, REC, recentMedia, ytOn, ttOn, ytAuto, ttAuto } = h, ttCfg = () => (h.ttCfg && h.ttCfg()) || {};
   const mem = () => OD().store.get('od-omnis', {}), setMem = (id, patch) => { const m = mem(); m[id] = { ...(m[id] || {}), ...patch }; OD().store.set('od-omnis', m); return m[id]; };
   let busy = false;
+  /* style de montage appris des commentaires (borné, voir adapt.js) */
+  const adState = () => OD().store.get('od-omadapt', null), styleNow = () => ({ ...AD.STYLE0, ...((adState() || {}).style || {}) });
 
   /* ---------- 1. relecture par Claude ---------- */
   function reviewPrompt(p, hasAudio) {
@@ -36,6 +39,7 @@ Méthode TikTok :
 ${TT.methode.map(x => '- ' + x.regle).join('\n')}
 Format « ${f.nom || p.format} » : ${(f.duree || []).join(' à ')} s. Structure : ${(f.structure || []).join(' → ')}. À vérifier : ${f.verif || '-'}.
 ${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}
+Durée que le public regarde le mieux sur cette chaîne : environ ${styleNow().duree} s. Si la vidéo dépasse nettement, coupe les lignes les moins utiles (jamais l'accroche ni la chute).
 Proposition ${p.id} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
 ${lines}
 Légende : « ${p.legende || ''} » · Hashtags : ${(p.hashtags || []).join(' ')}
@@ -85,7 +89,8 @@ Réponds en JSON :
     const e = REC.list(['model']).find(x => /omnis/i.test(x.label || '')); return e ? recentMedia(e).catch(() => null) : null;
   }
   /* pose le montage ; renvoie la durée */
-  function build(p, v, voice, rush, model) {
+  function build(p, v, voice, rush, model, style = styleNow()) {
+    const st = { ...AD.STYLE0, ...style }, cut = st.coupe, nw = st.mots;
     snap(); S.clips = []; S.ratio = '9:16'; setRatio();
     const keep = p.lignes.map((l, i) => ({ ...l, i, ecran: v.ecran[i], voix: v.voix[i] })).filter(l => !v.couper.includes(l.i));
     let pos = 0; const seg = [];
@@ -97,17 +102,17 @@ Réponds en JSON :
     /* voix : une prise par ligne gardée (les coupes de Claude retirent juste le morceau) */
     if (voice) seg.forEach(x => add({ k: 'audio', tr: 'm', s: x.s, l: x.l, i: x.a, m: voice.id, vol: 1, fade: 0 }));
     /* image : la capture qui colle au sujet, sinon un fond génératif qui change toutes les 3 s (rythme) */
-    if (rush) { for (let t = 0, k = 0; t < T - .05; t += 3, k++) add({ k: 'video', tr: 'v', s: fr(t), l: fr(Math.min(3, T - t)), i: (k * 3) % Math.max(3, rush.dur - 3), m: rush.id, rate: 1, zoom: k % 2 ? 'lent' : 'punch', tin: k ? 'flash' : undefined, tinD: .2, vol: 0 }); }
-    else { const modes = ['plasma', 'ondes', 'grille']; for (let t = 0, k = 0; t < T - .05; t += 3, k++) add({ k: 'gen', tr: 'v', s: fr(t), l: fr(Math.min(3, T - t)), mode: modes[k % 3], speed: 1 + (k % 2) * .4, react: 70, p: OD().PROD[0].id }); }
+    if (rush) { for (let t = 0, k = 0; t < T - .05; t += cut, k++) add({ k: 'video', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), i: (k * cut) % Math.max(cut, rush.dur - cut), m: rush.id, rate: 1, zoom: k % 2 ? 'lent' : 'punch', tin: k ? 'flash' : undefined, tinD: .2, vol: 0 }); }
+    else { const modes = ['plasma', 'ondes', 'grille']; for (let t = 0, k = 0; t < T - .05; t += cut, k++) add({ k: 'gen', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), mode: modes[k % 3], speed: 1 + (k % 2) * .4, react: 70, p: OD().PROD[0].id }); }
     if (model) add({ k: 'd3', tr: 'd', k3: 'modele', m: model.id, s: 0, l: fr(Math.min(3.2, T)), mat: 'origine', anim: 'flottement', scale: 90, x: 0, y: 8, shadow: true, react: 30, speed3: 1, anim3: 0 });
     /* texte à l'écran : l'accroche en gros, puis un bandeau par ligne ; sous-titres de toute la voix, 3 mots à la fois */
     seg.forEach((x, k) => {
       if (x.ecran) { const w = words(x.ecran), hl = [...w].sort((a, b) => b.length - a.length)[0] || '';
-        add({ k: 'text', tr: 't', s: x.s, l: fr(Math.max(1.2, x.l)), txt: x.ecran.slice(0, 60), hl, style: k === 0 ? 'accroche' : 'encadre', anim: 'pop', size: k === 0 ? 95 : 62, y: k === 0 ? 22 : 30, color: ACCENT }); }
-      const ws = words(x.voix), n = Math.max(1, Math.ceil(ws.length / 3));
-      for (let j = 0; j < n; j++) { const part = ws.slice(j * 3, j * 3 + 3).join(' '); if (!part) continue; const a = x.s + x.l * j / n, b = x.s + x.l * (j + 1) / n;
-        add({ k: 'text', tr: 't', s: fr(a), l: fr(Math.max(.3, b - a)), txt: part, hl: '', style: 'sous-titre', anim: 'mot', size: 60, y: 66, color: ACCENT }); }
-      if (k) add({ k: 'fx', tr: 'x', fxk: 'aberration', s: fr(Math.max(0, x.s - .05)), l: .3, amt: 40, react: 50 });
+        add({ k: 'text', tr: 't', s: x.s, l: fr(Math.max(1.2, x.l)), txt: x.ecran.slice(0, 60), hl, style: k === 0 ? 'accroche' : 'encadre', anim: 'pop', size: k === 0 ? st.accroche : 62, y: k === 0 ? 22 : 30, color: ACCENT }); }
+      const ws = words(x.voix), n = Math.max(1, Math.ceil(ws.length / nw));
+      for (let j = 0; j < n; j++) { const part = ws.slice(j * nw, j * nw + nw).join(' '); if (!part) continue; const a = x.s + x.l * j / n, b = x.s + x.l * (j + 1) / n;
+        add({ k: 'text', tr: 't', s: fr(a), l: fr(Math.max(.3, b - a)), txt: part, hl: '', style: 'sous-titre', anim: 'mot', size: st.sousTitre, y: 66, color: ACCENT }); }
+      if (k && st.fx > 0) add({ k: 'fx', tr: 'x', fxk: 'aberration', s: fr(Math.max(0, x.s - .05)), l: .3, amt: st.fx, react: 50 });
     });
     add({ k: 'fx', tr: 'x', fxk: 'grain', s: 0, l: T, amt: 18, react: 30 });
     S.name = String(p.titre || 'OMNIS').slice(0, 90); S.selId = null; S.t = 0; clearHist();
@@ -127,15 +132,20 @@ Réponds en JSON :
     }
     return { err: slot.pf === 'tt' ? (ttOn('omnis') && ttAuto() ? 'Envoyée dans les brouillons TikTok à l\'heure du créneau.' : 'À poster sur TikTok à l\'heure du créneau (fichier prêt, légende dans la fiche). Active l\'étiquette « contenu généré par IA ».') : null };
   }
-  /* à l'heure d'un créneau TikTok prêt : brouillon dans le compte (TikTok envoie une notification pour publier) */
+  /* à l'heure d'un créneau TikTok prêt : publication directe (étiquetée IA, visibilité choisie dans les réglages),
+     sinon brouillon dans le compte (TikTok envoie une notification pour publier) */
   async function ttDrafts() {
     if (!NAT || !ttOn('omnis') || !ttAuto()) return;
-    for (const s of OD().slots().filter(x => x.acc === 'omnis' && x.pf === 'tt' && x.st === 'cut' && x.file && x.prop && new Date(x.at) - Date.now() < 15 * 60e3)) {
+    const c = ttCfg(), direct = c.mode === 'direct' && c.privacy;
+    for (const s of OD().slots().filter(x => x.acc === 'omnis' && x.pf === 'tt' && x.st === 'cut' && x.file && x.prop && new Date(x.at) - Date.now() < 10 * 60e3)) {
       const data = await NAT.readFile(s.file).catch(() => null); if (!data) { OD().setSlot(s.id, { err: 'Fichier introuvable : ' + s.file }); continue; }
-      const r = await NAT.ttUpload({ acc: 'omnis', data, mime: 'video/mp4' });
+      let r = null, how = 'brouillon';
+      if (direct) { r = await NAT.ttPost({ acc: 'omnis', data, mime: 'video/mp4', title: s.legende || s.cut, durationSec: (mem()[s.prop] || {}).duree }); how = 'direct'; if (r.error && r.code === 'privacy') { msg(r.error + ' : envoi en brouillon à la place.'); r = null; } }
+      if (!r) { r = await NAT.ttUpload({ acc: 'omnis', data, mime: 'video/mp4' }); how = 'brouillon'; }
       if (r.error) { OD().setSlot(s.id, { err: r.error }); continue; }
-      setMem(s.prop, { tt: r.ok.publishId }); OD().setSlot(s.id, { st: 'prog', err: 'Dans tes brouillons TikTok : ouvre la notification, colle la légende, active l\'étiquette IA, publie.' });
-      NAT.notify({ title: 'TikTok d\'OMNIS prêt', body: `« ${s.cut} » est dans tes brouillons TikTok. Légende : ${s.legende || ''}` });
+      setMem(s.prop, { tt: r.ok.publishId });
+      if (how === 'direct') { OD().setSlot(s.id, { st: 'prog', err: null }); NAT.notify({ title: 'TikTok d\'OMNIS publié', body: `« ${s.cut} » part sur TikTok (${c.privacy === 'SELF_ONLY' ? 'en privé : l\'appli n\'est pas encore auditée' : 'visibilité choisie'}), étiqueté IA.` }); }
+      else { OD().setSlot(s.id, { st: 'prog', err: 'Dans tes brouillons TikTok : ouvre la notification, colle la légende, active l\'étiquette IA, publie.' }); NAT.notify({ title: 'TikTok d\'OMNIS prêt', body: `« ${s.cut} » est dans tes brouillons TikTok. Légende : ${s.legende || ''}` }); }
     }
   }
   /* chiffres réels -> retours pour OMNIS (YouTube : vues, rétention ; TikTok : vues, partages, une fois publié) */
@@ -147,8 +157,18 @@ Réponds en JSON :
       if (r.ok.status === 'PUBLISH_COMPLETE' && r.ok.postIds[0]) { setMem(id, { ttPost: r.ok.postIds[0] }); byTt[r.ok.postIds[0]] = id; await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', id: r.ok.postIds[0], le: Math.floor(Date.now() / 1000) } } }); }
       if (r.ok.status === 'FAILED') { setMem(id, { tt: null }); await NAT.pontRetour({ id, data: { publication: { publie: false, echec: r.ok.reason } } }); }
     }
-    if (ytOn('omnis') && Object.keys(byYt).length) { const r = await NAT.ytStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byYt[v.id]) await NAT.pontRetour({ id: byYt[v.id], data: { stats: { vues: v.views, pctVu: v.retention ?? undefined, likes: v.likes, commentaires: v.comments, partages: v.shares ?? undefined } } }); }
-    if (ttOn('omnis') && Object.keys(byTt).length) { const r = await NAT.ttStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byTt[v.id]) await NAT.pontRetour({ id: byTt[v.id], data: { stats: { vues: v.views, likes: v.likes, commentaires: v.comments, partages: v.shares } } }); }
+    const vids = {}, put = (id, o) => { vids[id] = { id, duree: (m[id] || {}).duree, style: (m[id] || {}).style, ...(vids[id] || {}), ...o, stats: { ...((vids[id] || {}).stats || {}), ...(o.stats || {}) } }; };
+    if (ytOn('omnis') && Object.keys(byYt).length) {
+      const r = await NAT.ytStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byYt[v.id]) put(byYt[v.id], { stats: { vues: v.views, pctVu: v.retention ?? undefined, likes: v.likes, commentaires: v.comments, partages: v.shares ?? undefined } });
+      const c = await NAT.ytComments('omnis'); if (c.ok) for (const x of c.ok) if (byYt[x.video]) { const id = byYt[x.video]; put(id, {}); (vids[id].comments = vids[id].comments || []).push({ author: x.author, text: x.text }); }
+    }
+    /* TikTok ne donne pas les commentaires aux applis : seulement les chiffres */
+    if (ttOn('omnis') && Object.keys(byTt).length) { const r = await NAT.ttStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byTt[v.id]) put(byTt[v.id], { stats: { vues: v.views, likes: v.likes, commentaires: v.comments, partages: v.shares } }); }
+    if (!Object.keys(vids).length) return;
+    const out = AD.cycle(adState(), Object.values(vids)); OD().store.set('od-omadapt', out.state);
+    for (const [id, r] of Object.entries(out.retours)) await NAT.pontRetour({ id, data: r });
+    for (const d of out.demandes) await NAT.pontDemande(d).catch(() => { });
+    if (out.changes.length) msg(`Montage d'OMNIS ajusté d'après le public : ${AD.conseils(out.changes).join(' ; ')}`);
   }
 
   /* ---------- la boucle : chaque proposition sans retour ---------- */
@@ -174,7 +194,7 @@ Réponds en JSON :
       await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf } } });
       const pub = await publish(p, v, out.blob, slot);
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
-      setMem(p.id, { slot: slot.id, file });
+      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleNow() });
       NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » (${v.verdict === 'ok' ? 'rien à corriger' : v.corrections.length + ' correction' + (v.corrections.length > 1 ? 's' : '')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
       return true;
     } catch (e) {
@@ -196,5 +216,5 @@ Réponds en JSON :
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, review, build, videoOf, chaine: TT.chaine, busy: () => busy };
+  return { run, list, review, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy };
 }

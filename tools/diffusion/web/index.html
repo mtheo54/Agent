@@ -121,7 +121,10 @@
 <label class="fl">Client key<input id="ttKey" autocomplete="off"></label>
 <label class="fl">Client secret<input type="password" id="ttSecret" placeholder="laisser vide pour garder celui enregistré" autocomplete="off"></label>
 <div class="ytaccs"><span class="row"><b>OMNIS</b><button class="nb" data-ttc="omnis">Connecter</button><span class="note" data-tts="omnis"></span></span></div>
-<label class="chk"><input type="checkbox" id="ttAuto"> Envoyer en brouillon TikTok les vidéos d'OMNIS montées, un quart d'heure avant leur créneau</label>
+<label class="chk"><input type="checkbox" id="ttAuto"> Envoyer sur TikTok les vidéos d'OMNIS montées, à l'heure de leur créneau</label>
+<label class="fl">Comment<select id="ttMode"><option value="brouillon">Brouillon (tu publies depuis l'appli TikTok)</option><option value="direct">Publication directe, étiquetée « générée par IA »</option></select></label>
+<label class="fl">Visibilité des publications directes<select id="ttPriv"><option value="">— à choisir —</option><option value="PUBLIC_TO_EVERYONE">Tout le monde</option><option value="FOLLOWER_OF_CREATOR">Abonnés</option><option value="MUTUAL_FOLLOW_FRIENDS">Amis</option><option value="SELF_ONLY">Moi seulement</option></select></label>
+<p class="note">Tant que ton appli TikTok n'a pas passé l'audit, TikTok n'autorise que « Moi seulement » : avec un autre choix, la vidéo part en brouillon à la place. Après l'audit, « Tout le monde » marche.</p>
 <h4>Préparation à l'avance</h4>
 <label class="chk"><input type="checkbox" id="setPrep"> Préparer tout seul les vidéos des comptes ABRASION et OMNIS (vérifié à l'ouverture puis toutes les heures)</label>
 <label class="fl">Avance minimale (jours)<input type="number" id="setAhead" min="2" max="14" step="1"></label>

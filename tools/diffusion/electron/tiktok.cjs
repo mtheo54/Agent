@@ -2,13 +2,13 @@
    envoi d'une vidéo dans les BROUILLONS du compte (Content Posting API, « upload » : TikTok envoie une notification,
    il reste à toucher « Publier » dans l'appli), et lecture des chiffres des vidéos publiques (Display API).
    Il faut une application créée sur developers.tiktok.com avec Login Kit (bureau) et Content Posting API,
-   les scopes user.info.basic, video.upload, video.list, et l'URI de redirection « http://127.0.0.1:PORT/callback/ » avec le port joker (une étoile à la place de PORT).
+   les scopes user.info.basic, video.upload, video.publish, video.list, et l'URI de redirection « http://127.0.0.1:PORT/callback/ » avec le port joker (une étoile à la place de PORT).
    Une appli non auditée ne peut pas publier directement en public : le brouillon est le chemin autorisé. */
 const http = require('node:http');
 const crypto = require('node:crypto');
 const { shell } = require('electron');
 
-const SCOPES = ['user.info.basic', 'video.upload', 'video.list'];
+const SCOPES = ['user.info.basic', 'video.upload', 'video.publish', 'video.list'];
 const API = 'https://open.tiktokapis.com';
 
 async function token(body) {
@@ -61,21 +61,41 @@ async function call(tok, url, body, method = 'POST') {
 }
 async function info(tok) { const d = await call(tok, '/v2/user/info/?fields=open_id,display_name', null, 'GET'); return d.user ? { id: d.user.open_id, title: d.user.display_name || 'compte TikTok' } : null; }
 
-/* envoi en brouillon : init, puis morceaux de 10 Mo (le dernier absorbe le reste ; un seul morceau sous 5 Mo) */
-async function upload(cred, { data, mime = 'video/mp4' }) {
-  const tok = await access(cred), buf = Buffer.from(data), size = buf.length;
-  const chunk = size < 5e6 ? size : 10e6, count = Math.max(1, Math.floor(size / chunk));
-  const d = await call(tok, '/v2/post/publish/inbox/video/init/', { source_info: { source: 'FILE_UPLOAD', video_size: size, chunk_size: chunk, total_chunk_count: count } });
+/* envoi du fichier : morceaux de 10 Mo (le dernier absorbe le reste ; un seul morceau sous 5 Mo) */
+const plan = size => { const chunk = size < 5e6 ? size : 10e6; return { chunk, count: Math.max(1, Math.floor(size / chunk)) }; };
+async function sendChunks(uploadUrl, buf, mime) {
+  const size = buf.length, { chunk, count } = plan(size);
   for (let i = 0; i < count; i++) {
     const a = i * chunk, b = i === count - 1 ? size : a + chunk;
     for (let attempt = 0; ; attempt++) {
-      const r = await fetch(d.upload_url, { method: 'PUT', headers: { 'Content-Type': mime, 'Content-Length': String(b - a), 'Content-Range': `bytes ${a}-${b - 1}/${size}` }, body: buf.subarray(a, b) });
+      const r = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': mime, 'Content-Length': String(b - a), 'Content-Range': `bytes ${a}-${b - 1}/${size}` }, body: buf.subarray(a, b) });
       if (r.status === 201 || r.status === 206) break;
       if (r.status < 500 || attempt >= 3) throw Object.assign(new Error(`TikTok : envoi refusé (${r.status})`), { code: 'api' });
       await new Promise(ok => setTimeout(ok, 2000 * 2 ** attempt));
     }
   }
-  return { publishId: d.publish_id };
+}
+const sourceInfo = size => { const { chunk, count } = plan(size); return { source: 'FILE_UPLOAD', video_size: size, chunk_size: chunk, total_chunk_count: count }; };
+/* brouillon : la vidéo arrive dans la boîte de réception TikTok, il reste à publier dans l'appli */
+async function upload(cred, { data, mime = 'video/mp4' }) {
+  const tok = await access(cred), buf = Buffer.from(data);
+  const d = await call(tok, '/v2/post/publish/inbox/video/init/', { source_info: sourceInfo(buf.length) });
+  await sendChunks(d.upload_url, buf, mime); return { publishId: d.publish_id };
+}
+/* ce que le compte permet : visibilités autorisées, durée maximale, et s'il peut publier maintenant */
+async function creatorInfo(cred, tok) {
+  tok = tok || await access(cred); const d = await call(tok, '/v2/post/publish/creator_info/query/', {});
+  return { name: d.creator_nickname || d.creator_username || '', privacy: d.privacy_level_options || [], maxSec: d.max_video_post_duration_sec || 0, commentOff: !!d.comment_disabled, duetOff: !!d.duet_disabled, stitchOff: !!d.stitch_disabled };
+}
+/* publication directe (Direct Post), étiquetée « générée par IA ». La visibilité est celle choisie dans les réglages et
+   doit faire partie de celles que TikTok propose pour ce compte ; une appli non auditée n'a que SELF_ONLY (privé). */
+async function post(cred, { data, mime = 'video/mp4', title, privacy, durationSec }) {
+  const tok = await access(cred), info = await creatorInfo(cred, tok); /* un seul rafraîchissement : le jeton tourne */
+  if (!privacy || !info.privacy.includes(privacy)) throw Object.assign(new Error(info.privacy.length ? `TikTok : la visibilité choisie n'est pas permise pour ce compte (permises : ${info.privacy.join(', ')})` : 'TikTok : ce compte ne peut pas publier pour l\'instant'), { code: 'privacy', options: info.privacy });
+  if (info.maxSec && durationSec && durationSec > info.maxSec) throw Object.assign(new Error(`TikTok : vidéo trop longue pour ce compte (${info.maxSec} s au plus)`), { code: 'api' });
+  const buf = Buffer.from(data);
+  const d = await call(tok, '/v2/post/publish/video/init/', { post_info: { title: String(title || '').slice(0, 2200), privacy_level: privacy, disable_comment: info.commentOff, disable_duet: info.duetOff, disable_stitch: info.stitchOff, video_cover_timestamp_ms: 1000, is_aigc: true }, source_info: sourceInfo(buf.length) });
+  await sendChunks(d.upload_url, buf, mime); return { publishId: d.publish_id };
 }
 /* état d'un envoi : SEND_TO_USER_INBOX (dans tes brouillons), PUBLISH_COMPLETE (publié), FAILED… */
 async function status(cred, publishId) {
@@ -94,4 +114,4 @@ async function stats(cred, max = 40) {
   return { videos };
 }
 
-module.exports = { connect, upload, status, stats };
+module.exports = { connect, upload, post, creatorInfo: cred => creatorInfo(cred), status, stats };

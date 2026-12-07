@@ -88,7 +88,7 @@ function listCaptures() { const s = readSet(); if (!s.watch || !fs.existsSync(s.
 const ACCS = ['abrasion', 'omnis', 'perso'];
 /* ancienne connexion unique → compte ABRASION (les pubs des plugins) */
 function migrateYt(s) { const y = s.yt; if (y && y.refresh) { y.accounts = y.accounts || {}; if (!y.accounts.abrasion) y.accounts.abrasion = { refresh: y.refresh, channel: y.channel || null }; delete y.refresh; delete y.channel; } return s; }
-function ttPublic(s) { const t = s.tt || {}, acc = t.accounts || {}; return { clientKey: t.clientKey || '', hasSecret: !!t.secret, auto: t.auto !== false, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].user || { title: 'compte connecté' } : null])) }; }
+function ttPublic(s) { const t = s.tt || {}, acc = t.accounts || {}; return { clientKey: t.clientKey || '', hasSecret: !!t.secret, auto: t.auto !== false, mode: t.mode === 'direct' ? 'direct' : 'brouillon', privacy: t.privacy || '', accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].user || { title: 'compte connecté' } : null])) }; }
 function exportDir() { const s = readSet(); const d = s.watch ? path.join(s.watch, 'Montages') : path.join(app.getPath('videos'), 'Omnis Diffusion'); fs.mkdirSync(d, { recursive: true }); return d; }
 const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
@@ -146,7 +146,7 @@ app.whenReady().then(() => {
     if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
     s.watch = watch; s.auto = !!auto;
     if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
-    if (tt) { s.tt = s.tt || {}; if (tt.clientKey !== undefined && tt.clientKey !== s.tt.clientKey) { s.tt.clientKey = tt.clientKey; delete s.tt.accounts; } if (tt.secret) s.tt.secret = enc(tt.secret); if (tt.auto !== undefined) s.tt.auto = !!tt.auto; }
+    if (tt) { s.tt = s.tt || {}; if (tt.clientKey !== undefined && tt.clientKey !== s.tt.clientKey) { s.tt.clientKey = tt.clientKey; delete s.tt.accounts; } if (tt.secret) s.tt.secret = enc(tt.secret); if (tt.auto !== undefined) s.tt.auto = !!tt.auto; if (tt.mode !== undefined) s.tt.mode = tt.mode === 'direct' ? 'direct' : 'brouillon'; if (tt.privacy !== undefined) s.tt.privacy = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'].includes(tt.privacy) ? tt.privacy : ''; }
     writeSet(s); startWatch(win); return true;
   });
   /* YouTube : les secrets restent chiffrés dans les réglages, la page ne les voit jamais */
@@ -171,6 +171,8 @@ app.whenReady().then(() => {
     t.accounts = t.accounts || {}; t.accounts[acc] = { refresh: enc(r.refresh), user: r.user, scopes: r.scopes }; s.tt = t; writeSet(s); return r.user; }));
   ipcMain.handle('ttDisconnect', wrap(async acc => { const s = readSet(); if (s.tt && s.tt.accounts) delete s.tt.accounts[acc]; writeSet(s); return true; }));
   ipcMain.handle('ttUpload', wrap(o => TT.upload(ttCred(o.acc), o)));
+  ipcMain.handle('ttPost', wrap(o => { const t = readSet().tt || {}; return TT.post(ttCred(o.acc), { ...o, privacy: t.privacy }); }));
+  ipcMain.handle('ttInfo', wrap(acc => TT.creatorInfo(ttCred(acc))));
   ipcMain.handle('ttStatus', wrap(o => TT.status(ttCred(o.acc), o.publishId)));
   ipcMain.handle('ttStats', wrap(acc => TT.stats(ttCred(acc))));
   /* pont avec OMNIS */

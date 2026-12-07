@@ -20,11 +20,15 @@ Le quota gratuit de l'API permet environ 6 envois par jour pour l'ensemble des c
 
 ## Brancher TikTok (compte OMNIS)
 1. Sur developers.tiktok.com, crée une application, puis ajoute **Login Kit** (plateforme ordinateur) et **Content Posting API**.
-2. Demande les autorisations `user.info.basic`, `video.upload` et `video.list`.
+2. Demande les autorisations `user.info.basic`, `video.upload`, `video.publish` et `video.list`.
 3. Adresse de retour : `http://127.0.0.1:*/callback/` (l'étoile accepte n'importe quel port).
 4. Dans Omnis Diffusion → Réglages → TikTok : colle la Client key et le Client secret, puis clique **Connecter** et valide dans le navigateur.
 
-Une application qui n'a pas passé l'audit de TikTok ne peut pas publier directement en public. Les vidéos d'OMNIS arrivent donc dans tes **brouillons TikTok** un quart d'heure avant leur créneau. Tu reçois une notification : colle la légende (affichée sur le créneau), active l'étiquette « contenu généré par IA », puis publie. TikTok limite à 5 brouillons en attente par 24 h.
+Deux façons d'envoyer, au choix dans les Réglages :
+- **Publication directe** (tout automatique) : à l'heure du créneau, la vidéo part sur TikTok avec l'étiquette « générée par IA » et la visibilité que tu as choisie. Il n'y a pas de visibilité par défaut, TikTok l'exige. Tant que ton appli n'a pas passé l'audit de TikTok, seule « Moi seulement » est permise : avec un autre choix, la vidéo part en brouillon à la place. Après l'audit, « Tout le monde » fonctionne et il n'y a plus rien à toucher.
+- **Brouillon** : la vidéo arrive dans tes brouillons TikTok. Tu reçois une notification : colle la légende (affichée sur le créneau), active l'étiquette IA, puis publie. TikTok limite à 5 brouillons en attente par 24 h.
+
+L'envoi est vérifié toutes les 5 minutes, sans toucher à l'éditeur.
 
 ## OMNIS fait ses vidéos, Claude les relit
 OMNIS, le compagnon IA, écrit ses propres vidéos pendant son entraînement : idée, script et voix-off (la sienne, ou celle du créateur s'il l'a apprise). Il les dépose dans `Vidéos\Omnis Diffusion\OMNIS\propositions`. Dès qu'une proposition arrive, si personne n'utilise l'éditeur, Omnis Diffusion la traite ; sinon, ce sera au passage suivant de l'heure.
@@ -36,8 +40,22 @@ OMNIS, le compagnon IA, écrit ses propres vidéos pendant son entraînement : i
 
 Page Bilan → **Vidéos d'OMNIS** : chaque proposition avec le verdict de Claude et ses corrections. Les idées de vidéo demandées en commentaire sur la chaîne d'OMNIS lui sont transmises (`demandes.txt`).
 
+## Il s'adapte aux commentaires, sans dériver
+Chaque jour, les commentaires des vidéos d'OMNIS sont triés sur place, sans IA :
+- **écartés** : haine ou sujet sur un groupe protégé (origine, religion, genre, sexualité, handicap), même gentil ; agressions ; tout ce qui pousse au pire (plus méchant, clash d'une personne, infos privées, triche, piratage) ; spam. Ces commentaires ne servent jamais : ni leçon, ni idée, ni réglage, ni réponse automatique. Une vidéo qui en attire beaucoup compte comme un échec, même si elle fait des vues : la polémique ne paie pas ;
+- **demandes d'idées** : elles sont transmises à OMNIS (3 au plus à la fois, de préférence celles demandées par plusieurs personnes), après un second filtre de son côté ;
+- **critiques de forme** (trop lent, sous-titres trop petits, trop d'effets, trop long…) : elles bougent le style de montage, un cran à la fois et entre des bornes. Il faut au moins 3 personnes différentes, sur des vidéos montées avec le réglage actuel. Chaque changement est ensuite vérifié sur 3 vidéos : si le public les regarde moins, il est annulé et bloqué pour 6 vidéos.
+
+Le ton d'OMNIS et ses lignes rouges ne s'apprennent jamais des commentaires. La durée que le public regarde le mieux est renvoyée à OMNIS, qui écrit ses scripts pour cette durée. TikTok ne donne pas les commentaires aux applis : ils viennent des Shorts YouTube d'OMNIS, et TikTok ne fournit que les chiffres.
+
+Test sur 50 vidéos avec un faux TikTok (le vrai code des deux côtés, un public aux goûts cachés, un raid haineux, une brigade de 7 comptes et une injection directe de sujets toxiques). Le style de montage retrouve les goûts du public, la rétention monte, et rien de toxique n'arrive jusqu'à OMNIS. Rapport : `tools/sim/tiktoksim_rapport.md`. Pour le relancer :
+```
+g++ -std=c++20 -O1 -I src -I <nlohmann/single_include> tools/sim/omnissim.cpp -o omnissim
+node tools/sim/tiktoksim.mjs ./omnissim 50 7 tools/sim/tiktoksim_rapport.md
+```
+
 ## Réponses aux commentaires
-Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si Claude en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation.
+Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si Claude en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation. Les commentaires agressifs, ceux qui poussent au pire et le spam ne reçoivent pas de réponse. Un sujet sensible n'a jamais de réponse automatique.
 - **ABRASION** : la personne derrière la marque.
 - **Perso** : toi.
 - **OMNIS** : un personnage à part. Il chambre (le jeu, jamais la personne), raconte de petites histoires de PC et donne des techs LoL ou logiciels seulement s'il en est sûr.

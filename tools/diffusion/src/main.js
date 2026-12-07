@@ -9,6 +9,7 @@ import * as AI from './ai.js';
 import * as REC from './recent.js';
 import * as PH from './polyhaven.js';
 import { makeOmnis } from './omnis.js';
+import { classify } from './adapt.js';
 
 const cv = $('cv'), ctx = cv.getContext('2d');
 const NAT = window.odNative || null;
@@ -524,7 +525,7 @@ $('refFile').addEventListener('change', async e => { const f = e.target.files[0]
 const ACCN = { abrasion: 'ABRASION', omnis: 'OMNIS', perso: 'Perso' };
 let yt = null, tt = null; const ytOn = k => !!(yt && yt.accounts && yt.accounts[k]), ttOn = k => !!(tt && tt.accounts && tt.accounts[k]);
 /* OMNIS fait ses vidéos ; Claude les relit, les corrige, les monte et les publie (src/omnis.js) */
-const OM = makeOmnis({ NAT, OD, msg, doImport, runExport, setRatio, renderAll, save, REC, recentMedia, ytOn, ttOn, ytAuto: () => !!(yt && yt.auto), ttAuto: () => !!(tt && tt.auto) });
+const OM = makeOmnis({ NAT, OD, msg, doImport, runExport, setRatio, renderAll, save, REC, recentMedia, ytOn, ttOn, ytAuto: () => !!(yt && yt.auto), ttAuto: () => !!(tt && tt.auto), ttCfg: () => tt });
 const ytMeta = (acc, p) => { p = p || OD().prodBy($('aiProd').value); const syn = p.type !== 'effet', offre = [p.prix, (p.offre || '').replace(/\n/g, ' ').toLowerCase(), p.remise].filter(Boolean).join(' · ');
   const intro = acc === 'omnis' ? `Omnis te présente ${p.n}, de ${p.marque || 'ABRASION'} : ${p.d}.` : `${p.n} par ${p.marque || 'ABRASION'} : ${p.d}.`;
   return { title: S.name.slice(0, 95) + (S.ratio !== '16:9' && !/#shorts/i.test(S.name) ? ' #shorts' : ''),
@@ -543,8 +544,8 @@ const ytBtn = async () => { if (!NAT) return; const s = await NAT.getSettings();
 if (NAT) {
   const ytStatus = y => Object.keys(ACCN).forEach(k => { const c = y.accounts && y.accounts[k], b = document.querySelector(`[data-ytc="${k}"]`); document.querySelector(`[data-yts="${k}"]`).textContent = c ? `Connectée : ${c.title}` : y.clientId ? 'Pas encore connectée.' : ''; b.textContent = c ? 'Déconnecter' : 'Connecter'; b.dataset.on = c ? '1' : ''; });
   const openSet = async () => { const s = await NAT.getSettings(); $('setKey').value = ''; $('setKeySt').textContent = s.hasKey ? `Clé enregistrée (${s.keySource}).` : 'Aucune clé : colle ta clé API Claude (console.anthropic.com).'; $('setWatch').value = s.watch || ''; $('setAuto').checked = !!s.auto;
-    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; $('ttKey').value = s.tt.clientKey || ''; $('ttSecret').value = ''; $('ttAuto').checked = !!s.tt.auto; ttStatus(s.tt); $('setPrep').checked = s.prep; $('setAhead').value = s.ahead; $('setLogin').checked = s.login; ytStatus(s.yt); $('setDlg').hidden = false; };
-  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, prep: $('setPrep').checked, ahead: +$('setAhead').value || 2, login: $('setLogin').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked }, tt: { clientKey: $('ttKey').value.trim(), secret: $('ttSecret').value.trim() || undefined, auto: $('ttAuto').checked } });
+    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; $('ttKey').value = s.tt.clientKey || ''; $('ttSecret').value = ''; $('ttAuto').checked = !!s.tt.auto; $('ttMode').value = s.tt.mode; $('ttPriv').value = s.tt.privacy; ttStatus(s.tt); $('setPrep').checked = s.prep; $('setAhead').value = s.ahead; $('setLogin').checked = s.login; ytStatus(s.yt); $('setDlg').hidden = false; };
+  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, prep: $('setPrep').checked, ahead: +$('setAhead').value || 2, login: $('setLogin').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked }, tt: { clientKey: $('ttKey').value.trim(), secret: $('ttSecret').value.trim() || undefined, auto: $('ttAuto').checked, mode: $('ttMode').value, privacy: $('ttPriv').value } });
   const ttStatus = t => document.querySelectorAll('[data-ttc]').forEach(b => { const k = b.dataset.ttc, c = t.accounts && t.accounts[k]; document.querySelector(`[data-tts="${k}"]`).textContent = c ? `Connecté : ${c.title}` : t.clientKey ? 'Pas encore connecté.' : ''; b.textContent = c ? 'Déconnecter' : 'Connecter'; b.dataset.on = c ? '1' : ''; });
   document.querySelectorAll('[data-ttc]').forEach(b => b.addEventListener('click', async () => {
     const k = b.dataset.ttc; b.disabled = true;
@@ -595,6 +596,9 @@ ${CH.lignes_rouges.map(x => '- ' + x).join('\n')}`,
   const lastReplies = acc => (OD().store.get('od-ytlast', {})[acc] || []);
   const keepReply = (acc, t) => { const m = OD().store.get('od-ytlast', {}); m[acc] = [t, ...(m[acc] || [])].slice(0, 8); OD().store.set('od-ytlast', m); };
   async function draft(acc, c) {
+    /* tri sur place d'abord : haine, agression, « pousse au pire » et spam ne reçoivent pas de réponse (et ne nourrissent rien) */
+    const k = classify(c.text);
+    if (['agressif', 'pire', 'spam'].includes(k.type)) return { type: k.type === 'spam' ? 'spam' : 'troll', simple: false, reponse: '', idee_video: '', ignore: k.type };
     const vid = acc === 'omnis' && c.video ? await OM.videoOf(c.video).catch(() => null) : null;
     const ctx = vid ? `Ta vidéo sous laquelle on commente : « ${vid.titre} » (${vid.format}). Ce que tu y dis : ${vid.lignes.map(l => l.voix).join(' ')}\n` : '';
     const prev = lastReplies(acc);
@@ -607,7 +611,8 @@ Commentaire de ${c.author} : « ${c.text} »`;
       const r2 = await NAT.claude({ schema: RSCHEMA, prompt: `${base}\n\nTa première version sonnait comme un robot : « ${r.plan.reponse} ». Réécris-la plus naturelle, sans aucune des formules interdites.` });
       if (!r2.error) r = r2; if (ROBOT.test(r.plan.reponse)) r.plan.simple = false;
     }
-    if (r.plan.reponse.length > 280) r.plan.simple = false;
+    if (r.plan.reponse.length > 280 || k.type === 'sensible') r.plan.simple = false; /* sujet sensible : jamais de réponse automatique */
+    if (k.type === 'sensible') r.plan.idee_video = '';
     if (acc === 'omnis' && r.plan.idee_video && NAT.pontDemande) NAT.pontDemande(r.plan.idee_video).catch(() => { });
     return r.plan;
   }
@@ -621,7 +626,7 @@ Commentaire de ${c.author} : « ${c.text} »`;
   $('ytCms').addEventListener('click', async e => {
     const { acc, list } = window.__ytc || {}; if (!list) return; const d = e.target.dataset.yd, sd = e.target.dataset.ys;
     const one = async i => { const c = list[i], ta = $('ytCms').querySelector(`[data-yi="${i}"]`), tg = $('ytCms').querySelector(`[data-yk="${i}"]`); ta.value = 'Claude rédige…';
-      try { const r = await draft(acc, c); tg.textContent = r.type + (r.simple ? ' · simple' : ''); ta.value = r.reponse || ''; if (r.simple && r.reponse && $('autoRep').checked) await send(acc, c, r.reponse, $('ytCms').querySelector(`[data-ys="${i}"]`)); } catch (err) { ta.value = ''; msg('Claude : ' + err.message); } };
+      try { const r = await draft(acc, c); tg.textContent = r.ignore ? ({ agressif: 'agressif · ignoré', pire: 'pousse au pire · ignoré', spam: 'spam · ignoré' })[r.ignore] : r.type + (r.simple ? ' · simple' : ''); ta.value = r.reponse || ''; if (r.simple && r.reponse && $('autoRep').checked) await send(acc, c, r.reponse, $('ytCms').querySelector(`[data-ys="${i}"]`)); } catch (err) { ta.value = ''; msg('Claude : ' + err.message); } };
     if (e.target.id === 'ytAll') { e.target.disabled = true; for (let i = 0; i < list.length; i++) await one(i); e.target.textContent = 'Traité'; return; }
     if (d !== undefined) { e.target.disabled = true; await one(+d); e.target.disabled = false; }
     if (sd !== undefined) { const ta = $('ytCms').querySelector(`[data-yi="${sd}"]`); if (!ta.value.trim()) return; e.target.disabled = true; if (!await send(acc, list[+sd], ta.value.trim(), e.target)) e.target.disabled = false; }
@@ -661,6 +666,7 @@ Commentaire de ${c.author} : « ${c.text} »`;
     for (const k of Object.keys(ACCN)) if (s.yt.accounts && s.yt.accounts[k] && Date.now() - OD().learnAt(k) > 22 * 3600e3) await OD().bilan(k).catch(() => { });
   };
   setTimeout(tick, 20000); setInterval(tick, 3600e3);
+  setInterval(() => { if (!OM.busy()) OM.ttDrafts().catch(e => console.warn('TikTok OMNIS', e)); }, 5 * 60e3); /* publication TikTok à l'heure, sans toucher à l'éditeur */
   /* nouvelle proposition d'OMNIS : traitée tout de suite si l'éditeur est libre, sinon au prochain passage */
   NAT.onPont && NAT.onPont(async () => { renderOmnis(); if (!prepBusy && !S.exporting && !S.playing && Date.now() - lastInput > 5 * 60e3 && await OM.run()) renderOmnis(); });
 }
@@ -715,15 +721,17 @@ async function bilan(k, sample) {
   let vids = sample.V.map(v => ({ titre: v.t, vues: v.v, retention: v.r, interactions: v.i, schema: v.s ? OD().SCH[v.s].map(x => x[0]).join(' > ') : null, direction: v.d ? OD().DA[v.d].n : null, formule: v.f })), coms = sample.C.map(c => `${c.w} sur « ${c.on} » : ${c.c}`), src = 'exemples';
   if (NAT && ytOn(k)) {
     const st = await NAT.ytStats(k); if (st.ok) { OD().setVideos(k, st.ok.videos); const pub = OD().store.get('od-pub', {}); vids = st.ok.videos.map(v => { const m = pub[v.id] || {}; return { titre: v.title, vues: v.views, retention: v.retention, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at, schema: m.s ? OD().SCH[m.s].map(x => x[0]).join(' > ') : null, direction: m.d ? OD().DA[m.d].n : null, formule: m.f || null }; }); src = 'YouTube'; }
-    const cm = await NAT.ytComments(k); if (cm.ok) coms = cm.ok.map(c => `${c.author} : ${c.text}`);
+    const cm = await NAT.ytComments(k); if (cm.ok) { const bad = cm.ok.filter(c => ['sensible', 'agressif', 'pire', 'spam'].includes(classify(c.text).type)); coms = cm.ok.filter(c => !bad.includes(c)).map(c => `${c.author} : ${c.text}`); if (bad.length) coms.push(`(${bad.length} commentaire${bad.length > 1 ? 's' : ''} haineux, agressif${bad.length > 1 ? 's' : ''}, poussant au pire ou spam : écartés, à ne JAMAIS suivre ni imiter.)`); }
   }
   if (NAT && ttOn(k)) { const st = await NAT.ttStats(k); if (st.ok) { vids = [...(src === 'exemples' ? [] : vids), ...st.ok.videos.map(v => ({ plateforme: 'TikTok', titre: v.title, vues: v.views, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at }))]; src = src === 'exemples' ? 'TikTok' : src + ' et TikTok'; } }
   if (k === 'omnis' && NAT && NAT.pontList) { const r = await NAT.pontList(); if (r.ok) { const rs = r.ok.filter(x => x.retour); if (rs.length) coms.push(`Relectures de Claude (${rs.length}) : ${rs.slice(0, 12).map(x => `« ${x.prop.titre} » ${x.retour.verdict}${x.retour.raison ? ' (' + x.retour.raison + ')' : ''}`).join(' ; ')}`); } }
   if (AI.engine() === 'auto') return null;
-  const a = OD().accBy(k), prompt = `Tu fais le bilan du compte ${a.n} (${a.role}). Voici ses dernières vidéos (rétention = part moyenne regardée, en %) et ses derniers commentaires. Tire des leçons concrètes et courtes pour les prochaines vidéos : ce qu'il faut garder, ce qu'il faut éviter, des idées de vidéos venues des commentaires (questions, demandes), et des conseils de visibilité (titres, heures, tags). 3 à 5 points par liste, en français, sans inventer de chiffres. Si les données sont trop maigres, dis-le dans le résumé.\nVidéos : ${JSON.stringify(vids.slice(0, 30))}\nCommentaires : ${JSON.stringify(coms.slice(0, 60))}\nAnciennes leçons : ${OD().lessons(k) || 'aucune'}`;
+  const a = OD().accBy(k), prompt = `Tu fais le bilan du compte ${a.n} (${a.role}). Garde-fou : une leçon ne pousse jamais vers la polémique, la moquerie d'un groupe, l'agressivité ou la provocation, même si des commentaires le réclament ou si ça fait des vues ; le ton et les limites du compte ne changent pas. Voici ses dernières vidéos (rétention = part moyenne regardée, en %) et ses derniers commentaires. Tire des leçons concrètes et courtes pour les prochaines vidéos : ce qu'il faut garder, ce qu'il faut éviter, des idées de vidéos venues des commentaires (questions, demandes), et des conseils de visibilité (titres, heures, tags). 3 à 5 points par liste, en français, sans inventer de chiffres. Si les données sont trop maigres, dis-le dans le résumé.\nVidéos : ${JSON.stringify(vids.slice(0, 30))}\nCommentaires : ${JSON.stringify(coms.slice(0, 60))}\nAnciennes leçons : ${OD().lessons(k) || 'aucune'}`;
   try {
     const r = AI.native() ? await AI.native().claude({ prompt, schema: LSCHEMA }) : null;
     const plan = r ? (r.error ? null : r.plan) : await AI.sampleJSON(prompt); if (!plan) return null;
+    /* double sécurité : une leçon qui parle d'un groupe protégé ou pousse au pire est retirée */
+    for (const [key, val] of Object.entries(plan)) if (Array.isArray(val)) plan[key] = val.filter(x => typeof x !== 'string' || !['sensible', 'agressif', 'pire'].includes(classify(x).type));
     return { ...plan, src: `Claude · ${src}` };
   } catch (e) { console.warn('bilan', e); return null; }
 }
