@@ -7,13 +7,19 @@ const pc=n=>String(n).replace('.',',')+' %';
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const PF={yt:'YouTube',tt:'TikTok',me:'Perso'};
 
-/* produits : exemples modifiables */
+/* produits : faits réels (pubs RAW 2 de Noël, site ABRASION). Le numéro de version de la clé efface les anciens exemples inventés. */
 const PDEF=[
- {id:'raw',n:'RAW',d:'saturation brute, un seul bouton',c:'#e0232e'},
- {id:'raw2',n:'RAW 2',d:'la suite de RAW, plus de caractère',c:'#2747d9'},
- {id:'shard',n:'SHARD',d:'le son découpé en éclats',c:'#0e9f8f'}
+ {id:'raw',n:'RAW',d:'synthé wavetable gratuit, une interface ASCII qui vit avec le son',c:'#DCDCD6',a:'#FF4D00',marque:'ABRASION',type:'synthé',spec:'RAW-01',prix:'Gratuit',remise:'',offre:'GRATUIT',appel:'GRATUIT SUR ABRASION',site:'abrasion.onirique.store',
+  points:[['2 OSCILLATEURS WAVETABLE','UN SYNTHÉ COMPLET, GRATUIT'],['VIE CELLULAIRE','UNE GRILLE VIVANTE QUI MODULE LE SON'],['INTERFACE ASCII','ELLE VIT AVEC LE SON'],['GRATUIT','TÉLÉCHARGE-LE SUR ABRASION']],
+  faits:'Synthé VST3 gratuit d\'ABRASION. 2 oscillateurs wavetable, l\'automate VIE (une grille de jeu de la vie qui module le son), interface en ASCII qui s\'anime avec le son. Encore en finition. Sortie autour de Noël. C\'est la porte d\'entrée vers RAW 2.'},
+ {id:'raw2',n:'RAW 2',d:'synthé wavetable, 23 instruments réels, une grille vivante',c:'#FF4D00',marque:'ABRASION',type:'synthé',spec:'RAW-02',prix:'',remise:'-50%',offre:'PROMO DE NOËL\nJUSQU\'À MI-JANVIER',appel:'DISPONIBLE SUR ABRASION',site:'abrasion.onirique.store',
+  points:[['2 OSCILLATEURS WAVETABLE','256 FRAMES · 12 WARPS · FM / AM / RM'],['UNE GRILLE VIVANTE','QUI MODULE LE SON EN TEMPS RÉEL'],['23 INSTRUMENTS RÉELS','WURLITZER · CP80 · SAX · CUIVRES · PIANO'],['FUSIONNE-LES.','INSTRUMENT SUR L\'OSC A · WAVETABLE SUR L\'OSC B'],['FILTRE 10 MODES','UNISON ×16 · 4 ENVELOPPES · MPE'],['6 THÈMES','ALU · NOTHING · TITANE · CRT · ULTRAVIOLET · ONIRIQUE']],
+  faits:'Synthé d\'ABRASION (VST3 · AU · Windows · Mac). 2 oscillateurs wavetable (256 frames, 2048 points, 12 warps, FM / AM / RM). VIE cellulaire : une grille vivante (jeu de la vie B3/S23) qui module le son en temps réel. 23 instruments réels (Wurlitzer EP200, CP80, Pianet T, grand piano, string machine, sax alto, vibraphone, basse et sifflet G-funk, cuivres, chœurs, orgue) ; on peut mettre un instrument sur l\'osc A et une wavetable sur l\'osc B (« fusionne-les »). Filtre 10 modes, unison ×16, 4 enveloppes, MPE, matrice de modulation, effets réordonnables, arpégiateur, accords, 808 en un clic, export .wav par glisser-déposer. Mix assisté qui propose sans jamais appliquer sans accord. 6 thèmes : ALU, NOTHING, TITANE, CRT, ULTRAVIOLET, ONIRIQUE. Sortie de Noël, -50 % jusqu\'à mi-janvier.'},
+ {id:'shard',n:'SHARD',d:'effet qui fragmente et fait bouger le son',c:'#B87BFF',marque:'ABRASION',type:'effet',spec:'SHD-01',prix:'≈ 50 €',remise:'',offre:'BIENTÔT',appel:'BIENTÔT SUR ABRASION',site:'abrasion.onirique.store',
+  points:[['LE SON EN ÉCLATS','FRAGMENT · MOTION'],['BIENTÔT','APRÈS RAW 2']],
+  faits:'Shard EFX, plugin d\'effets d\'ABRASION : fragmente et met en mouvement le son (presets Fragment et Motion). Sortie après RAW 2, autour de 50 €. Pas encore disponible : parler de « bientôt ».'}
 ];
-const PROD=store.get('od-prod',PDEF).map((p,i)=>({...PDEF[i],...p}));
+const PROD=store.get('od-prod2',PDEF).map((p,i)=>({...PDEF[i],...p}));
 const prodBy=id=>PROD.find(p=>p.id===id)||PROD[0];
 
 /* schémas (étapes et durées en secondes) et directions artistiques */
@@ -27,14 +33,15 @@ const DA={
  A:{n:'Plugin plein écran, sous-titres jaunes larges',bg:'#101114',fg:'#ffd400',cap:'jaune'},
  B:{n:'Écran du séquenceur + forme d\'onde avant / après',bg:'#0f1a2e',fg:'#ffffff',cap:'blanc'},
  C:{n:'Omnis en grand sur fond blanc, texte noir',bg:'#ffffff',fg:'#111111',cap:'noir'},
- D:{n:'Plans serrés sur les boutons, coupe toutes les 2 s',bg:'#1a1a1a',fg:'#ffffff',cap:'blanc'}
+ D:{n:'Plans serrés sur les boutons, coupe toutes les 2 s',bg:'#1a1a1a',fg:'#ffffff',cap:'blanc'},
+ E:{n:'ABRASION : noir, orange #FF4D00, police pixel, références techniques (pubs RAW 2)',bg:'#0D0D0D',fg:'#FF4D00',cap:'pixel'}
 };
-const SONS=['808','kick','snare','bus batterie','voix','synthé'];
+const SONS=['un accord de Wurlitzer','une 808','un pad','une wavetable','un arpège','un sax'];
 const HOOK={
- 'Plugin sur un son : écoute':(p,i)=>`${p.n} sur un ${SONS[i%SONS.length]} : écoute la différence`,
- 'Nom du plugin : promesse':p=>`${p.n} : ${p.d}`,
- 'Avant / après : son passé dedans':(p,i)=>`Avant / après : ${SONS[i%SONS.length]} passé dans ${p.n}`,
- 'J\'ai mis X partout':p=>`J'ai mis ${p.n} sur toutes mes pistes`,
+ 'Plugin sur un son : écoute':(p,i)=>p.type==='effet'?`${p.n} sur ${SONS[i%SONS.length]} : écoute`:`${SONS[i%SONS.length][0].toUpperCase()+SONS[i%SONS.length].slice(1)} dans ${p.n} : écoute`,
+ 'Nom du plugin : promesse':p=>`${p.n}${p.prix==='Gratuit'?' (gratuit)':''} : ${p.d}`,
+ 'Avant / après : son passé dedans':(p,i)=>p.type==='effet'?`Avant / après : ${SONS[i%SONS.length]} passé dans ${p.n}`:`Un preset d'usine de ${p.n}, de zéro au drop`,
+ 'J\'ai mis X partout':p=>p.type==='effet'?`J'ai mis ${p.n} sur toutes mes pistes`:`Un morceau entier fait avec ${p.n}`,
  'Liste de 3':p=>`3 réglages de ${p.n} que personne n'utilise`,
  'Omnis choisit':p=>`Omnis écoute mon mix et choisit ${p.n}`,
  'Récit perso':p=>`Ma semaine de prod avec ${p.n}`
@@ -42,18 +49,18 @@ const HOOK={
 const title=(m,p,i=0)=>(HOOK[m.form]||(x=>`${x.n}, en 30 secondes`))(p,i);
 
 const V=[
- {t:"SHARD sur un 808 : écoute la différence",pr:'shard',p:'tt',s:'A',d:'A',f:'Plugin sur un son : écoute',v:48200,r:58,i:9.4},
- {t:"RAW 2 : la suite de RAW, plus de caractère",pr:'raw2',p:'yt',s:'A',d:'A',f:'Nom du plugin : promesse',v:12900,r:51,i:6.8},
- {t:"Avant / après : bus batterie passé dans RAW",pr:'raw',p:'yt',s:'B',d:'B',f:'Avant / après : son passé dedans',v:8400,r:47,i:7.1},
- {t:"J'ai mis SHARD sur toutes mes pistes",pr:'shard',p:'tt',s:'B',d:'B',f:'J\'ai mis X partout',v:31000,r:49,i:6.4},
- {t:"Pourquoi tes kicks manquent de saturation ?",pr:'raw',p:'yt',s:'C',d:'C',f:'Question qui pique',v:6100,r:33,i:3.2},
+ {t:"RAW 2 : 23 instruments réels. Fusionne-les.",pr:'raw2',p:'tt',s:'A',d:'E',f:'Plugin sur un son : écoute',v:48200,r:58,i:9.4},
+ {t:"RAW 2 : synthé wavetable, 23 instruments réels, une grille vivante",pr:'raw2',p:'yt',s:'A',d:'E',f:'Nom du plugin : promesse',v:12900,r:51,i:6.8},
+ {t:"Un preset d'usine de RAW 2, de zéro au drop",pr:'raw2',p:'yt',s:'B',d:'E',f:'Avant / après : son passé dedans',v:8400,r:47,i:7.1},
+ {t:"Un morceau entier fait avec RAW",pr:'raw',p:'tt',s:'B',d:'B',f:'J\'ai mis X partout',v:31000,r:49,i:6.4},
+ {t:"Pourquoi ton synthé sonne plat ?",pr:'raw',p:'yt',s:'C',d:'C',f:'Question qui pique',v:6100,r:33,i:3.2},
  {t:"3 réglages de RAW 2 que personne n'utilise",pr:'raw2',p:'tt',s:'D',d:'D',f:'Liste de 3',v:22400,r:39,i:8.9},
- {t:"Omnis écoute mon mix et choisit SHARD",pr:'shard',p:'tt',s:'C',d:'A',f:'Omnis choisit',v:15800,r:61,i:5.1},
- {t:"Le preset gratuit de RAW expliqué",pr:'raw',p:'yt',s:'D',d:'C',f:'Chiffre + expliqué',v:2300,r:28,i:2.4},
- {t:"RAW 2 sur un synthé : écoute la différence",pr:'raw2',p:'tt',s:'A',d:'A',f:'Plugin sur un son : écoute',v:9700,r:54,i:7.8},
+ {t:"Le bonhomme d'ABRASION allume RAW 2",pr:'raw2',p:'tt',s:'C',d:'E',f:'Omnis choisit',v:15800,r:61,i:5.1},
+ {t:"La grille VIE de RAW expliquée",pr:'raw',p:'yt',s:'D',d:'C',f:'Chiffre + expliqué',v:2300,r:28,i:2.4},
+ {t:"Une 808 dans RAW 2 : écoute",pr:'raw2',p:'tt',s:'A',d:'E',f:'Plugin sur un son : écoute',v:9700,r:54,i:7.8},
  {t:"SHARD sur une voix, ça donne ça",pr:'shard',p:'yt',s:'B',d:'B',f:'Plugin sur un son : écoute',v:740,r:66,i:11.2},
  {t:"Ma semaine de prod avec RAW 2",pr:'raw2',p:'me',s:'C',d:'C',f:'Récit perso',v:5200,r:44,i:9.8},
- {t:"Le son du verre brisé, en plugin",pr:'shard',p:'tt',s:'D',d:'D',f:'Détail sonore',v:3900,r:42,i:4.6}
+ {t:"Le son en éclats : SHARD arrive",pr:'shard',p:'tt',s:'D',d:'D',f:'Détail sonore',v:3900,r:42,i:4.6}
 ];
 
 const DEF={r:45,i:6,n:1000};
@@ -107,8 +114,8 @@ $('omn').checked=store.get('od-omn',true);
 $('omn').addEventListener('change',()=>{store.set('od-omn',$('omn').checked);renderRd();window.ODM&&window.ODM.refresh()});
 
 /* produits */
-function renderProds(){$('prods').innerHTML=PROD.map((p,i)=>`<div class="prod"><label class="note" for="pn${i}"><span class="pdot" style="background:${esc(p.c)}"></span>Nom</label><input class="nm" id="pn${i}" data-p="${i}" data-f="n" value="${esc(p.n)}"><label class="note" for="pd${i}">En une ligne</label><input id="pd${i}" data-p="${i}" data-f="d" value="${esc(p.d)}"></div>`).join('')}
-$('prods').addEventListener('change',e=>{const i=e.target.dataset.p;if(i===undefined)return;PROD[+i][e.target.dataset.f]=e.target.value.trim()||PDEF[+i][e.target.dataset.f];store.set('od-prod',PROD);genWeek();renderModels();window.ODM&&window.ODM.refresh()});
+function renderProds(){$('prods').innerHTML=PROD.map((p,i)=>`<div class="prod"><label class="note" for="pn${i}"><span class="pdot" style="background:${esc(p.c)}"></span>Nom</label><input class="nm" id="pn${i}" data-p="${i}" data-f="n" value="${esc(p.n)}"><label class="note" for="pd${i}">En une ligne</label><input id="pd${i}" data-p="${i}" data-f="d" value="${esc(p.d)}"><label class="note" for="pp${i}">Prix</label><input id="pp${i}" data-p="${i}" data-f="prix" value="${esc(p.prix||'')}" placeholder="à venir"><label class="note" for="po${i}">Offre du carton de fin</label><input id="po${i}" data-p="${i}" data-f="offre" value="${esc((p.offre||'').replace(/\n/g,' / '))}"><label class="note" for="pr${i}">Tampon (remise)</label><input id="pr${i}" data-p="${i}" data-f="remise" value="${esc(p.remise||'')}" placeholder="aucun"></div>`).join('')}
+$('prods').addEventListener('change',e=>{const i=e.target.dataset.p;if(i===undefined)return;const f=e.target.dataset.f,v=e.target.value.trim();PROD[+i][f]=['prix','offre','remise'].includes(f)?v.replace(/\s*\/\s*/g,'\n'):(v||PDEF[+i][f]);store.set('od-prod2',PROD);genWeek();renderModels();window.ODM&&window.ODM.refresh()});
 
 /* sélection */
 const sv=$('sv');
@@ -147,12 +154,12 @@ $('models').addEventListener('click',e=>{const id=e.target.dataset.m;if(!id||!wi
 
 /* commentaires */
 const C=[
- {w:'kev.prod',on:"SHARD sur un 808 : écoute la différence",p:'tt',c:"c'est quoi la diff entre RAW et RAW 2 ?",k:'Question',simple:true,r:"RAW 2 reprend RAW avec plus de caractère ; je te montre les deux côte à côte dans une vidéo cette semaine."},
- {w:'Mélodie B.',on:"Avant / après : bus batterie passé dans RAW",p:'yt',c:"Le rendu après est fou, on le trouve où ?",k:'Question',simple:true,r:"Merci ! Le lien est dans la description."},
+ {w:'kev.prod',on:"RAW 2 : 23 instruments réels. Fusionne-les.",p:'tt',c:"c'est quoi la diff entre RAW et RAW 2 ?",k:'Question',simple:true,r:"RAW est gratuit : 2 oscillateurs wavetable et la grille VIE. RAW 2 ajoute 23 instruments réels, l'arpégiateur, les accords et la 808 en un clic."},
+ {w:'Mélodie B.',on:"Un preset d'usine de RAW 2, de zéro au drop",p:'yt',c:"Le son est fou, on le trouve où ?",k:'Question',simple:true,r:"Merci ! Sur abrasion.onirique.store, et il est à -50 % jusqu'à mi-janvier."},
  {w:'beatsbytom',on:"3 réglages de RAW 2 que personne n'utilise",p:'tt',c:"il bouffe beaucoup de CPU ?",k:'Question technique',simple:false,r:"Bonne question, je te fais une vidéo avec les chiffres exacts sur mon PC."},
- {w:'Sarah_L',on:"Omnis écoute mon mix et choisit SHARD",p:'tt',c:"le petit bonhomme chromé qui présente 😍",k:'Compliment',simple:true,r:"Merci ! C'est Omnis, il présente toutes les vidéos."},
- {w:'promo_followers99',on:"RAW 2 : la suite de RAW, plus de caractère",p:'yt',c:"Gagne 10k abonnés gratuits ➜ lien en bio",k:'Spam',simple:false,r:''},
- {w:'Nico R.',on:"J'ai mis SHARD sur toutes mes pistes",p:'tt',c:"ça marche sur mon logiciel ?",k:'Question technique',simple:false,r:"Dis-moi lequel tu utilises et je te réponds précisément."}
+ {w:'Sarah_L',on:"Le bonhomme d'ABRASION allume RAW 2",p:'tt',c:"le petit bonhomme qui saute sur le clavier 😍",k:'Compliment',simple:true,r:"Merci ! C'est le bonhomme d'ABRASION, il revient bientôt."},
+ {w:'promo_followers99',on:"RAW 2 : synthé wavetable, 23 instruments réels, une grille vivante",p:'yt',c:"Gagne 10k abonnés gratuits ➜ lien en bio",k:'Spam',simple:false,r:''},
+ {w:'Nico R.',on:"Un morceau entier fait avec RAW",p:'tt',c:"RAW est vraiment gratuit ? ça marche sur mon logiciel ?",k:'Question technique',simple:false,r:"Oui, RAW est gratuit. C'est un VST3 : dis-moi ton logiciel et je te confirme."}
 ].map(c=>({...c,state:c.k==='Spam'?'spam':'wait'}));
 function renderCm(){const auto=$('autoRep').checked;if(auto)C.forEach(c=>{if(c.state==='wait'&&c.simple)c.state='auto'});
  const n=C.filter(c=>c.state==='wait').length;$('cmTitle').textContent=n?`${n} réponse${n>1?'s':''} à valider`:'Tous les commentaires sont traités';

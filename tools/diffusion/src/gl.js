@@ -102,19 +102,23 @@ function material(kind, acc) {
 }
 const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; })();
 function labelCanvas(P) {
-  const c = document.createElement('canvas'); c.width = 1200; c.height = 750; const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 0, 1200, 750); gr.addColorStop(0, '#2a2d34'); gr.addColorStop(1, '#0f1013'); g.fillStyle = gr; g.fillRect(0, 0, 1200, 750);
-  g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 2; for (let x = 0; x < 1200; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 750); g.stroke(); }
-  g.fillStyle = P.c; g.beginPath(); g.arc(1080, 120, 26, 0, 7); g.fill();
-  g.fillStyle = '#fff'; let px = 260; g.font = `900 ${px}px Montserrat, sans-serif`; while (g.measureText(P.n).width > 1000 && px > 80) { px -= 10; g.font = `900 ${px}px Montserrat, sans-serif`; } g.fillText(P.n, 90, 430);
-  g.fillStyle = 'rgba(255,255,255,.72)'; g.font = '600 54px Inter, sans-serif'; g.fillText(P.d || '', 94, 540); g.fillStyle = P.c; g.fillRect(94, 600, 180, 10); return c;
+  /* plaque à la charte ABRASION : noir, grille, nom en pixels, référence en mono, accent orange */
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 750; const g = c.getContext('2d'), A = P.a || P.c;
+  g.fillStyle = '#0D0D0D'; g.fillRect(0, 0, 1200, 750);
+  g.strokeStyle = 'rgba(244,244,240,.07)'; g.lineWidth = 2; for (let x = 0; x < 1200; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 750); g.stroke(); } for (let y = 0; y < 750; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(1200, y); g.stroke(); }
+  g.fillStyle = A; g.fillRect(1050, 90, 60, 60); g.textBaseline = 'alphabetic';
+  g.fillStyle = 'rgba(244,244,240,.62)'; g.font = '500 40px "JetBrains Mono", monospace'; g.fillText(`${P.marque || 'ABRASION'} // SPEC.NO ${P.spec || ''}`, 94, 150);
+  const N = P.n.toUpperCase(); let px = 230; g.font = `700 ${px}px Silkscreen, monospace`; while (g.measureText(N).width > 1000 && px > 80) { px -= 10; g.font = `700 ${px}px Silkscreen, monospace`; }
+  g.fillStyle = A; g.fillText(N, 104, 440); g.fillStyle = '#F4F4F0'; g.fillText(N, 94, 430);
+  g.fillStyle = 'rgba(244,244,240,.8)'; let fs = 40; g.font = `500 ${fs}px "JetBrains Mono", monospace`; const d = (P.d || '').toUpperCase(); while (g.measureText(d).width > 1020 && fs > 20) { fs -= 2; g.font = `500 ${fs}px "JetBrains Mono", monospace`; } g.fillText(d, 94, 540);
+  g.fillStyle = A; g.fillRect(94, 600, 180, 12); return c;
 }
 
 /* ---------- construction d'une scène par calque ---------- */
 const cache = new Map();
 function dispose(e) { e.sc.traverse(o => { if (o.geometry) o.geometry.dispose(); [].concat(o.material || []).forEach(m => { if (m.map && m.map !== dot) m.map.dispose(); m.dispose && m.dispose(); }); }); }
 function build(c, P, media) {
-  const acc = new T.Color(P.c), sc = new T.Scene(), root = new T.Group(), pivot = new T.Group(); pivot.add(root); sc.add(pivot);
+  const acc = new T.Color(P.a || P.c), sc = new T.Scene(), root = new T.Group(), pivot = new T.Group(); pivot.add(root); sc.add(pivot);
   const hdr = c.env && media(c.env); sc.environment = hdr && hdr.env ? hdr.env : ENV; sc.environmentIntensity = (c.envI ?? 100) / 100;
   sc.add(new T.AmbientLight(0xffffff, .15));
   const key = new T.DirectionalLight(0xffffff, (c.lumI ?? 100) / 100 * 2.2); key.position.set(-3, 5, 5); key.castShadow = true;
@@ -251,4 +255,4 @@ export function post(cv, list, time, L) {
   });
   pass('copy', { tD: inp, uR: 1 }, null); R.setRenderTarget(null); return R.domElement;
 }
-export function gen(c, l, P, L, w, h) { size(w, h); plain(); pass('gen', { uT: l, uL: L * (c.react || 0) / 100, uM: c.mode === 'ondes' ? 1 : c.mode === 'grille' ? 2 : 0, uS: c.speed || 1, uC: P.c, uR: 1 }, null); return R.domElement; }
+export function gen(c, l, P, L, w, h) { size(w, h); plain(); pass('gen', { uT: l, uL: L * (c.react || 0) / 100, uM: c.mode === 'ondes' ? 1 : c.mode === 'grille' ? 2 : 0, uS: c.speed || 1, uC: P.a || P.c, uR: 1 }, null); return R.domElement; }

@@ -1,6 +1,6 @@
 /* Export image par image (indépendant de la vitesse de la machine) : MP4 H.264/AAC si possible, sinon WebM. */
 import { Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, CanvasSink, getFirstEncodableVideoCodec, getFirstEncodableAudioCodec, QUALITY_HIGH } from 'mediabunny';
-import { S, mBy, dur } from './state.js';
+import { S, mBy, dur, DIM } from './state.js';
 import { FPS, clamp } from './util.js';
 import { render } from './draw.js';
 import { decodeAudio } from './media.js';
@@ -22,7 +22,7 @@ async function mixAudio(D) {
 
 export async function exportVideo({ onProgress, isCancelled }) {
   const D = dur(); if (!D) throw new Error('vide');
-  const cv = document.createElement('canvas'); cv.width = S.ratio === '9:16' ? 1080 : 1920; cv.height = S.ratio === '9:16' ? 1920 : 1080;
+  const cv = document.createElement('canvas'); [cv.width, cv.height] = DIM(S.ratio); await document.fonts.ready;
   const ctx = cv.getContext('2d', { willReadFrequently: false });
   let fmt = new Mp4OutputFormat({ fastStart: 'in-memory' });
   let vc = await getFirstEncodableVideoCodec(fmt.getSupportedVideoCodecs().filter(c => c === 'avc' || c === 'hevc'), { width: cv.width, height: cv.height, quality: QUALITY_HIGH });

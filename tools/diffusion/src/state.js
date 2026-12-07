@@ -14,9 +14,9 @@ export const TRACKS = [
   { t: 'v', n: 'Vidéo', ic: 'vol', h: 64 },
   { t: 'm', n: 'Musique', ic: 'vol', h: 44 }
 ];
-export const KTR = { d3: ['d'], fx: ['x'], gen: ['v'], video: ['v'], image: ['v', 'e'], color: ['v'], text: ['t'], badge: ['e'], cta: ['e'], overlay: ['e'], audio: ['m'] };
-export const CLS = { d3: 'd3', fx: 'fx', gen: 'gn', video: 'v', image: 'v', color: 'co', text: 'tx', badge: 'ex', cta: 'ex', overlay: 'ex', audio: 'm' };
-export const KN = { d3: 'Calque 3D', fx: 'Effet', gen: 'Fond génératif', video: 'Vidéo', image: 'Image', color: 'Fond', text: 'Texte', badge: 'Badge produit', cta: 'Écran final', overlay: 'Incrustation', audio: 'Musique' };
+export const KTR = { d3: ['d'], fx: ['x'], gen: ['v'], video: ['v'], image: ['v', 'e'], color: ['v'], text: ['t'], badge: ['e'], cta: ['e'], neige: ['e'], overlay: ['e'], audio: ['m'] };
+export const CLS = { d3: 'd3', fx: 'fx', gen: 'gn', video: 'v', image: 'v', color: 'co', text: 'tx', badge: 'ex', cta: 'ex', neige: 'ex', overlay: 'ex', audio: 'm' };
+export const KN = { d3: 'Calque 3D', fx: 'Effet', gen: 'Fond génératif', video: 'Vidéo', image: 'Image', color: 'Fond', text: 'Texte', badge: 'Badge produit', cta: 'Écran final', neige: 'Neige en pixels', overlay: 'Incrustation', audio: 'Musique' };
 /* propriétés animables par type de clip : [clé, libellé, min, max, pas, unité, défaut] */
 export const ANIM = {
   video: [['x', 'Position X', -100, 100, 1, ' %', 0], ['y', 'Position Y', -100, 100, 1, ' %', 0], ['scale', 'Échelle', 10, 400, 1, ' %', 100], ['rot', 'Rotation', -360, 360, 1, '°', 0], ['opacity', 'Opacité', 0, 100, 1, ' %', 100]],
@@ -24,10 +24,12 @@ export const ANIM = {
   d3: [['x', 'Position X', -60, 60, .5, ' %', 0], ['y', 'Position Y', -60, 60, .5, ' %', 0], ['z', 'Profondeur', -30, 6, .1, '', 0], ['rx', 'Rotation X', -360, 360, 1, '°', 0], ['ry', 'Rotation Y', -360, 360, 1, '°', 0], ['rz', 'Rotation Z', -360, 360, 1, '°', 0], ['scale', 'Échelle', 5, 400, 1, ' %', 100], ['opacity', 'Opacité', 0, 100, 1, ' %', 100]],
   overlay: [['x', 'Position X', -50, 50, 1, ' %', 30], ['y', 'Position Y', -50, 50, 1, ' %', 30], ['scale', 'Taille', 5, 100, 1, ' %', 30], ['rot', 'Rotation', -180, 180, 1, '°', 0], ['opacity', 'Opacité', 0, 100, 1, ' %', 100]],
   fx: [['amt', 'Intensité', 0, 100, 1, ' %', 60]],
-  badge: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]], cta: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]],
+  badge: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]], neige: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]], cta: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]],
   gen: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]], color: [['opacity', 'Opacité', 0, 100, 1, ' %', 100]]
 };
 ANIM.image = ANIM.video;
+/* dimensions de sortie par format */
+export const DIM = r => r === '1:1' ? [1080, 1080] : r === '16:9' ? [1920, 1080] : [1080, 1920];
 export const animOf = c => ANIM[c.k === 'image' && c.tr === 'e' ? 'overlay' : c.k] || [];
 const defOf = (c, p) => { const a = animOf(c).find(x => x[0] === p); return a ? a[6] : 0; };
 

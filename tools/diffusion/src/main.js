@@ -1,6 +1,6 @@
 /* Omnis Diffusion — suite de montage. Point d'entrée : interface, timeline, inspecteur à images clés, viewport, export, Claude. */
 import { $, esc, clamp, FPS, fr, tcode, short, icon, EASE_N } from './util.js';
-import { S, TRACKS, KTR, CLS, KN, animOf, mBy, cBy, dur, add, val, setProp, toggleKey, hasKeyAt, keyTimes, PRESETS, applyPreset, snap, undo, redo, clearHist } from './state.js';
+import { S, TRACKS, KTR, CLS, KN, animOf, mBy, cBy, dur, add, val, setProp, toggleKey, hasKeyAt, keyTimes, DIM, PRESETS, applyPreset, snap, undo, redo, clearHist } from './state.js';
 import { OD, prod, peakAt, addDemo, importFile, kindOf } from './media.js';
 import { render, D3N, TRANS } from './draw.js';
 import * as G from './gl.js';
@@ -56,7 +56,7 @@ function strip(c, m, w) {
   return `<div class="fs">${h}</div>`;
 }
 function wave(c, m, w, hh) { if (!m.peaks) return ''; let d = ''; const st = Math.max(2, Math.ceil(w / 900)); for (let x = 0; x < w; x += st) { const a = Math.max(.04, peakAt(m, c.i + x / S.pps * (c.rate || 1))) * hh * .48; d += `M${x} ${hh / 2 - a}V${hh / 2 + a}`; } return `<svg class="wf" viewBox="0 0 ${Math.max(1, w)} ${hh}" preserveAspectRatio="none"><path d="${d}" stroke="rgba(255,255,255,.55)" stroke-width="${st * .6}"/></svg>`; }
-const label = c => { const m = c.m && mBy(c.m); return c.k === 'd3' ? `${D3N[c.k3]}${c.k3 === 'texte' ? ' · ' + (c.txt || prod(c).n) : c.k3 === 'modele' && m ? ' · ' + m.name : ''}` : c.k === 'fx' ? `${G.FXN[c.fxk]} · ${c.amt} %` : c.k === 'gen' ? `Fond génératif · ${c.mode}` : m ? m.name : c.k === 'text' ? c.txt : c.k === 'badge' ? (c.txt || prod(c).n) : c.k === 'cta' ? `Écran final · ${prod(c).n}` : KN[c.k]; };
+const label = c => { const m = c.m && mBy(c.m); return c.k === 'd3' ? `${D3N[c.k3]}${c.k3 === 'texte' ? ' · ' + (c.txt || prod(c).n) : c.k3 === 'modele' && m ? ' · ' + m.name : ''}` : c.k === 'fx' ? `${G.FXN[c.fxk]} · ${c.amt} %` : c.k === 'gen' ? `Fond génératif · ${c.mode}` : m ? m.name : c.k === 'text' ? c.txt : c.k === 'badge' ? (c.txt || prod(c).n) : c.k === 'cta' ? `Écran final · ${prod(c).n}` : c.k === 'neige' ? 'Neige en pixels' : KN[c.k]; };
 function renderClips() {
   document.querySelectorAll('.trk').forEach(tr => {
     tr.style.setProperty('--pps', S.pps); tr.classList.toggle('off', !S.on[tr.dataset.t]);
@@ -127,8 +127,13 @@ const ELS = [
   { k: 'text', n: 'Sous-titre mot à mot', d: 'Chaque mot apparaît en rythme', sw: 'Aa', c: '#6a45a3', p: { txt: 'Le son avant et après', hl: 'après', style: 'sous-titre', anim: 'mot', size: 70, y: 72, l: 2.4 } },
   { k: 'text', n: 'Sous-titre', d: 'Blanc contouré, mot fort coloré', sw: 'Aa', c: '#6a45a3', p: { txt: 'Le son avant', hl: 'avant', style: 'sous-titre', anim: 'monte', size: 70, y: 72, l: 2 } },
   { k: 'text', n: 'Texte encadré', d: 'Noir sur bandeau blanc', sw: 'Aa', c: '#6a45a3', p: { txt: 'Un seul bouton', hl: 'seul', style: 'encadre', anim: 'pop', size: 62, y: 62, l: 2 } },
-  { k: 'badge', n: 'Badge produit', d: 'Nom du plugin en haut à gauche', sw: '●', c: '#9a5230', p: { txt: '', l: 8 } },
-  { k: 'cta', n: 'Écran final', d: 'Produit, accroche et « Lien en bio »', sw: '→', c: '#9a5230', p: { txt: 'Lien en bio', l: 3 } },
+  { k: 'text', g: 'Charte ABRASION (pubs RAW 2)', n: 'Titre pixel', d: 'Police pixel, blanc cassé, mot fort orange', sw: 'Px', c: '#b5400c', p: { txt: '23 instruments réels', hl: '23', style: 'pixel', anim: 'pop', size: 90, y: 24, l: 2.4 } },
+  { k: 'text', n: 'Ligne terminal', d: '« > » et lettres tapées, police mono', sw: '>_', c: '#b5400c', p: { txt: 'ABRASION // SPEC.NO RAW-02\nMOTEUR AUDIO ........ OK', hl: 'OK', style: 'terminal', anim: 'aucune', size: 70, y: 30, l: 2.6 } },
+  { k: 'badge', n: 'Référence ABRASION', d: 'SPEC.NO, nom en pixels, badge d\'édition', sw: '//', c: '#b5400c', p: { txt: '', v: 'hud', noel: true, l: 8 } },
+  { k: 'cta', n: 'Carton de fin ABRASION', d: 'Offre, bouton qui bat, site, tampon -50 %', sw: '→', c: '#b5400c', p: { txt: '', v: 'hud', l: 3.5 } },
+  { k: 'neige', n: 'Neige en pixels', d: 'Édition Noël : carrés blancs et braises', sw: '✱', c: '#b5400c', p: { n: 170, l: 8 } },
+  { k: 'badge', g: 'Habillage classique', n: 'Badge produit', d: 'Nom du plugin en haut à gauche', sw: '●', c: '#9a5230', p: { txt: '', l: 8 } },
+  { k: 'cta', n: 'Écran final', d: 'Produit, accroche et bouton', sw: '→', c: '#9a5230', p: { txt: 'Lien en bio', l: 3 } },
   { k: 'color', n: 'Fond couleur', d: 'Plan uni sur la piste vidéo', sw: '', c: '#4a4d54', p: { bg: '#101114', l: 2 } }
 ];
 const ELS3 = [
@@ -151,7 +156,7 @@ function place(d, { at = S.t, tr = null } = {}) {
     else { const ok = KTR[m.type], t2 = ok.includes(tr) ? tr : ok[0]; c = add({ k: m.type === 'image' && t2 === 'e' ? 'overlay' : m.type, tr: t2, s: at, l: m.type === 'image' ? 4 : m.dur, m: m.id, scale: m.type === 'image' && t2 === 'e' ? 30 : 100, x: m.type === 'image' && t2 === 'e' ? 28 : 0, y: m.type === 'image' && t2 === 'e' ? 30 : 0, vol: m.type === 'audio' ? .35 : 1, fade: m.type === 'audio' ? 1 : 0 }); }
   } else {
     const x = ty === 'd' ? ELS3[+key] : ELS[+key]; snap(); const t2 = KTR[x.k].includes(tr) ? tr : KTR[x.k][0];
-    c = add({ k: x.k, tr: t2, s: at, p: $('aiProd').value || OD().PROD[0].id, ...x.p }); if (x.k === 'badge') c.l = Math.max(3, dur() - at || 8);
+    c = add({ k: x.k, tr: t2, s: at, p: $('aiProd').value || OD().PROD[0].id, ...x.p }); if (x.k === 'badge' || x.k === 'neige') c.l = Math.max(3, dur() - at || 8);
   }
   S.selId = c.id; renderAll(); save();
 }
@@ -206,7 +211,7 @@ function renderIns() {
   const c = cBy(S.selId), I = $('ins');
   if (!c) {
     const D = dur(), nv = S.clips.filter(x => x.tr === 'v').length, nt = S.clips.filter(x => x.tr === 't').length, n3 = S.clips.filter(x => x.tr === 'd').length;
-    I.innerHTML = `<h3>Projet</h3><div class="sec"><b>Séquence</b><label class="f">Durée<span>${tcode(D)}</span><span></span></label><label class="f">Format<span>${S.ratio === '9:16' ? '1080 × 1920, vertical' : '1920 × 1080, horizontal'}</span><span></span></label><label class="f">Cadence<span>30 images/s</span><span></span></label><label class="f">Contenu<span>${nv} plans · ${nt} textes · ${n3} calques 3D</span><span></span></label></div><div class="sec"><b>Conseil</b><span style="color:var(--mu)">${D > 60 ? 'Plus de 60 s : trop long pour un Short.' : D && D < 8 ? 'Moins de 8 s : ajoute un passage ou un écran final.' : 'Clique un clip dans la timeline ou un élément dans l\'image pour le régler.'}</span></div>`; return;
+    I.innerHTML = `<h3>Projet</h3><div class="sec"><b>Séquence</b><label class="f">Durée<span>${tcode(D)}</span><span></span></label><label class="f">Format<span>${S.ratio === '9:16' ? '1080 × 1920, vertical' : S.ratio === '1:1' ? '1080 × 1080, carré' : '1920 × 1080, horizontal'}</span><span></span></label><label class="f">Cadence<span>30 images/s</span><span></span></label><label class="f">Contenu<span>${nv} plans · ${nt} textes · ${n3} calques 3D</span><span></span></label></div><div class="sec"><b>Conseil</b><span style="color:var(--mu)">${D > 60 ? 'Plus de 60 s : trop long pour un Short.' : D && D < 8 ? 'Moins de 8 s : ajoute un passage ou un écran final.' : 'Clique un clip dans la timeline ou un élément dans l\'image pour le régler.'}</span></div>`; return;
   }
   const m = c.m && mBy(c.m), anims = animOf(c);
   let h = `<h3><span class="sw cl ${CLS[c.k]}" style="position:static"></span>${c.k === 'd3' ? D3N[c.k3] : KN[c.k]}${m ? ' · ' + esc(m.name) : ''}</h3>
@@ -218,9 +223,10 @@ function renderIns() {
     <div class="sec"><b>Couleur</b>${sel('look', 'Look', [['', 'Réglages manuels'], ['chaud', 'Chaud'], ['froid', 'Froid'], ['punchy', 'Punchy'], ['film', 'Film'], ['nb', 'Noir et blanc'], ['nuit', 'Nuit']], c.look || '')}${c.look ? '' : rng('gExp', 'Lumière', 40, 180, 1, c.gExp ?? 100, ' %') + rng('gCon', 'Contraste', 40, 180, 1, c.gCon ?? 100, ' %') + rng('gSat', 'Saturation', 0, 220, 1, c.gSat ?? 100, ' %') + rng('gTemp', 'Température', -100, 100, 1, c.gTemp ?? 0) + rng('gVig', 'Vignette', 0, 100, 1, c.gVig ?? 0, ' %')}<div class="f2"><button data-grade="all">Appliquer à tous les plans</button><button data-grade="reset">Réinitialiser</button></div></div>`;
   }
   if (c.k === 'video' || c.k === 'audio') h += `<div class="sec"><b>Son</b>${rng('vol', 'Volume', 0, 1.5, .05, c.vol ?? 1)}${c.k === 'audio' ? rng('fade', 'Fondu', 0, 4, .25, c.fade || 0, ' s') : ''}</div>`;
-  if (c.k === 'text') h += `<div class="sec"><b>Texte</b><textarea data-f="txt" rows="2" aria-label="Texte">${esc(c.txt)}</textarea><label class="f">Mot fort<input data-f="hl" value="${esc(c.hl || '')}"><span></span></label>${sel('style', 'Style', [['accroche', 'Accroche'], ['sous-titre', 'Sous-titre'], ['encadre', 'Encadré']], c.style)}${sel('anim', 'Entrée', [['pop', 'Pop'], ['monte', 'Monte'], ['mot', 'Mot à mot'], ['fondu', 'Fondu'], ['aucune', 'Aucune']], c.anim)}${rng('size', 'Taille', 30, 160, 1, c.size)}${sel('p', 'Couleur', prodOpts(), c.p)}${chk('glow', 'Lueur néon', c.glow)}</div>`;
-  if (c.k === 'badge') h += `<div class="sec"><b>Badge</b><label class="f">Texte<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(prod(c).n)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}</div>`;
-  if (c.k === 'cta') h += `<div class="sec"><b>Écran final</b><label class="f">Bouton<input data-f="txt" value="${esc(c.txt)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}</div>`;
+  if (c.k === 'text') h += `<div class="sec"><b>Texte</b><textarea data-f="txt" rows="2" aria-label="Texte">${esc(c.txt)}</textarea><label class="f">Mot fort<input data-f="hl" value="${esc(c.hl || '')}"><span></span></label>${sel('style', 'Style', [['accroche', 'Accroche'], ['sous-titre', 'Sous-titre'], ['encadre', 'Encadré'], ['pixel', 'Pixel ABRASION'], ['terminal', 'Terminal ABRASION']], c.style)}${sel('anim', 'Entrée', [['pop', 'Pop'], ['monte', 'Monte'], ['mot', 'Mot à mot'], ['fondu', 'Fondu'], ['aucune', 'Aucune']], c.anim)}${rng('size', 'Taille', 30, 160, 1, c.size)}${sel('p', 'Couleur', prodOpts(), c.p)}${chk('glow', 'Lueur néon', c.glow)}</div>`;
+  if (c.k === 'badge') h += `<div class="sec"><b>Badge</b>${sel('v', 'Style', [['', 'Pilule'], ['hud', 'Référence ABRASION']], c.v || '')}<label class="f">Texte<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(prod(c).n)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}${c.v === 'hud' ? chk('noel', 'Édition Noël', c.noel) : ''}</div>`;
+  if (c.k === 'neige') h += `<div class="sec"><b>Neige</b>${rng('n', 'Flocons', 20, 400, 10, c.n || 170)}${sel('p', 'Braises', prodOpts(), c.p)}</div>`;
+  if (c.k === 'cta') { const p = prod(c); h += `<div class="sec"><b>Écran final</b>${sel('v', 'Style', [['', 'Classique'], ['hud', 'Carton ABRASION']], c.v || '')}<label class="f">Bouton<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(p.appel || '')}"><span></span></label>${c.v === 'hud' ? `<label class="f">Offre<input data-f="offre" value="${esc(c.offre ?? '')}" placeholder="${esc((p.offre || '').replace('\n', ' / '))}"><span></span></label><label class="f">Tampon<input data-f="stamp" value="${esc(c.stamp ?? '')}" placeholder="${esc(p.remise || (p.prix === 'Gratuit' ? 'GRATUIT' : 'non'))}" title="Vide : celui du produit. « non » : pas de tampon."><span></span></label>${rng('bpm', 'Tempo', 60, 180, 1, c.bpm || 120)}` : ''}${sel('p', 'Produit', prodOpts(), c.p)}</div>`; }
   if (c.k === 'd3') {
     const hdris = S.media.filter(x => x.type === 'hdri');
     h += `<div class="sec"><b>${D3N[c.k3]}</b>`;
@@ -238,13 +244,13 @@ function renderIns() {
 }
 /* rafraîchit seulement les valeurs animées (pendant la lecture ou le déplacement du curseur) */
 function insLive() { const c = cBy(S.selId), r = $('animRows'); if (!c || !r || r.contains(document.activeElement) && document.activeElement.type === 'range') return; r.innerHTML = animRows(c); const k = r.parentElement.querySelector('.knav'); if (k) { const tmp = document.createElement('div'); tmp.innerHTML = keyNav(c); r.parentElement.querySelector('.knav').replaceWith(tmp.firstElementChild); } }
-const NUM = ['rate', 'tinD', 'toutD', 'gExp', 'gCon', 'gSat', 'gTemp', 'gVig', 's', 'l', 'vol', 'size', 'fade', 'react', 'speed', 'depth', 'bevel', 'envI', 'lumI', 'expo', 'glow', 'fov', 'speed3', 'anim3'];
+const NUM = ['rate', 'tinD', 'toutD', 'gExp', 'gCon', 'gSat', 'gTemp', 'gVig', 's', 'l', 'vol', 'size', 'fade', 'react', 'speed', 'depth', 'bevel', 'envI', 'lumI', 'expo', 'glow', 'fov', 'speed3', 'anim3', 'n', 'bpm'];
 $('ins').addEventListener('focusin', e => { if (e.target.dataset.f || e.target.dataset.a) snap(); });
 $('ins').addEventListener('pointerdown', e => { if (e.target.type === 'range') snap(); });
 $('ins').addEventListener('input', e => {
   const c = cBy(S.selId); if (!c) return; const a = e.target.dataset.a, k = e.target.dataset.f;
   if (a) { setProp(c, a, +e.target.value); const o = e.target.parentElement.querySelector('output'), u = animOf(c).find(x => x[0] === a)[5]; o.textContent = +(+e.target.value).toFixed(1) + u; const kb = e.target.parentElement.querySelector('.kb'); kb.className = 'kb ' + kbState(c, a); renderClips(); if (!S.playing) frame(); save(); return; }
-  if (!k) return; let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (NUM.includes(k)) v = +v; if (k === 'l') v = Math.max(.1, v); if (k === 's') v = Math.max(0, v); if (k === 'env' && !v) v = null; c[k] = v;
+  if (!k) return; let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (NUM.includes(k)) v = +v; if (k === 'l') v = Math.max(.1, v); if (k === 's') v = Math.max(0, v); if (k === 'env' && !v) v = null; if (['offre', 'stamp'].includes(k) && !v) v = undefined; c[k] = v;
   const o = e.target.parentElement.querySelector('output'); if (o) o.textContent = +(+v).toFixed(2) + (o.textContent.match(/[ %s×°]+$/) || [''])[0];
   renderClips(); if (!S.playing) frame(); save();
 });
@@ -253,7 +259,7 @@ $('ins').addEventListener('change', e => {
   if (e.target.dataset.preset !== undefined && c && e.target.value) { snap(); applyPreset(c, e.target.value); if (S.t < c.s || S.t > c.s + c.l) S.t = c.s; renderAll(); save(); msg('Animation appliquée : ajuste les images clés si besoin.'); return; }
   if (e.target.dataset.ease !== undefined && c) { snap(); const L = local(c); Object.values(c.kf || {}).flat().forEach(k => { if (Math.abs(k.t - L) < .5 / FPS) k.e = e.target.value; }); frame(); save(); return; }
   if (e.target.dataset.f === 'rate' && c) { const m = c.m && mBy(c.m); if (m) c.l = Math.min(c.l, fr((m.dur - c.i) / c.rate)); }
-  if (['s', 'l', 'fxk', 'mode', 'm', 'anim3', 'k3', 'rate', 'look'].includes(e.target.dataset.f)) renderAll();
+  if (['s', 'l', 'fxk', 'mode', 'm', 'anim3', 'k3', 'rate', 'look', 'v', 'style'].includes(e.target.dataset.f)) renderAll();
 });
 $('ins').addEventListener('click', e => {
   const c = cBy(S.selId); if (!c) return;
@@ -318,7 +324,7 @@ $('safe').addEventListener('click', () => { S.safeOn = !S.safeOn; $('safe').setA
 const zoomTo = v => { const s = $('tls'), anchor = S.t; S.pps = clamp(v, 10, 320); $('zoom').value = S.pps; renderTL(); s.scrollLeft = anchor * S.pps - s.clientWidth / 2; };
 $('zoom').addEventListener('input', e => zoomTo(+e.target.value)); $('zOut').addEventListener('click', () => zoomTo(S.pps / 1.4)); $('zIn').addEventListener('click', () => zoomTo(S.pps * 1.4));
 document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(b => b.addEventListener('click', () => { S.ratio = b.dataset.r; setRatio(); save(); }));
-function setRatio() { document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(x => x.setAttribute('aria-pressed', x.dataset.r === S.ratio)); const q = S.pq || 1; if (S.ratio === '9:16') { cv.width = 1080 * q; cv.height = 1920 * q; } else { cv.width = 1920 * q; cv.height = 1080 * q; } renderIns(); frame(); }
+function setRatio() { document.querySelectorAll('.nle .seg[aria-label=Format] button').forEach(x => x.setAttribute('aria-pressed', x.dataset.r === S.ratio)); const q = S.pq || 1, [W0, H0] = DIM(S.ratio); cv.width = W0 * q; cv.height = H0 * q; renderIns(); frame(); }
 S.pq = +(OD().store.get('od-pq', 1)) || 1;
 document.querySelectorAll('[data-q]').forEach(b => { b.setAttribute('aria-pressed', +b.dataset.q === S.pq); b.addEventListener('click', () => { S.pq = +b.dataset.q; OD().store.set('od-pq', S.pq); document.querySelectorAll('[data-q]').forEach(x => x.setAttribute('aria-pressed', x === b)); setRatio(); }); });
 $('pName').addEventListener('input', e => { S.name = e.target.value || 'Montage sans titre'; save(); });
@@ -397,8 +403,8 @@ async function openProject() {
 $('bOpen').addEventListener('click', openProject); $('bSave').addEventListener('click', saveProject);
 
 /* ---------- Claude ---------- */
-const STYLE_DEF = 'Accroche en moins de 2 s sur le moment le plus fort du son. Coupes rapides (1 à 3 s) sur les passages où le plugin s\'entend le mieux, blancs supprimés. Zoom punch à chaque coupe importante. Sous-titres blancs très gras contourés de noir, un mot clé à la couleur du produit. Badge du plugin en haut à gauche pendant toute la vidéo. Un élément 3D (logo ou texte en relief) vers la 3e seconde. Écran final de 3 s avec le nom du produit et « Lien en bio ».';
-$('aiStyle').value = OD().store.get('od-style', STYLE_DEF); $('aiStyle').addEventListener('change', e => OD().store.set('od-style', e.target.value));
+const STYLE_DEF = 'Charte ABRASION, comme les pubs RAW 2 déjà faites : fond noir #0D0D0D, blanc cassé #F4F4F0, orange #FF4D00 et alu, police pixel (Silkscreen) en majuscules pour les titres, police mono pour les lignes techniques. Ouverture en terminal (« > ABRASION // SPEC.NO RAW-02 », « > MOTEUR AUDIO ........ OK ») sur 2 à 4 s, puis le plugin arrive pile sur le drop. Ensuite une fiche par mesure, coupée sur les temps : un titre court en pixels (« 2 OSCILLATEURS WAVETABLE », « 23 INSTRUMENTS RÉELS », « FUSIONNE-LES. ») et une ligne de détail en mono. Effets façon TouchDesigner pilotés par la musique : glitch par tranches et aberration sur les coupes, pixels sur le drop, feedback léger. Référence ABRASION en haut à gauche (SPEC.NO, nom en pixels, badge « ÉDITION NOËL · -50% » en période de promo). Carton de fin de 3 à 4 s : nom du produit en pixels, accroche, offre en orange, bouton « DISPONIBLE SUR ABRASION » qui bat la mesure, abrasion.onirique.store, tampon orange qui s\'écrase (-50% pour RAW 2, GRATUIT pour RAW). Neige en pixels pendant la promo de Noël.';
+$('aiStyle').value = OD().store.get('od-style2', STYLE_DEF); $('aiStyle').addEventListener('change', e => OD().store.set('od-style2', e.target.value));
 function aiLabel() {
   const e = AI.engine(); $('aiGo').innerHTML = icon('spark') + (e === 'auto' ? 'Monter automatiquement' : 'Monter la vidéo avec Claude'); $('refBtn').hidden = e === 'auto';
   if (e === 'native' && NAT && !aiLabel.checked) { aiLabel.checked = true; NAT.getSettings().then(s => { aiLabel.noKey = !s.hasKey; aiLabel.checked = false; aiLabel.done = true; aiLabelTxt(); }); }
@@ -408,7 +414,7 @@ function aiLabelTxt() {
   const e = AI.engine();
   $('engine').textContent = e === 'native' ? (aiLabel.noKey ? 'Claude · clé à ajouter' : 'Claude · application') : e === 'sample' ? 'Claude · artefact' : 'Sans Claude'; $('engine').classList.toggle('on', e !== 'auto' && !(e === 'native' && aiLabel.noKey));
 }
-function fillAi() { const ms = OD().models(), v = $('aiTpl').value, p = $('aiProd').value; $('aiProd').innerHTML = OD().PROD.map(x => `<option value="${x.id}">${esc(x.n)}</option>`).join(''); $('aiTpl').innerHTML = ms.length ? ms.map(m => `<option value="${m.id}">${esc(OD().mName(m))}</option>`).join('') : '<option value="">Aucun modèle gagnant</option>'; if (p) $('aiProd').value = p; if (v && ms.some(m => m.id === v)) $('aiTpl').value = v; }
+function fillAi() { const ms = OD().models(), v = $('aiTpl').value, p = $('aiProd').value; $('aiProd').innerHTML = OD().PROD.map(x => `<option value="${x.id}">${esc(x.n)}</option>`).join(''); $('aiTpl').innerHTML = ms.length ? ms.map(m => `<option value="${m.id}">${esc(OD().mName(m))}</option>`).join('') : '<option value="">Aucun modèle gagnant</option>'; $('aiProd').value = p || 'raw2'; if (v && ms.some(m => m.id === v)) $('aiTpl').value = v; }
 function renderAiRush() {
   const vs = S.media.filter(m => m.type === 'video' || m.type === 'audio'), prev = new Set([...document.querySelectorAll('#aiRush input:checked')].map(x => x.value));
   $('aiRush').innerHTML = vs.length ? vs.map(m => `<label><input type="checkbox" value="${m.id}"${prev.size ? (prev.has(m.id) ? ' checked' : '') : (m.type === 'video' ? ' checked' : '')}>${icon(m.type === 'audio' ? 'music' : 'film')}<span>${esc(m.name)}${m.type === 'audio' ? ' (musique)' : ''}</span></label>`).join('') : '<span style="color:var(--mu)">Importe d\'abord ta capture brute dans Médias.</span>';
@@ -454,7 +460,10 @@ if (NAT) {
   NAT.onMenu && NAT.onMenu(a => ({ open: openProject, save: saveProject, export: () => $('bExport').click(), settings: openSet, undo: () => hist(undo), redo: () => hist(redo) })[a]?.());
   /* ---------- YouTube ---------- */
   let yt = null; const ytBtn = async () => { yt = (await NAT.getSettings()).yt; $('dlgYt').hidden = !yt.channel; $('ytBox').hidden = !yt.channel; }; ytBtn();
-  const ytMeta = () => { const p = OD().prodBy($('aiProd').value); return { title: S.name.slice(0, 95) + (S.ratio === '9:16' && !/#shorts/i.test(S.name) ? ' #shorts' : ''), description: `${p.n} — ${p.d}\n\nLien en description.\n\n#${p.n.replace(/\s+/g, '')} #plugin #mixage #productionmusicale`, tags: [p.n, 'plugin', 'VST', 'mixage', 'production musicale'], mime: outExt === 'mp4' ? 'video/mp4' : 'video/webm' }; };
+  const ytMeta = () => { const p = OD().prodBy($('aiProd').value), syn = p.type !== 'effet', offre = [p.prix, (p.offre || '').replace(/\n/g, ' ').toLowerCase(), p.remise].filter(Boolean).join(' · ');
+    return { title: S.name.slice(0, 95) + (S.ratio !== '16:9' && !/#shorts/i.test(S.name) ? ' #shorts' : ''),
+      description: `${p.n} par ${p.marque || 'ABRASION'} : ${p.d}.${offre ? `\n${offre.charAt(0).toUpperCase() + offre.slice(1)}.` : ''}\n\n${p.site ? 'https://' + p.site : ''}\n\n#${p.n.replace(/\s+/g, '')} #${(p.marque || 'abrasion').toLowerCase()} ${syn ? '#synthé #vst3 #wavetable #beatmaking' : '#plugin #vst3 #sounddesign'} #productionmusicale`,
+      tags: [p.n, p.marque || 'ABRASION', ...(syn ? ['synthé', 'synthétiseur', 'VST3', 'wavetable', 'beatmaking', '808'] : ['plugin effet', 'VST3', 'sound design']), ...(p.prix === 'Gratuit' ? ['VST gratuit', 'synthé gratuit'] : []), 'production musicale'], mime: outExt === 'mp4' ? 'video/mp4' : 'video/webm' }; };
   async function publishYT(blob, publishAt) {
     const r = await NAT.ytUpload({ ...ytMeta(), data: await blob.arrayBuffer(), publishAt });
     if (r.error) throw Object.assign(new Error(r.error), { code: r.code }); return r.ok;
@@ -470,7 +479,7 @@ if (NAT) {
     const d = e.target.dataset.yd, sd = e.target.dataset.ys, list = window.__ytc || [];
     if (d !== undefined) { const c = list[+d], ta = $('ytCms').querySelector(`[data-yi="${d}"]`); e.target.disabled = true; ta.value = 'Claude rédige…';
       const prods = OD().PROD.map(p => `${p.n} (${p.d})`).join(', ');
-      const r = await NAT.claude({ prompt: `Tu gères la chaîne YouTube d'un créateur qui vend les plugins audio ${prods}. Rédige une réponse courte (1 à 2 phrases), chaleureuse, en français familier, sans emoji excessif, au commentaire suivant. Si c'est une question technique dont tu n'es pas sûr, dis qu'il répondra en détail. Réponds uniquement par le texte de la réponse.\n\nCommentaire de ${c.author} : « ${c.text} »` });
+      const r = await NAT.claude({ prompt: `Tu gères la chaîne YouTube d'ABRASION, qui fait les plugins ${prods}. Faits à respecter (n'invente rien d'autre) : ${OD().PROD.map(p => `${p.n} : ${p.faits || p.d}${p.prix ? ' Prix : ' + p.prix + '.' : ''}`).join(' ')} Rédige une réponse courte (1 à 2 phrases), chaleureuse, en français familier, sans emoji excessif, au commentaire suivant. Si c'est une question technique dont tu n'es pas sûr, dis qu'il répondra en détail. Réponds uniquement par le texte de la réponse.\n\nCommentaire de ${c.author} : « ${c.text} »` });
       ta.value = r.error ? '' : r.text.trim(); if (r.error) msg('Claude : ' + r.error); e.target.disabled = false; }
     if (sd !== undefined) { const c = list[+sd], ta = $('ytCms').querySelector(`[data-yi="${sd}"]`); if (!ta.value.trim()) return; e.target.disabled = true; const r = await NAT.ytReply({ parentId: c.id, text: ta.value.trim() }); e.target.textContent = r.error ? 'Échec' : 'Envoyée'; if (r.error) { e.target.disabled = false; msg('YouTube : ' + r.error); } }
   });
@@ -507,12 +516,14 @@ window.ODM = { loadTemplate, refresh() { fillAi(); if (!S.playing) frame(); }, s
 (async () => {
   renderHeads(); fillAi(); aiLabel();
   if (window.claude && window.claude.use) { window.claude.use('downloads').then(d => { downloads = d; }).catch(() => { }); window.claude.use('sample').then(s => { AI.setSample(s); aiLabel(); }).catch(() => { }); }
+  /* polices de la charte ABRASION chargées avant le premier dessin (aperçu, vignettes, export) */
+  await Promise.all(['700 20px Silkscreen', '500 20px "JetBrains Mono"', '700 20px "JetBrains Mono"', '900 20px Montserrat'].map(f => document.fonts.load(f).catch(() => { })));
   const demo = addDemo(); renderBin(); renderAiRush();
   const saved = OD().store.get('od-cut4', null);
   if (saved && saved.clips && saved.clips.length) {
     let files = null;
     if (NAT && saved.media && saved.media.some(m => m.path)) { files = {}; for (const d of saved.media) if (d.path) { const b = await NAT.readFile(d.path).catch(() => null); if (b) files[d.id] = b; } }
     await restore(saved, files);
-  } else { setRatio(); const mo = OD().models()[0]; AI.build(AI.autoPlan(demo, OD().PROD[0], mo, 22), [demo], null, OD().PROD[0], applyPreset); clearHist(); S.t = 3.1; renderAll(); ph(); }
+  } else { setRatio(); const mo = OD().models()[0]; const p0 = OD().prodBy('raw2'); AI.build(AI.autoPlan(demo, p0, mo, 22), [demo], null, p0, applyPreset); clearHist(); S.t = 3.1; renderAll(); ph(); }
   await G.fontReady(); if (document.fonts) await document.fonts.ready; frame();
 })();

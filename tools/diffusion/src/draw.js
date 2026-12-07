@@ -5,6 +5,10 @@ import { demoDraw, prod, level } from './media.js';
 import * as G from './gl.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+/* charte ABRASION, relevée sur les pubs RAW 2 (scene.html) */
+export const AB = { or: '#FF4D00', papier: '#F4F4F0', alu: '#DCDCD6', gris: '#7A7A75', noir: '#0D0D0D' };
+const accOf = p => p.a || p.c;
+const PIX = 'Silkscreen, monospace', MONO = '"JetBrains Mono", monospace';
 export const D3N = { texte: 'Texte 3D', carte: 'Carte produit 3D', objet: 'Objet 3D', particules: 'Particules 3D', modele: 'Modèle 3D' };
 
 /* source d'image d'un clip : élément vidéo en aperçu, image décodée exacte à l'export */
@@ -50,10 +54,11 @@ function cover(ctx, c, m, local, w, h, fetch) {
   if (tr.flash > .01) { ctx.save(); ctx.globalAlpha = tr.flash; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.restore(); }
 }
 function rich(ctx, c, local, w, h) {
-  const u = Math.min(w, h), V = p => val(c, p, local), px = c.size / 100 * u * .1, acc = c.color || prod(c).c;
+  if (c.style === 'terminal') return term(ctx, c, local, w, h);
+  const u = Math.min(w, h), V = p => val(c, p, local), pix = c.style === 'pixel', px = c.size / 100 * u * (pix ? .075 : .1), acc = c.color || accOf(prod(c));
   const hl = new Set(String(c.hl || '').split(/\s+/).map(norm).filter(Boolean));
-  ctx.font = `900 ${px}px Montserrat, Inter, sans-serif`;
-  const words = String(c.txt || '').split(/\s+/).filter(Boolean), maxW = w * .84, sp = ctx.measureText(' ').width, L = [[]]; let lw = 0;
+  ctx.font = pix ? `700 ${px}px ${PIX}` : `900 ${px}px Montserrat, Inter, sans-serif`;
+  const words = String(pix ? String(c.txt || '').toUpperCase() : c.txt || '').split(/\s+/).filter(Boolean), maxW = w * .84, sp = ctx.measureText(' ').width, L = [[]]; let lw = 0;
   words.forEach((wd, i) => { const ww = ctx.measureText(wd).width; if (lw + ww > maxW && L[L.length - 1].length) { L.push([]); lw = 0; } L[L.length - 1].push({ wd, ww, i }); lw += ww + sp; });
   const lh = px * 1.15; let a = 1, sc = 1, dy = 0; const k = clamp(local / (c.anim === 'pop' ? .22 : .3), 0, 1);
   if (c.anim === 'pop') { sc = .7 + .3 * EASE.rebond(k); a = clamp(local / .08, 0, 1); } else if (c.anim === 'monte') { dy = (1 - EASE.out(k)) * px * .8; a = EASE.out(k); } else if (c.anim === 'fondu') a = k;
@@ -71,6 +76,7 @@ function rich(ctx, c, local, w, h) {
       if (wa <= 0) { x += o.ww + sp; return; }
       ctx.save(); ctx.globalAlpha *= wa; ctx.translate(x + o.ww / 2, yy); ctx.scale(ws, ws); ctx.translate(-o.ww / 2, 0);
       if (c.style === 'encadre') { ctx.fillStyle = on ? acc : '#111'; ctx.fillText(o.wd, 0, 0); }
+      else if (pix) { const d = Math.max(2, px * .09); ctx.fillStyle = AB.noir; ctx.fillText(o.wd, d, d); if (c.glow) { ctx.shadowColor = on ? acc : AB.papier; ctx.shadowBlur = px * .5; } ctx.fillStyle = on ? acc : (c.fill || AB.papier); ctx.fillText(o.wd, 0, 0); ctx.shadowBlur = 0; }
       else {
         ctx.lineJoin = 'round'; ctx.lineWidth = px * .18; ctx.strokeStyle = '#000'; ctx.strokeText(o.wd, 0, 0);
         if (c.glow) { ctx.shadowColor = on ? acc : 'rgba(255,255,255,.8)'; ctx.shadowBlur = px * .6; } else { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = px * .2; }
@@ -85,7 +91,7 @@ function rich(ctx, c, local, w, h) {
 function badge(ctx, c, local, w, h) {
   const u = Math.min(w, h), p = prod(c), px = u * .04, a = clamp(local / .25, 0, 1) * clamp((c.l - local) / .2, 0, 1) * val(c, 'opacity', local) / 100; ctx.save(); ctx.globalAlpha *= a;
   ctx.font = `800 ${px}px Montserrat, sans-serif`; const tw = ctx.measureText(c.txt || p.n).width, bh = px * 1.9, bw = tw + bh * 1.25, x = w * .06, y = h * (h > w ? .075 : .06);
-  ctx.fillStyle = 'rgba(10,10,12,.62)'; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, bh / 2); ctx.fill(); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(x + bh * .5, y + bh / 2, bh * .18, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(10,10,12,.62)'; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, bh / 2); ctx.fill(); ctx.fillStyle = accOf(p); ctx.beginPath(); ctx.arc(x + bh * .5, y + bh / 2, bh * .18, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(c.txt || p.n, x + bh * .85, y + bh / 2 + px * .04); ctx.restore(); return [x, y, bw, bh];
 }
 function cta(ctx, c, local, w, h) {
@@ -94,8 +100,67 @@ function cta(ctx, c, local, w, h) {
   ctx.globalAlpha *= k; const cy = h * .5 + (1 - k) * u * .08; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fff'; ctx.font = `900 ${u * .17}px Montserrat, sans-serif`; ctx.fillText(p.n, w / 2, cy - u * .06);
   ctx.fillStyle = 'rgba(255,255,255,.86)'; ctx.font = `600 ${u * .045}px Inter, sans-serif`; ctx.fillText(p.d || '', w / 2, cy + u * .07);
-  ctx.font = `800 ${u * .05}px Montserrat, sans-serif`; const bw = ctx.measureText(c.txt).width + u * .14, bh = u * .11; ctx.fillStyle = p.c; ctx.beginPath(); ctx.roundRect(w / 2 - bw / 2, cy + u * .16, bw, bh, bh / 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(c.txt, w / 2, cy + u * .16 + bh / 2 + u * .004); ctx.restore();
+  ctx.font = `800 ${u * .05}px Montserrat, sans-serif`; const ct = c.txt || p.appel || 'Lien en bio'; const bw = ctx.measureText(ct).width + u * .14, bh = u * .11; ctx.fillStyle = accOf(p); ctx.beginPath(); ctx.roundRect(w / 2 - bw / 2, cy + u * .16, bw, bh, bh / 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(ct, w / 2, cy + u * .16 + bh / 2 + u * .004); ctx.restore();
   return [0, 0, w, h];
+}
+/* texte « terminal » des pubs RAW 2 : « > » puis les lettres qui se tapent, police mono */
+function term(ctx, c, local, w, h) {
+  const u = Math.min(w, h), V = p => val(c, p, local), px = c.size / 100 * u * .045, acc = c.color || accOf(prod(c));
+  const lines = String(c.txt || '').toUpperCase().split('\n').map(x => '> ' + x.trim()), cps = 34; let left = Math.floor(local * cps);
+  ctx.save(); ctx.font = `500 ${px}px ${MONO}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const tw = Math.max(...lines.map(l => ctx.measureText(l).width)), lh = px * 1.55, x0 = w / 2 + V('x') / 100 * w - tw / 2, y0 = h * V('y') / 100 - (lines.length - 1) * lh / 2;
+  ctx.globalAlpha *= V('opacity') / 100 * clamp((c.l - local) / .12, 0, 1);
+  const hl = new Set(String(c.hl || '').toUpperCase().split(/\s+/).filter(Boolean));
+  lines.forEach((l, i) => { if (left <= 0) return; const vis = l.slice(0, left); left -= l.length; let x = x0;
+    vis.split(/(\s+)/).forEach(wd => { ctx.fillStyle = hl.has(wd) ? acc : 'rgba(244,244,240,.92)'; ctx.fillText(wd, x, y0 + i * lh); x += ctx.measureText(wd).width; });
+    if (left <= 0 && Math.floor(local * 3) % 2 === 0) { ctx.fillStyle = acc; ctx.fillRect(x + px * .15, y0 + i * lh - px * .5, px * .55, px); } });
+  ctx.restore(); return [x0, y0 - lh / 2, tw, lines.length * lh];
+}
+/* badge ABRASION : référence technique tapée à la machine, nom en pixels, badge d'édition */
+function badgeHud(ctx, c, local, w, h) {
+  const u = Math.min(w, h), p = prod(c), a = clamp(local / .2, 0, 1) * clamp((c.l - local) / .2, 0, 1) * val(c, 'opacity', local) / 100, x = w * .06, y = h * (h > w ? .07 : .07);
+  ctx.save(); ctx.globalAlpha *= a; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const ref = `${(p.marque || 'ABRASION')} // SPEC.NO ${p.spec || ''}`.trim(), n = Math.floor(local * 40);
+  ctx.font = `500 ${u * .022}px ${MONO}`; ctx.fillStyle = 'rgba(244,244,240,.62)'; ctx.fillText(ref.slice(0, n), x, y);
+  ctx.font = `700 ${u * .05}px ${PIX}`; const name = (c.txt || p.n).toUpperCase(); ctx.fillStyle = AB.noir; ctx.fillText(name, x + u * .004, y + u * .038); ctx.fillStyle = AB.papier; ctx.fillText(name, x, y + u * .034);
+  let bw = Math.max(ctx.measureText(name).width, u * .3), bh = u * .095;
+  const ed = c.edition ?? [c.noel ? 'ÉDITION NOËL' : '', p.remise].filter(Boolean).join(' · ');
+  if (ed) { ctx.font = `700 ${u * .022}px ${PIX}`; const ew = ctx.measureText(ed).width + u * .03; ctx.fillStyle = accOf(p); ctx.fillRect(x, y + u * .1, ew, u * .04); ctx.fillStyle = AB.noir; ctx.textBaseline = 'middle'; ctx.fillText(ed, x + u * .015, y + u * .12 + u * .002); bw = Math.max(bw, ew); bh = u * .14; }
+  ctx.restore(); return [x, y, bw, bh];
+}
+/* écran final ABRASION : nom en pixels, offre en orange, bouton qui bat la mesure, site, tampon qui s'écrase */
+function ctaHud(ctx, c, local, w, h) {
+  const u = Math.min(w, h), p = prod(c), acc = accOf(p), k = EASE.out(clamp(local / .3, 0, 1)) * val(c, 'opacity', local) / 100, bpm = c.bpm || 120, ph = (local * bpm / 60) % 1, beat = Math.max(0, 1 - ph * 4);
+  ctx.save(); ctx.globalAlpha = .93 * k; ctx.fillStyle = AB.noir; ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = .07 * k; ctx.strokeStyle = AB.papier; ctx.lineWidth = Math.max(1, u * .0015); for (let x = 0; x < w; x += u * .05) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); } for (let y = 0; y < h; y += u * .05) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  ctx.globalAlpha = k; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const cx = w / 2, cy = h * .5 + (1 - k) * u * .05, fit = (txt, font, size, max) => { ctx.font = `${font.replace('$', size)}`; const tw = ctx.measureText(txt).width; if (tw > max) ctx.font = font.replace('$', size * max / tw); };
+  ctx.font = `500 ${u * .022}px ${MONO}`; ctx.fillStyle = 'rgba(244,244,240,.6)'; ctx.fillText(`${p.marque || 'ABRASION'} PRÉSENTE`, cx, cy - u * .3);
+  const name = p.n.toUpperCase(); fit(name, `700 $px ${PIX}`, u * .17, w * .86); const d = u * .012; ctx.fillStyle = acc; ctx.fillText(name, cx + d, cy - u * .17 + d); ctx.fillStyle = AB.papier; ctx.fillText(name, cx, cy - u * .17);
+  const sub = String(c.sub ?? p.d ?? '').toUpperCase(); fit(sub, `500 $px ${MONO}`, u * .028, w * .86); ctx.fillStyle = 'rgba(244,244,240,.82)'; ctx.fillText(sub, cx, cy - u * .05);
+  const offre = /^non$/i.test(c.offre || '') ? [] : String(c.offre ?? p.offre ?? '').split(/\n|\s*\/\s*/).filter(Boolean); ctx.fillStyle = acc; offre.forEach((l, i) => { fit(l, `700 $px ${PIX}`, u * .04, w * .86); ctx.fillText(l, cx, cy + u * .04 + i * u * .055); });
+  const by = cy + u * .07 + Math.max(1, offre.length) * u * .055, btxt = (c.txt || p.appel || 'DISPONIBLE').toUpperCase(); ctx.font = `700 ${u * .036}px ${PIX}`; const bw = Math.min(w * .9, ctx.measureText(btxt).width + u * .1), bh = u * .095, sc = 1 + .045 * beat;
+  ctx.save(); ctx.translate(cx, by + bh / 2); ctx.scale(sc, sc); ctx.fillStyle = acc; ctx.fillRect(-bw / 2, -bh / 2, bw, bh); ctx.fillStyle = AB.noir; fit(btxt, `700 $px ${PIX}`, u * .036, bw - u * .06); ctx.fillText(btxt, 0, u * .003); ctx.restore();
+  ctx.font = `500 ${u * .026}px ${MONO}`; ctx.fillStyle = 'rgba(244,244,240,.7)'; ctx.fillText(p.site || '', cx, by + bh + u * .06);
+  const st = /^non$/i.test(c.stamp || '') ? '' : String(c.stamp ?? (p.remise || (p.prix === 'Gratuit' ? 'GRATUIT' : ''))).toUpperCase();
+  if (st && local > .45) {
+    const q = clamp((local - .45) / .16, 0, 1), sx = cx + u * .27, sy = cy - u * .3, s2 = (2.6 - 1.6 * EASE.out(q)) * (q >= 1 ? 1 + .06 * beat : 1), sh = local < .9 && q >= 1 ? Math.sin(local * 90) * u * .006 * (1 - (local - .61) / .29) : 0;
+    ctx.save(); ctx.globalAlpha = k * clamp(q * 3, 0, 1); ctx.translate(sx + sh, sy - sh); ctx.rotate(-14 * Math.PI / 180); ctx.scale(s2, s2);
+    ctx.font = `700 ${u * (st.length > 5 ? .07 : .1)}px ${MONO}`; const tw = ctx.measureText(st).width, pw = tw + u * .07, phh = u * (st.length > 5 ? .11 : .14);
+    ctx.fillStyle = acc; ctx.fillRect(-pw / 2, -phh / 2, pw, phh); ctx.strokeStyle = AB.papier; ctx.lineWidth = u * .006; ctx.strokeRect(-pw / 2 + u * .012, -phh / 2 + u * .012, pw - u * .024, phh - u * .024);
+    ctx.fillStyle = AB.papier; ctx.fillText(st, 0, u * .004); ctx.restore();
+  }
+  ctx.restore(); return [0, 0, w, h];
+}
+/* neige en pixels (édition Noël) : carrés blancs et quelques braises orange, calculés à partir du temps */
+function neige(ctx, c, t, local, w, h) {
+  const u = Math.min(w, h), n = c.n || 170, a = clamp(local / .5, 0, 1) * clamp((c.l - local) / .5, 0, 1) * val(c, 'opacity', local) / 100, acc = accOf(prod(c));
+  const hsh = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+  ctx.save(); ctx.globalAlpha *= a;
+  for (let i = 0; i < n; i++) {
+    const sz = Math.round(u * (.004 + .006 * hsh(i + 3)) / 2) * 2 || 2, sp = u * (.05 + .1 * hsh(i + 7)), y = ((hsh(i + 11) * (h + u * .1) + t * sp) % (h + u * .1)) - u * .05, x = (hsh(i) * w + Math.sin(t * .9 + i) * u * .02 + w) % w;
+    ctx.fillStyle = hsh(i + 19) < .08 ? acc : `rgba(244,244,240,${.55 + .45 * hsh(i + 23)})`; ctx.fillRect(Math.round(x / sz) * sz, Math.round(y / sz) * sz, sz, sz);
+  }
+  ctx.restore(); return null;
 }
 function overlay(ctx, c, m, local, w, h) {
   if (!m || !m.el) return null; const V = p => val(c, p, local), iw = m.el.naturalWidth || 1, ih = m.el.naturalHeight || 1, bw = w * V('scale') / 100, bh = bw * ih / iw, k = EASE.rebond(clamp(local / .25, 0, 1));
@@ -128,7 +193,7 @@ export function render(ctx, t, opts = {}) {
   act('d').forEach(c => { const bb = layer3d(ctx, c, t - c.s, L, w, h); if (bb) boxes.push([c, bb]); });
   act('e').forEach(c => {
     const local = t - c.s; let bb = null;
-    if (c.k === 'badge') bb = badge(ctx, c, local, w, h); else if (c.k === 'cta') bb = cta(ctx, c, local, w, h); else if (c.k === 'overlay' || c.k === 'image') bb = overlay(ctx, c, mBy(c.m), local, w, h);
+    if (c.k === 'badge') bb = (c.v === 'hud' ? badgeHud : badge)(ctx, c, local, w, h); else if (c.k === 'cta') bb = (c.v === 'hud' ? ctaHud : cta)(ctx, c, local, w, h); else if (c.k === 'neige') bb = neige(ctx, c, t, local, w, h); else if (c.k === 'overlay' || c.k === 'image') bb = overlay(ctx, c, mBy(c.m), local, w, h);
     if (bb) boxes.push([c, bb]);
   });
   const fl = act('x');

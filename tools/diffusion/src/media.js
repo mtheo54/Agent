@@ -9,26 +9,55 @@ export const peakAt = (m, s) => m.peaks ? m.peaks[clamp(Math.floor(s * 50), 0, m
 
 /* ---------- rush d'exemple ---------- */
 export const demoEnv = s => { const q = (s > 5.5 && s < 8.5) || (s > 17 && s < 20.5) || (s > 26) ? .08 : 1; return q * (.45 + .4 * Math.abs(Math.sin(s * 2.1)) * (.6 + .4 * Math.sin(s * .7)) + .15 * Math.sin(s * 13) ** 2); };
+/* VIE : un vrai jeu de la vie (B3/S23) sur 32 × 20, 240 générations précalculées, rejouées selon le temps */
+const LIFE = (() => {
+  const W = 32, H = 20; let g = new Uint8Array(W * H), seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < g.length; i++) g[i] = rnd() < .32 ? 1 : 0; const out = [];
+  for (let n = 0; n < 240; n++) {
+    out.push(g); const h = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) k += g[((y + dy + H) % H) * W + (x + dx + W) % W]; h[y * W + x] = k === 3 || (k === 2 && g[y * W + x]) ? 1 : 0; }
+    if (n % 40 === 39) for (let i = 0; i < 18; i++) h[Math.floor(rnd() * W * H)] = 1; g = h;
+  }
+  return { W, H, gen: s => out[Math.floor(Math.max(0, s) * 6) % out.length] };
+})();
+/* rush d'exemple : un synthé façon ABRASION (châssis alu, écrans noirs, orange), animé par le son */
 export function demoDraw(g, s, w, h) {
-  const u = Math.min(w, h), pr = OD().PROD[0]; g.fillStyle = '#16171b'; g.fillRect(0, 0, w, h);
-  g.strokeStyle = '#22242a'; g.lineWidth = u * .002; for (let x = 0; x < w; x += u * .06) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
-  const pw = Math.min(w * .86, u * 1.05), ph = pw * .62, px = (w - pw) / 2, py = (h - ph) / 2;
-  const gr = g.createLinearGradient(0, py, 0, py + ph); gr.addColorStop(0, '#2b2d33'); gr.addColorStop(1, '#1c1d21'); g.fillStyle = gr; g.beginPath(); g.roundRect(px, py, pw, ph, pw * .03); g.fill(); g.strokeStyle = '#3c3f46'; g.lineWidth = u * .003; g.stroke();
-  g.fillStyle = '#e6e7e9'; g.font = `900 ${pw * .075}px Montserrat, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(pr.n, px + pw * .06, py + ph * .13);
-  g.fillStyle = pr.c; g.beginPath(); g.arc(px + pw * .92, py + ph * .13, pw * .015, 0, 7); g.fill();
-  const e = demoEnv(s), ang = -2.3 + Math.min(1, (s % 30) / 12) * 3.2;
-  [[.3, 'DRIVE', ang], [.62, 'MIX', -.6 + .3 * Math.sin(s * .4)]].forEach(([fx, lab, a]) => {
-    const cx = px + pw * fx, cy = py + ph * .5, r = pw * .11;
-    g.fillStyle = '#121316'; g.beginPath(); g.arc(cx, cy, r * 1.18, 0, 7); g.fill(); const kg = g.createRadialGradient(cx - r * .3, cy - r * .4, r * .1, cx, cy, r); kg.addColorStop(0, '#5a5e66'); kg.addColorStop(1, '#2a2c31'); g.fillStyle = kg; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
-    g.strokeStyle = pr.c; g.lineWidth = r * .12; g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy, r * 1.18, -2.3, a, false); g.stroke();
-    g.strokeStyle = '#fff'; g.lineWidth = r * .08; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * .35, cy + Math.sin(a) * r * .35); g.lineTo(cx + Math.cos(a) * r * .85, cy + Math.sin(a) * r * .85); g.stroke();
-    g.fillStyle = '#9a9ca3'; g.font = `700 ${pw * .03}px Inter, sans-serif`; g.textAlign = 'center'; g.fillText(lab, cx, cy + r * 1.55);
+  const u = Math.min(w, h), o = OD(), sel = typeof document !== 'undefined' && document.getElementById('aiProd'), pr = o.prodBy(sel && sel.value || 'raw2'), acc = pr.a || pr.c;
+  g.fillStyle = '#0D0D0D'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(244,244,240,.05)'; g.lineWidth = Math.max(1, u * .0015); for (let x = 0; x < w; x += u * .05) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } for (let y = 0; y < h; y += u * .05) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  const pw = Math.min(w * .92, u * 1.25), ph = pw * .62, px = (w - pw) / 2, py = (h - ph) / 2, e = demoEnv(s);
+  const al = g.createLinearGradient(0, py, 0, py + ph); al.addColorStop(0, '#E8E8E3'); al.addColorStop(.5, '#CFCFC9'); al.addColorStop(1, '#B9B9B3'); g.fillStyle = al; g.fillRect(px, py, pw, ph);
+  g.strokeStyle = '#7A7A75'; g.lineWidth = Math.max(1, u * .002); g.strokeRect(px, py, pw, ph);
+  [[px, py], [px + pw, py], [px, py + ph], [px + pw, py + ph]].forEach(([x, y]) => { g.fillStyle = '#7A7A75'; g.beginPath(); g.arc(x + (x > px ? -1 : 1) * pw * .018, y + (y > py ? -1 : 1) * pw * .018, pw * .006, 0, 7); g.fill(); });
+  g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#0D0D0D'; g.font = `700 ${pw * .05}px Silkscreen, monospace`; g.fillText(pr.n, px + pw * .035, py + ph * .085);
+  g.font = `500 ${pw * .017}px "JetBrains Mono", monospace`; g.fillStyle = '#4a4a46'; g.fillText(`ABRASION // SPEC.NO ${pr.spec || 'RAW-02'}`, px + pw * .035, py + ph * .16);
+  g.fillStyle = acc; g.fillRect(px + pw * .93, py + ph * .06, pw * .035, pw * .035);
+  /* deux écrans d'oscillateur wavetable : la forme d'onde se déforme d'une frame à l'autre */
+  [[.035, 'OSC A', 0], [.36, 'OSC B', 1.7]].forEach(([fx, lab, ph0]) => {
+    const sx = px + pw * fx, sy = py + ph * .22, sw = pw * .3, sh = ph * .3; g.fillStyle = '#080808'; g.fillRect(sx, sy, sw, sh);
+    g.strokeStyle = 'rgba(255,77,0,.18)'; g.lineWidth = 1; for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(sx, sy + sh * k / 4); g.lineTo(sx + sw, sy + sh * k / 4); g.stroke(); }
+    const morph = .5 + .5 * Math.sin(s * .9 + ph0); g.strokeStyle = acc; g.lineWidth = Math.max(1.5, u * .004); g.beginPath();
+    for (let i = 0; i <= 96; i++) { const x = i / 96, ph = x * Math.PI * 2, v = (1 - morph) * Math.sin(ph) + morph * (Math.sin(ph) + .5 * Math.sin(3 * ph + s) + .3 * Math.sign(Math.sin(2 * ph))) / 1.6; g.lineTo(sx + sw * .04 + x * sw * .92, sy + sh / 2 - v * sh * .36 * (.55 + .45 * e)); }
+    g.stroke(); g.fillStyle = 'rgba(244,244,240,.7)'; g.font = `500 ${pw * .015}px "JetBrains Mono", monospace`; g.fillText(`${lab} · FRAME ${String(Math.floor(morph * 255)).padStart(3, '0')}/256`, sx + sw * .04, sy + sh * .12);
   });
-  [0, 1].forEach(k => { const bx = px + pw * (.82 + k * .05), by = py + ph * .28, bh = ph * .5, lv = clamp(e * (k ? .92 : 1) + .05 * Math.sin(s * 20 + k), 0, 1); g.fillStyle = '#0f1012'; g.fillRect(bx, by, pw * .03, bh); const lg = g.createLinearGradient(0, by + bh, 0, by); lg.addColorStop(0, '#2fbf71'); lg.addColorStop(.7, '#f2c94c'); lg.addColorStop(1, '#e0232e'); g.fillStyle = lg; g.fillRect(bx, by + bh * (1 - lv), pw * .03, bh * lv); });
-  g.strokeStyle = '#7d93ff'; g.lineWidth = u * .003; g.beginPath(); for (let i = 0; i <= 120; i++) { const xx = px + pw * .06 + i / 120 * pw * .88, tt = s - 2 + i / 60, a = demoEnv(tt) * Math.sin(tt * 90) * Math.sin(tt * 7.3); g.lineTo(xx, py + ph * .86 + a * ph * .07); } g.stroke();
+  /* la grille VIE */
+  const L = LIFE, gx = px + pw * .685, gy = py + ph * .22, gw = pw * .28, cs = gw / L.W, cells = L.gen(s); g.fillStyle = '#080808'; g.fillRect(gx, gy, gw, cs * L.H);
+  g.fillStyle = acc; for (let y = 0; y < L.H; y++) for (let x = 0; x < L.W; x++) if (cells[y * L.W + x]) g.fillRect(gx + x * cs + cs * .12, gy + y * cs + cs * .12, cs * .76, cs * .76);
+  g.fillStyle = '#4a4a46'; g.font = `500 ${pw * .015}px "JetBrains Mono", monospace`; g.fillText('VIE · B3/S23', gx, gy + cs * L.H + ph * .035);
+  /* potards */
+  ['CUTOFF', 'RESO', 'WARP', 'UNISON', 'VIE', 'MIX'].forEach((lab, k) => {
+    const cx = px + pw * (.09 + k * .155), cy = py + ph * .66, r = pw * .032, a = -2.3 + (k === 0 ? .5 + .5 * Math.sin(s * .5) : k === 4 ? e : .3 + .1 * k) * 3.2;
+    g.fillStyle = '#0D0D0D'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.strokeStyle = acc; g.lineWidth = r * .16; g.beginPath(); g.arc(cx, cy, r * 1.3, -2.3, a); g.stroke();
+    g.strokeStyle = '#F4F4F0'; g.lineWidth = r * .14; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * .3, cy + Math.sin(a) * r * .3); g.lineTo(cx + Math.cos(a) * r * .85, cy + Math.sin(a) * r * .85); g.stroke();
+    g.fillStyle = '#4a4a46'; g.font = `500 ${pw * .014}px "JetBrains Mono", monospace`; g.textAlign = 'center'; g.fillText(lab, cx, cy + r * 1.9); g.textAlign = 'left';
+  });
+  /* clavier : les touches s'enfoncent sur les accords */
+  const kx = px + pw * .035, ky = py + ph * .8, kw = pw * .93, kh = ph * .16, n = 29, ww = kw / n, beat = Math.floor(s * 2), chord = [[0, 2, 4, 7], [3, 5, 7, 10], [1, 4, 6, 8]][beat % 3].map(v => v + 7 * (beat % 2));
+  for (let i = 0; i < n; i++) { const on = e > .3 && chord.includes(i); g.fillStyle = on ? acc : '#F4F4F0'; g.fillRect(kx + i * ww, ky, ww - Math.max(1, u * .002), kh); }
+  for (let i = 0; i < n - 1; i++) if ([0, 1, 3, 4, 5].includes(i % 7)) { g.fillStyle = '#0D0D0D'; g.fillRect(kx + (i + .68) * ww, ky, ww * .64, kh * .6); }
 }
 export function addDemo() {
-  const m = { id: 'demo', name: `Rush ${OD().PROD[0].n} (exemple)`, type: 'video', demo: true, dur: 30, url: null };
+  const m = { id: 'demo', name: `Rush ${OD().prodBy('raw2').n} (exemple)`, type: 'video', demo: true, dur: 30, url: null };
   m.peaks = new Float32Array(30 * 50).map((_, i) => demoEnv(i / 50) * (.7 + .3 * Math.random()));
   m.thumbs = []; const tc = document.createElement('canvas'); tc.width = 96; tc.height = 54; const g = tc.getContext('2d');
   for (let s = 0; s < 30; s++) { demoDraw(g, s, 96, 54); m.thumbs.push({ t: s, u: tc.toDataURL('image/jpeg', .6) }); }
