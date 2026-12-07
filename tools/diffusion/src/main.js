@@ -6,6 +6,8 @@ import { render, D3N, TRANS } from './draw.js';
 import * as G from './gl.js';
 import { exportVideo } from './export.js';
 import * as AI from './ai.js';
+import * as REC from './recent.js';
+import * as PH from './polyhaven.js';
 
 const cv = $('cv'), ctx = cv.getContext('2d');
 const NAT = window.odNative || null;
@@ -148,26 +150,27 @@ $('els3').innerHTML = ELS3.map((x, i) => elBtn(x, 'd:' + i)).join('');
 ['els', 'els3'].forEach(id => { $(id).addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) place(b.dataset.d, {}); }); $(id).addEventListener('dragstart', e => { const b = e.target.closest('[data-d]'); if (b) e.dataTransfer.setData('text/plain', b.dataset.d); }); });
 
 function place(d, { at = S.t, tr = null } = {}) {
+  if (String(d).startsWith('r:')) return useRecent(String(d).slice(2), at);
   const [ty, key] = String(d).split(':'); let c;
   if (ty === 'm') {
     const m = mBy(key); if (!m) return; snap();
-    if (m.type === 'hdri') { const sel = cBy(S.selId); if (sel && sel.k === 'd3') { sel.env = m.id; msg(`Éclairage « ${m.name} » appliqué au calque 3D.`); renderAll(); save(); } else msg('Sélectionne un calque 3D, puis clique la HDRI pour l\'éclairer avec.'); return; }
+    if (m.type === 'hdri') { const sel = cBy(S.selId); if (sel && sel.k === 'd3') { sel.env = m.id; msg(`Éclairage « ${m.name} » appliqué au calque 3D.`); REC.touchHdri(m).then(renderRecent); renderAll(); save(); } else msg('Sélectionne un calque 3D, puis clique la HDRI pour l\'éclairer avec.'); return; }
     if (m.type === 'model') c = add({ k: 'd3', tr: 'd', k3: 'modele', m: m.id, s: at, l: Math.max(3, Math.min(m.dur || 4, 8)), mat: 'origine', anim: m.anims.length ? 'fixe' : 'flottement', scale: 100, shadow: true, react: 0, speed3: 1, anim3: 0, p: $('aiProd').value || OD().PROD[0].id });
     else { const ok = KTR[m.type], t2 = ok.includes(tr) ? tr : ok[0]; c = add({ k: m.type === 'image' && t2 === 'e' ? 'overlay' : m.type, tr: t2, s: at, l: m.type === 'image' ? 4 : m.dur, m: m.id, scale: m.type === 'image' && t2 === 'e' ? 30 : 100, x: m.type === 'image' && t2 === 'e' ? 28 : 0, y: m.type === 'image' && t2 === 'e' ? 30 : 0, vol: m.type === 'audio' ? .35 : 1, fade: m.type === 'audio' ? 1 : 0 }); }
   } else {
     const x = ty === 'd' ? ELS3[+key] : ELS[+key]; snap(); const t2 = KTR[x.k].includes(tr) ? tr : KTR[x.k][0];
     c = add({ k: x.k, tr: t2, s: at, p: $('aiProd').value || OD().PROD[0].id, ...x.p }); if (x.k === 'badge' || x.k === 'neige') c.l = Math.max(3, dur() - at || 8);
   }
-  S.selId = c.id; renderAll(); save();
+  S.selId = c.id; REC.use([c], label).then(renderRecent); renderAll(); save();
 }
 
 /* ---------- médias ---------- */
 const hooks = { msg, bin: () => { renderBin(); renderAiRush(); }, clips: () => renderClips(), frame: () => frame() };
 const pendingByName = new Map();
-async function doImport(f, path) {
+async function doImport(f, path, src) {
   const id = pendingByName.get(f.name); if (id) pendingByName.delete(f.name);
   const kind = kindOf(f); if (kind === 'model' || kind === 'hdri') msg(`Chargement de ${f.name}…`);
-  const m = await importFile(f, hooks, { path: path || (NAT && NAT.pathOf ? NAT.pathOf(f) : null), id });
+  const m = await importFile(f, hooks, { path: path || (NAT && NAT.pathOf ? NAT.pathOf(f) : null), id, src });
   if (m) { msg(m.type === 'model' ? `${m.name} : ${m.tris.toLocaleString('fr-FR')} triangles${m.anims.length ? `, ${m.anims.length} animation${m.anims.length > 1 ? 's' : ''}` : ''}. Clique-le pour le poser au curseur.` : m.type === 'hdri' ? `${m.name} prête : sélectionne un calque 3D puis clique-la.` : `${m.name} importé.`); if (id) renderAll(); else frame(); save(); }
   return m;
 }
@@ -187,6 +190,67 @@ function renderBin() {
 });
 ['file', 'file3'].forEach(id => $(id).addEventListener('change', e => { importAll([...e.target.files]); e.target.value = ''; }));
 ['drop', 'drop3'].forEach(id => { const d = $(id); d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); }); d.addEventListener('dragleave', () => d.classList.remove('over')); d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('over'); importAll([...e.dataTransfer.files]); }); });
+/* ---------- Récents : tout ce qui a déjà servi, jamais retiré, le plus récent en haut ---------- */
+const SWK = { text: ['Aa', '#6a45a3'], badge: ['●', '#9a5230'], cta: ['→', '#9a5230'], neige: ['✱', '#b5400c'], fx: ['FX', '#1f6f73'], gen: ['≈', '#5b4a1f'], color: ['', '#4a4d54'], d3: ['3D', '#7a3f78'] };
+const ago = t => { const d = (Date.now() - t) / 864e5; return d < 1 / 24 ? 'à l\'instant' : d < 1 ? `il y a ${Math.round(d * 24)} h` : d < 2 ? 'hier' : `il y a ${Math.round(d)} j`; };
+const recOpen = { rec3: false, recEl: false };
+function recBlock(id, items, cardOf) {
+  const N = items.length, shown = recOpen[id] ? items : items.slice(0, id === 'rec3' ? 6 : 5);
+  $(id).innerHTML = `<div class="elg">Récents <small>${N ? `${N} élément${N > 1 ? 's' : ''}, du plus récent au plus ancien` : ''}</small></div>` + (N ? `<div class="${id === 'rec3' ? 'lib' : 'els'}">${shown.map(cardOf).join('')}</div>${N > shown.length || recOpen[id] ? `<button class="sm rmore" data-more="${id}">${recOpen[id] ? 'Réduire' : `Tout voir (${N})`}</button>` : ''}` : '<p class="note">Tout ce que tu poses dans une vidéo arrive ici et y reste.</p>');
+}
+function renderRecent() {
+  recBlock('rec3', REC.list(['model', 'hdri', 'd3']), e => {
+    const sw = SWK.d3, th = e.poster ? `background-image:url(${e.poster})` : `background:${sw[1]}`, lab = e.label || (e.p && e.p.k3 ? D3N[e.p.k3] + (e.p.txt ? ' · ' + e.p.txt : '') : '3D');
+    return `<div class="mc" draggable="true" data-r="${esc(e.key)}" title="${esc(lab)} · utilisé ${e.n} fois, ${ago(e.t)}"><div class="th" style="${th}">${e.poster ? '' : `<b class="rsw">${e.kind === 'd3' ? '3D' : icon('cube')}</b>`}</div><span class="tg${e.kind === 'hdri' ? ' h' : ''}">${e.kind === 'hdri' ? 'HDRI' : e.kind === 'model' ? (e.src ? 'en ligne' : '3D') : 'calque'}</span><span class="du">×${e.n}</span><div class="nm">${esc(lab)}</div></div>`;
+  });
+  recBlock('recEl', REC.list(['el']), e => { const k = e.p && e.p.k, ab = e.p && (['pixel', 'terminal'].includes(e.p.style) || e.p.v === 'hud'), sw = SWK[k] || ['•', '#555'];
+    return `<button class="el" draggable="true" data-r="${esc(e.key)}"><span class="sw" style="background:${ab ? '#b5400c' : sw[1]}">${sw[0]}</span><span><b>${esc((e.label || KN[k] || '').replace(/\n/g, ' · ').slice(0, 46))}</b><small>${KN[k] || ''} · ${e.n} fois · ${ago(e.t)}</small></span></button>`; });
+}
+/* retrouve le fichier d'un modèle ou d'une HDRI récente : projet, mémoire locale, puis Internet */
+async function recentMedia(e) {
+  let m = S.media.find(x => (x.type === 'model' || x.type === 'hdri') && REC.mediaKey(x) === e.mk); if (m) return m;
+  msg(`Chargement de ${e.label}…`); let f = await REC.getFile(e.mk), src = e.src || null;
+  if (!f && src && src.id) { try { f = (src.kind === 'hdri' ? await PH.fetchHdri(src.id) : await PH.fetchModel(src.id)).file; } catch (err) { msg(`${e.label} : ${err.message}`); return null; } }
+  if (!f) { msg(`${e.label} : fichier introuvable sur ce poste, réimporte-le.`); return null; }
+  return doImport(f, null, src);
+}
+async function useRecent(key, at = S.t) {
+  const e = REC.byKey(key); if (!e) return; let c;
+  if (e.kind === 'model' || e.kind === 'hdri') {
+    const m = await recentMedia(e); if (!m) return;
+    if (e.kind === 'hdri') { place('m:' + m.id, {}); return; }
+    snap(); c = add({ ...(e.p || {}), k: 'd3', tr: 'd', k3: 'modele', m: m.id, s: at, p: $('aiProd').value || OD().PROD[0].id });
+  } else { snap(); const k = e.p.k; c = add({ ...e.p, tr: KTR[k][0], s: at, p: $('aiProd').value || e.p.p }); if (k === 'badge' || k === 'neige') c.l = Math.max(3, dur() - at || 8); }
+  S.selId = c.id; REC.use([c], label).then(renderRecent); renderAll(); save(); msg(`${label(c)} reposé au curseur.`);
+}
+['rec3', 'recEl'].forEach(id => {
+  $(id).addEventListener('click', e => { const mo = e.target.closest('[data-more]'); if (mo) { recOpen[id] = !recOpen[id]; renderRecent(); return; } const b = e.target.closest('[data-r]'); if (b) useRecent(b.dataset.r); });
+  $(id).addEventListener('dragstart', e => { const b = e.target.closest('[data-r]'); if (b) e.dataTransfer.setData('text/plain', 'r:' + b.dataset.r); });
+});
+/* ---------- bibliothèque en ligne (Poly Haven, CC0) ---------- */
+let phType = 'models', phT = 0;
+async function phSearch() {
+  const q = $('phQ').value, cat = $('phCat').value; $('phSt').textContent = 'Recherche…';
+  try {
+    if (!phSearch.cats || phSearch.cats.t !== phType) { const cs = await PH.categories(phType); $('phCat').innerHTML = '<option value="">Toutes les catégories</option>' + cs.map(c => `<option>${esc(c)}</option>`).join(''); phSearch.cats = { t: phType }; }
+    const r = await PH.search(phType, q, cat); $('phRes').innerHTML = r.slice(0, 30).map(a => `<button class="phi" data-ph-id="${esc(a.id)}" title="${esc(a.name)}"><img loading="lazy" alt="" src="${esc(a.thumb)}"><span>${esc(a.name)}</span></button>`).join('');
+    $('phSt').textContent = r.length ? `${r.length} résultat${r.length > 1 ? 's' : ''}${r.length > 30 ? ', les 30 plus téléchargés' : ''}. Clique pour l'ajouter : il restera dans tes Récents.` : 'Aucun résultat : essaie un mot plus simple (les noms sont en anglais).';
+  } catch (err) { $('phRes').innerHTML = ''; $('phSt').textContent = `Bibliothèque injoignable (${err.message}). Elle marche dans l'application Windows, connectée à Internet.`; }
+}
+$('phBox').addEventListener('toggle', () => { if ($('phBox').open && !$('phRes').innerHTML) phSearch(); });
+$('phQ').addEventListener('input', () => { clearTimeout(phT); phT = setTimeout(phSearch, 250); });
+$('phCat').addEventListener('change', phSearch);
+document.querySelectorAll('[data-ph]').forEach(b => b.addEventListener('click', () => { phType = b.dataset.ph; document.querySelectorAll('[data-ph]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('phCat').value = ''; phSearch(); }));
+$('phRes').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ph-id]'); if (!b || b.disabled) return; const id = b.dataset.phId; b.disabled = true; b.classList.add('ld');
+  try {
+    $('phSt').textContent = `Téléchargement de ${id}…`;
+    const r = phType === 'hdris' ? await PH.fetchHdri(id) : await PH.fetchModel(id, '1k', p => { $('phSt').textContent = `Téléchargement de ${id} : ${Math.round(p * 100)} %`; });
+    const m = await doImport(r.file, null, r.src); if (!m) return;
+    if (m.type === 'model') place('m:' + m.id, {}); else { const sel = cBy(S.selId); if (sel && sel.k === 'd3') place('m:' + m.id, {}); else { REC.touchHdri(m).then(renderRecent); msg(`${m.name} prête : sélectionne un calque 3D puis clique-la.`); } }
+    $('phSt').textContent = `${id} ajouté (Poly Haven, CC0).`;
+  } catch (err) { $('phSt').textContent = `${id} : ${err.message}`; } finally { b.disabled = false; b.classList.remove('ld'); }
+});
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
 function tab(id) { document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x.dataset.tab === id)); document.querySelectorAll('.pane').forEach(p => p.hidden = p.id !== id); }
 
@@ -355,7 +419,7 @@ async function runExport() {
   try {
     const r = await exportVideo({ onProgress: (p, st) => { $('rendPc').textContent = Math.round(p * 100) + ' %'; $('rendBar').style.width = p * 100 + '%'; $('rendSt').textContent = st; }, isCancelled: () => S.exporting.cancel });
     if (!r) { msg('Rendu annulé.'); return null; }
-    outBlob = r.blob; outExt = r.ext; return r;
+    outBlob = r.blob; outExt = r.ext; REC.use(S.clips, label).then(renderRecent); return r;
   } catch (err) { console.error(err); msg(err.message === 'codec' ? 'Ce poste ne sait encoder ni H.264 ni VP9.' : 'Le rendu a échoué : ' + (err.message || err)); return null; }
   finally { S.exporting = null; $('rend').hidden = true; S.selId = keep; frame(); }
 }
@@ -421,6 +485,16 @@ function renderAiRush() {
 }
 const STEPS = ['Analyse des images', 'Analyse du son', 'Montage par Claude', 'Placement sur la timeline'];
 const steps = on => { $('aiSt').innerHTML = `<ol>${STEPS.map((s, i) => `<li class="${i < on ? 'ok' : i === on ? 'on' : ''}">${s}</li>`).join('')}</ol>`; };
+/* modèles demandés par Claude : un récent (clé), un modèle du projet, ou une recherche dans la bibliothèque en ligne */
+async function resolveModels(plan) {
+  for (const x of plan.elements || []) {
+    if (x.type !== 'modele3d') continue;
+    if (x.modele && S.media.some(m => m.id === x.modele && m.type === 'model')) continue;
+    const e = x.modele && REC.byKey(x.modele); if (e) { const m = await recentMedia(e); if (m) { x.modele = m.id; continue; } }
+    if (x.recherche) { try { const a = await PH.best(x.recherche); if (a) { msg(`Claude va chercher un modèle 3D gratuit : ${a.name}…`); const r = await PH.fetchModel(a.id); const m = await doImport(r.file, null, r.src); if (m) { x.modele = m.id; continue; } } } catch (err) { console.warn('Poly Haven', err); } }
+    x.type = '';
+  }
+}
 async function montage({ rush, music, p, mo, D, note }) {
   let plan = null, why = '';
   if (AI.engine() !== 'auto') {
@@ -428,7 +502,9 @@ async function montage({ rush, music, p, mo, D, note }) {
     catch (err) { why = err.code === 'no_key' ? 'Aucune clé API : ouvre les Réglages (roue dentée). ' : err.code === 'rate_limited' ? 'Trop de demandes, réessaie dans une minute. ' : err.code === 'refusal' ? 'Claude a refusé ce montage. ' : `Claude n'a pas pu monter (${err.message}). `; }
   }
   if (!plan) { steps(1); plan = AI.autoPlan(rush[0], p, mo, D); plan.explication = why + plan.explication; }
+  await resolveModels(plan);
   steps(3); const T = AI.build(plan, rush, music, p, applyPreset); steps(4);
+  REC.use(S.clips, label).then(renderRecent);
   renderAll(); save(); ph(); msg(`${S.clips.filter(c => c.tr === 'v').length} plans, ${S.clips.filter(c => c.tr === 't').length} textes, ${S.clips.filter(c => c.tr === 'd').length} calques 3D, ${tcode(T)}.`);
   $('aiSt').insertAdjacentHTML('beforeend', `<p>${esc(plan.explication || 'Montage placé. Ajuste librement dans la timeline.')}</p>`);
   return plan;
@@ -514,7 +590,7 @@ window.ODM = { loadTemplate, refresh() { fillAi(); if (!S.playing) frame(); }, s
 
 /* ---------- démarrage ---------- */
 (async () => {
-  renderHeads(); fillAi(); aiLabel();
+  renderHeads(); fillAi(); aiLabel(); renderRecent();
   if (window.claude && window.claude.use) { window.claude.use('downloads').then(d => { downloads = d; }).catch(() => { }); window.claude.use('sample').then(s => { AI.setSample(s); aiLabel(); }).catch(() => { }); }
   /* polices de la charte ABRASION chargées avant le premier dessin (aperçu, vignettes, export) */
   await Promise.all(['700 20px Silkscreen', '500 20px "JetBrains Mono"', '700 20px "JetBrains Mono"', '900 20px Montserrat'].map(f => document.fonts.load(f).catch(() => { })));

@@ -75,9 +75,9 @@ export const kindOf = f => {
   return null;
 };
 /* f : File ; path : chemin disque (application Windows) ; id : forcé quand on rouvre un projet */
-export async function importFile(f, hooks, { path = null, id = null } = {}) {
+export async function importFile(f, hooks, { path = null, id = null, src = null } = {}) {
   const type = kindOf(f); if (!type) { hooks.msg(`${f.name} : format non pris en charge.`); return null; }
-  const m = { id: id || 'm' + S.uid++, name: f.name, type, file: f, path, dur: 0, thumbs: [] };
+  const m = { id: id || 'm' + S.uid++, name: f.name, type, file: f, path, src, dur: 0, thumbs: [] };
   if (type !== 'model' && type !== 'hdri') m.url = URL.createObjectURL(f);
   S.media.push(m); hooks.bin();
   if (type === 'model') {

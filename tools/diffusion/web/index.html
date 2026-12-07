@@ -47,12 +47,17 @@
 <div class="grid" id="bin"></div>
 </div>
 <div class="pane" id="p3d" hidden>
+<div class="rec" id="rec3"></div>
 <label class="drop sm" id="drop3" for="file3">Importe un vrai modèle 3D<br><span>GLB, GLTF, FBX, OBJ, STL, PLY, USDZ · ou une HDRI (.hdr) pour l'éclairage</span><input type="file" id="file3" multiple accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.usdz,.hdr" hidden></label>
 <div class="lib" id="lib3"></div>
+<details class="ph" id="phBox"><summary>Bibliothèque en ligne <small>Poly Haven · CC0, libre même en pub</small></summary>
+<div class="phc"><div class="seg" role="group" aria-label="Type"><button data-ph="models" aria-pressed="true">Modèles</button><button data-ph="hdris" aria-pressed="false">HDRI</button></div>
+<input id="phQ" type="search" placeholder="Chercher : chaise, lampe, rocher, studio…" aria-label="Chercher un modèle"><select id="phCat" aria-label="Catégorie"><option value="">Toutes les catégories</option></select></div>
+<div class="phr" id="phRes"></div><p class="note" id="phSt"></p></details>
 <div class="els" id="els3"></div>
 <p class="note">Astuce : un modèle exporté de Blender en GLB garde ses matières et ses animations. Les modèles sont recentrés et mis à l'échelle tout seuls.</p>
 </div>
-<div class="pane" id="pEl" hidden><div class="els" id="els"></div></div>
+<div class="pane" id="pEl" hidden><div class="rec" id="recEl"></div><div class="els" id="els"></div></div>
 <div class="pane" id="pAi" hidden>
 <div class="aif">
 <label>Produit<select id="aiProd"></select></label>
