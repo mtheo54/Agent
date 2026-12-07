@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
 #include "core/Persona.hpp"
+#include "modules/ContentStudio.hpp"
 #include "modules/GameCoach.hpp"
 #include "modules/VideoStudy.hpp"
 #include "network/WebSurf.hpp"
@@ -57,7 +58,7 @@ int RunTrainerSession(const CompanionConfig& cfg, const std::filesystem::path& d
     // 1) Sujets qui ont bloqué : non appris, ou appris il y a longtemps (patchs), ou échec d'hier.
     const auto topics = db.PendingTrainingTopics(12, cfg.knowledgeMaxAgeDays * 86400LL, 86400);
     log::Info("SelfTrainer: {} sujet(s) à travailler", topics.size());
-    if (topics.empty() && !cfg.videoStudy) {
+    if (topics.empty() && !cfg.videoStudy && !cfg.contentStudio) {
         db.SetProfile("training.report", "");
         return 0;
     }
@@ -95,6 +96,15 @@ int RunTrainerSession(const CompanionConfig& cfg, const std::filesystem::path& d
         videoReport = vs.RunSession(brain, db, bank, {});
         if (const std::string tuto = vs.RunTutorialSession(brain, db, {}); !tuto.empty())
             videoReport += (videoReport.empty() ? "" : " ") + tuto;
+        // 1c) Studio TikTok : ses retours, une accroche étudiée, puis sa prochaine vidéo (idée, script, voix) pour Omnis Diffusion.
+        if (cfg.contentStudio) {
+            std::string err;
+            ContentSessionContext cc{cfg, brain, db, surf, pagesLeft, vs.EnsureTools(err) ? &vs : nullptr, dataDir, assetsDir, useGpu};
+            if (const std::string c = RunContentSession(cc); !c.empty()) videoReport += (videoReport.empty() ? "" : " ") + c;
+        }
+    } else if (cfg.contentStudio) {
+        ContentSessionContext cc{cfg, brain, db, surf, pagesLeft, nullptr, dataDir, assetsDir, useGpu};
+        videoReport = RunContentSession(cc);
     }
 
     std::error_code ec;

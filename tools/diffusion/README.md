@@ -18,6 +18,30 @@ Chaque compte a sa propre chaîne : Réglages → « Connecter » sur la ligne A
 
 Le quota gratuit de l'API permet environ 6 envois par jour pour l'ensemble des chaînes. Tant que le projet Google n'est pas vérifié, YouTube peut garder les vidéos envoyées par l'API en privé.
 
+## Brancher TikTok (compte OMNIS)
+1. Sur developers.tiktok.com, crée une application, puis ajoute **Login Kit** (plateforme ordinateur) et **Content Posting API**.
+2. Demande les autorisations `user.info.basic`, `video.upload` et `video.list`.
+3. Adresse de retour : `http://127.0.0.1:*/callback/` (l'étoile accepte n'importe quel port).
+4. Dans Omnis Diffusion → Réglages → TikTok : colle la Client key et le Client secret, puis clique **Connecter** et valide dans le navigateur.
+
+Une application qui n'a pas passé l'audit de TikTok ne peut pas publier directement en public. Les vidéos d'OMNIS arrivent donc dans tes **brouillons TikTok** un quart d'heure avant leur créneau. Tu reçois une notification : colle la légende (affichée sur le créneau), active l'étiquette « contenu généré par IA », puis publie. TikTok limite à 5 brouillons en attente par 24 h.
+
+## OMNIS fait ses vidéos, Claude les relit
+OMNIS, le compagnon IA, écrit ses propres vidéos pendant son entraînement : idée, script et voix-off (la sienne, ou celle du créateur s'il l'a apprise). Il les dépose dans `Vidéos\Omnis Diffusion\OMNIS\propositions`. Dès qu'une proposition arrive, si personne n'utilise l'éditeur, Omnis Diffusion la traite ; sinon, ce sera au passage suivant de l'heure.
+1. Claude comprend ce qu'OMNIS veut faire. Si le sujet dépend d'un patch ou d'une version de logiciel, il vérifie les faits sur le web.
+2. Il corrige le texte à l'écran, la légende et les hashtags, et coupe ce qui ne va pas, en gardant la voix et l'humour d'OMNIS. Si une ligne rouge est franchie, il refuse la vidéo.
+3. Il monte la vidéo en 9:16 : voix-off, accroche, sous-titres, capture liée au sujet sinon fond animé, et le modèle 3D d'OMNIS s'il est dans les Récents.
+4. Il l'exporte dans `Montages` et la place sur le prochain créneau OMNIS : programmée sur YouTube Shorts, ou envoyée en brouillon sur TikTok.
+5. Il écrit dans `retours` ce qu'il a changé et pourquoi, puis, plus tard, les vrais chiffres. OMNIS relit ces retours à sa séance suivante.
+
+Page Bilan → **Vidéos d'OMNIS** : chaque proposition avec le verdict de Claude et ses corrections. Les idées de vidéo demandées en commentaire sur la chaîne d'OMNIS lui sont transmises (`demandes.txt`).
+
+## Réponses aux commentaires
+Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si Claude en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation.
+- **ABRASION** : la personne derrière la marque.
+- **Perso** : toi.
+- **OMNIS** : un personnage à part. Il chambre (le jeu, jamais la personne), raconte de petites histoires de PC et donne des techs LoL ou logiciels seulement s'il en est sûr.
+
 ## Charte ABRASION et produits
 Les fiches produits viennent des pubs RAW 2 déjà faites (`raw2/promo` du dépôt Twisted) et du site ABRASION :
 - **RAW** : synthé gratuit (2 oscillateurs wavetable, VIE, interface ASCII). Carton « GRATUIT SUR ABRASION », tampon « GRATUIT ».
@@ -29,7 +53,8 @@ Prix, offre et tampon se modifient dans « Produits mis en avant ». Claude reç
 L'onglet Éléments propose la charte des pubs RAW 2 : titre en police pixel (Silkscreen), ligne terminal tapée (JetBrains Mono), référence « ABRASION // SPEC.NO », carton de fin avec offre, bouton qui bat la mesure et tampon qui s'écrase, neige en pixels. Formats 9:16, 1:1 et 16:9. Du 1er décembre au 15 janvier, les montages automatiques ajoutent la neige et le badge « ÉDITION NOËL ».
 
 ## Trois comptes
-- **ABRASION** et **OMNIS** : Claude prépare et programme les vidéos. Les deux comptes sont séparés : chacun a ses horaires, son style (OMNIS en habillage classique, ABRASION avec la charte des pubs RAW 2), ses vidéos, ses commentaires et son bilan.
+- **ABRASION** : Claude prépare et programme les pubs des plugins, avec la charte des pubs RAW 2.
+- **OMNIS** : la chaîne du compagnon IA. OMNIS fait ses vidéos, et Claude les relit, les monte et les publie (voir plus haut). Chaque compte a ses horaires, ses vidéos, ses commentaires et son bilan.
 - **Perso** : tes idées et tes montages. Claude ne prépare rien, il gère les réponses aux commentaires et la visibilité (titres et tags proposés, appliqués quand tu cliques).
 
 ## Préparation à l'avance

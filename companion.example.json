@@ -107,5 +107,10 @@
   "cloudEnabled": true,
   "cloudAsksPermission": true,
   "claudeModel": "claude-opus-5-5",
-  "claudeEffort": "medium"
+  "claudeEffort": "medium",
+  "contentStudio": true,
+  "contentPerDay": 2,
+  "contentVoice": "auto",
+  "contentWeb": true,
+  "contentBridge": ""
 }

@@ -11,6 +11,8 @@ const SET = () => path.join(app.getPath('userData'), 'reglages.json');
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i;
 const MODEL = 'claude-opus-5-5';
 const YT = require('./youtube.cjs');
+const TT = require('./tiktok.cjs');
+const PONT = require('./pont.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
@@ -33,10 +35,22 @@ function client() {
   /* sans clé enregistrée, le client lit la connexion « ant auth login » si elle existe */
   return key ? new Anthropic({ apiKey: key }) : new Anthropic();
 }
-async function askClaude({ prompt, images = [], schema = null }) {
+/* Vérification des faits sur le web (recherche côté Anthropic), en texte libre : la réponse structurée vient ensuite,
+   dans un second appel (les citations de la recherche ne se combinent pas avec une sortie JSON imposée). */
+async function research(c, prompt) {
+  const messages = [{ role: 'user', content: prompt }];
+  for (let i = 0; i < 4; i++) {
+    const msg = await c.messages.stream({ model: MODEL, max_tokens: 6000, messages, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }], output_config: { effort: 'medium' } }).finalMessage();
+    if (msg.stop_reason !== 'pause_turn') return msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+    messages.push({ role: 'assistant', content: msg.content }); /* la recherche a été mise en pause : on la laisse reprendre */
+  }
+  return '';
+}
+async function askClaude({ prompt, images = [], schema = null, web = null }) {
   let c; try { c = client(); } catch (e) { return { error: 'Aucune clé API Claude', code: 'no_key' }; }
   const content = [...images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: prompt }];
   try {
+    if (web) { const notes = await research(c, web).catch(e => { console.warn('recherche web', e.message); return ''; }); content[content.length - 1].text += `\n\n[Vérifications faites sur le web]\n${notes || 'aucune (recherche indisponible) : signale ce qui n\'a pas pu être vérifié.'}`; }
     const params = { model: MODEL, max_tokens: 16000, messages: [{ role: 'user', content }], output_config: { effort: 'medium' } };
     if (schema) params.output_config.format = { type: 'json_schema', schema };
     const msg = await c.messages.stream(params).finalMessage();
@@ -74,6 +88,7 @@ function listCaptures() { const s = readSet(); if (!s.watch || !fs.existsSync(s.
 const ACCS = ['abrasion', 'omnis', 'perso'];
 /* ancienne connexion unique → compte ABRASION (les pubs des plugins) */
 function migrateYt(s) { const y = s.yt; if (y && y.refresh) { y.accounts = y.accounts || {}; if (!y.accounts.abrasion) y.accounts.abrasion = { refresh: y.refresh, channel: y.channel || null }; delete y.refresh; delete y.channel; } return s; }
+function ttPublic(s) { const t = s.tt || {}, acc = t.accounts || {}; return { clientKey: t.clientKey || '', hasSecret: !!t.secret, auto: t.auto !== false, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].user || { title: 'compte connecté' } : null])) }; }
 function exportDir() { const s = readSet(); const d = s.watch ? path.join(s.watch, 'Montages') : path.join(app.getPath('videos'), 'Omnis Diffusion'); fs.mkdirSync(d, { recursive: true }); return d; }
 const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
@@ -123,14 +138,15 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto } }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, prep, ahead, login }) => {
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir() }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login }) => {
     const s = migrateYt(readSet());
     if (prep !== undefined) s.prep = !!prep; if (ahead !== undefined) s.ahead = Math.max(2, Math.min(14, +ahead || 2));
     if (login !== undefined) app.setLoginItemSettings({ openAtLogin: !!login });
     if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
     s.watch = watch; s.auto = !!auto;
     if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
+    if (tt) { s.tt = s.tt || {}; if (tt.clientKey !== undefined && tt.clientKey !== s.tt.clientKey) { s.tt.clientKey = tt.clientKey; delete s.tt.accounts; } if (tt.secret) s.tt.secret = enc(tt.secret); if (tt.auto !== undefined) s.tt.auto = !!tt.auto; }
     writeSet(s); startWatch(win); return true;
   });
   /* YouTube : les secrets restent chiffrés dans les réglages, la page ne les voit jamais */
@@ -146,6 +162,25 @@ app.whenReady().then(() => {
   ipcMain.handle('ytReply', wrap(o => YT.reply(ytCred(o.acc), o)));
   ipcMain.handle('ytStats', wrap(acc => YT.stats(ytCred(acc))));
   ipcMain.handle('ytUpdate', wrap(o => YT.update(ytCred(o.acc), o)));
+  /* TikTok : brouillons et chiffres ; le jeton de rafraîchissement change à chaque usage, il est réenregistré chiffré */
+  const ttCred = acc => { const t = readSet().tt || {}, a = (t.accounts || {})[acc || 'omnis']; if (!t.clientKey || !a || !a.refresh) throw Object.assign(new Error(`Le compte TikTok ${NAMES[acc] || acc} n'est pas connecté`), { code: 'auth' });
+    return { clientKey: t.clientKey, clientSecret: t.secret ? dec(t.secret) : '', refresh: dec(a.refresh), onRefresh: r => { const s = readSet(); if (s.tt && s.tt.accounts && s.tt.accounts[acc]) { s.tt.accounts[acc].refresh = enc(r); writeSet(s); } } }; };
+  ipcMain.handle('ttConnect', wrap(async acc => { if (!ACCS.includes(acc)) throw new Error('Compte inconnu'); const s = readSet(), t = s.tt || {}; if (!t.clientKey || !t.secret) throw new Error('Renseigne d\'abord la clé client et le secret de ton appli TikTok');
+    const r = await TT.connect({ clientKey: t.clientKey, clientSecret: dec(t.secret) });
+    const other = Object.entries(t.accounts || {}).find(([k, v]) => k !== acc && v.user && r.user && v.user.id === r.user.id); if (other) throw new Error(`Ce compte TikTok est déjà relié à ${NAMES[other[0]]}`);
+    t.accounts = t.accounts || {}; t.accounts[acc] = { refresh: enc(r.refresh), user: r.user, scopes: r.scopes }; s.tt = t; writeSet(s); return r.user; }));
+  ipcMain.handle('ttDisconnect', wrap(async acc => { const s = readSet(); if (s.tt && s.tt.accounts) delete s.tt.accounts[acc]; writeSet(s); return true; }));
+  ipcMain.handle('ttUpload', wrap(o => TT.upload(ttCred(o.acc), o)));
+  ipcMain.handle('ttStatus', wrap(o => TT.status(ttCred(o.acc), o.publishId)));
+  ipcMain.handle('ttStats', wrap(acc => TT.stats(ttCred(acc))));
+  /* pont avec OMNIS */
+  PONT.init(app.getPath('videos'), readSet().pont || null);
+  PONT.watch(id => win.webContents.send('pont', id));
+  ipcMain.handle('pontList', wrap(() => PONT.list()));
+  ipcMain.handle('pontRetour', wrap(o => PONT.retour(o.id, o.data)));
+  ipcMain.handle('pontDemande', wrap(async t => PONT.demande(t)));
+  ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
+  ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
   ipcMain.handle('listCaptures', () => listCaptures());
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });

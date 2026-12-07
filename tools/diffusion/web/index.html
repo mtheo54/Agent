@@ -116,6 +116,12 @@
 <p class="note">À chaque connexion, choisis dans Google la chaîne du compte concerné : une chaîne ne peut être reliée qu'à un seul compte.</p>
 <label class="fl">Visibilité des envois<select id="ytPriv"><option value="private">Privée (tu valides toi-même)</option><option value="unlisted">Non répertoriée</option><option value="public">Publique</option></select></label>
 <label class="chk"><input type="checkbox" id="ytAuto"> Programmer sur YouTube les vidéos préparées pour ABRASION et OMNIS, à l'heure de leur créneau (jamais sur ton compte perso)</label>
+<h4>TikTok (compte OMNIS)</h4>
+<p class="note">Crée une appli sur developers.tiktok.com (Login Kit pour ordinateur, Content Posting API, autorisations user.info.basic, video.upload, video.list ; adresse de retour http://127.0.0.1:*/callback/). Les vidéos arrivent dans les BROUILLONS TikTok : tu reçois une notification et tu touches « Publier », avec l'étiquette « contenu généré par IA ».</p>
+<label class="fl">Client key<input id="ttKey" autocomplete="off"></label>
+<label class="fl">Client secret<input type="password" id="ttSecret" placeholder="laisser vide pour garder celui enregistré" autocomplete="off"></label>
+<div class="ytaccs"><span class="row"><b>OMNIS</b><button class="nb" data-ttc="omnis">Connecter</button><span class="note" data-tts="omnis"></span></span></div>
+<label class="chk"><input type="checkbox" id="ttAuto"> Envoyer en brouillon TikTok les vidéos d'OMNIS montées, un quart d'heure avant leur créneau</label>
 <h4>Préparation à l'avance</h4>
 <label class="chk"><input type="checkbox" id="setPrep"> Préparer tout seul les vidéos des comptes ABRASION et OMNIS (vérifié à l'ouverture puis toutes les heures)</label>
 <label class="fl">Avance minimale (jours)<input type="number" id="setAhead" min="2" max="14" step="1"></label>
@@ -157,6 +163,7 @@
 <h2>Ce que Claude a appris</h2>
 <p class="lede">Chaque jour, Claude relit les commentaires et les statistiques de chaque compte. Ce qu'il en tire sert aux montages suivants, aux titres et aux réponses. Tu peux effacer une leçon d'un clic.</p>
 <div class="learn" id="learn"></div>
+<div class="ytc" id="omBox"><div class="bar"><b>Vidéos d'OMNIS</b><span class="sp"></span><button class="sm" id="omDir">Ouvrir le dossier</button><button class="sm" id="omRun">Relire maintenant</button></div><p class="note">OMNIS écrit ses vidéos tout seul (idée, script, voix). Claude les relit, corrige ce qui cloche en expliquant pourquoi, les monte et les publie ; OMNIS relit ces retours et les chiffres pour faire mieux la fois suivante.</p><div id="omList"></div></div>
 <div class="ytc" id="visBox" hidden><div class="bar"><b>Visibilité de ta chaîne perso</b><span class="sp"></span><button class="sm" id="visGo">Relire mes dernières vidéos</button></div><p class="note">Claude ne touche jamais au contenu : il propose un titre et des tags, tu appliques si ça te va.</p><div id="visList"></div></div>
 </div></section>
 

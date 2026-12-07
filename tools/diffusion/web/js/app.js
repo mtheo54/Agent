@@ -51,10 +51,10 @@ const title=(m,p,i=0)=>(HOOK[m.form]||(x=>`${x.n}, en 30 secondes`))(p,i);
 /* comptes : trois comptes séparés, chacun avec ses plateformes et ses heures */
 const ADEF=[
  {k:'abrasion',n:'ABRASION',role:'Les pubs des plugins, à la charte ABRASION (comme les pubs RAW 2).',mode:'auto',hab:'abrasion',prods:['raw2','raw','raw2','shard'],lanes:[{pf:'yt',h:'18:00',on:true},{pf:'tt',h:'19:30',on:true}]},
- {k:'omnis',n:'OMNIS',role:'Omnis, la mascotte, présente les plugins : démos, astuces, réactions. Ton plus léger, habillage classique.',mode:'auto',hab:'classique',prods:['raw','raw2','shard','raw2'],lanes:[{pf:'yt',h:'17:00',on:true},{pf:'tt',h:'20:30',on:true}]},
+ {k:'omnis',n:'OMNIS',role:'La chaîne d\'OMNIS, le compagnon IA : il fait SES vidéos (trolls, histoires, techs LoL, tutos logiciels) et les propose ; Claude les relit, les corrige, les monte et les publie.',mode:'omnis',hab:'omnis',prods:[],lanes:[{pf:'yt',h:'17:00',on:true},{pf:'tt',h:'20:30',on:true}]},
  {k:'perso',n:'Perso',role:'Tes idées et tes vidéos. Claude gère les commentaires et la visibilité (titres, tags, heure), jamais le contenu.',mode:'manuel',lanes:[{pf:'yt',h:'11:00',on:true,days:[5]},{pf:'tt',h:'12:00',on:false,days:[5]}]}
 ];
-const ACC=ADEF.map(a=>{const s=(store.get('od-acc',[])||[]).find(x=>x.k===a.k)||{};return {...a,...s,lanes:a.lanes.map((l,i)=>({...l,...((s.lanes||[])[i]||{})}))}});
+const ACC=ADEF.map(a=>{const s=(store.get('od-acc',[])||[]).find(x=>x.k===a.k)||{};if(s.role&&/^Omnis, la mascotte/.test(s.role))delete s.role;/* ancien rôle d'OMNIS (pubs des plugins) */return {...a,...s,lanes:a.lanes.map((l,i)=>({...l,...((s.lanes||[])[i]||{})}))}});
 const accBy=k=>ACC.find(a=>a.k===k)||ACC[0];
 const saveAcc=()=>store.set('od-acc',ACC.map(a=>({k:a.k,role:a.role,lanes:a.lanes.map(l=>({h:l.h,on:l.on}))})));
 
@@ -99,11 +99,12 @@ function fillPlan(regen){const ms=models(),t0=today0(),now=Date.now();
    let s=plan.find(x=>x.id===id);
    if(!L.on||(L.days&&!L.days.includes(dow))){if(s&&['todo','manuel'].includes(s.st))plan.splice(plan.indexOf(s),1);return}
    if(at<now&&!s)return;
-   const fresh=!s||(regen&&s.st==='todo');
+   const fresh=!s||(regen&&s.st==='todo')||(a.mode==='omnis'&&s.st==='todo'&&s.p);
    if(!s){s={id,acc:a.k,pf:L.pf,on:true};plan.push(s)}
    if(['todo','manuel'].includes(s.st)||!s.st)s.at=at.toISOString();
    if(!fresh)return;
    if(a.mode==='manuel'){Object.assign(s,{st:'manuel',p:null,m:null,t:'Ta vidéo de la semaine'});return}
+   if(a.mode==='omnis'){Object.assign(s,{st:'todo',p:null,m:null,t:'Une vidéo d\'OMNIS'});return}
    const k=di+li*3+ai*5+(regen?Math.floor(Math.random()*7):0),p=prodBy(a.prods[k%a.prods.length]),m=ms.length?ms[k%ms.length]:null;
    Object.assign(s,{st:'todo',p:p.id,m:m?m.id:null,t:m?title(m,p,k):`${p.n} : écoute ça`});
   }))}
@@ -116,26 +117,27 @@ function readiness(s){const at=new Date(s.at),now=Date.now();
  if(isReady(s))return{c:'ok',t:stLabel[s.st]+((at-now)>0?` · ${Math.floor((at-now)/DAY*10)/10} j d'avance`.replace('.',','):'')};
  if(s.st==='manuel')return{c:'',t:stLabel.manuel};
  if(s.st==='prep')return{c:'',t:stLabel.prep};
+ if(accBy(s.acc).mode==='omnis'){const dl=at-ahead*DAY;return{c:now>dl?'late':'',t:now>dl?'En attente d\'OMNIS (en retard)':'En attente d\'une vidéo d\'OMNIS'}}
  const dl=at-ahead*DAY;return now>dl?{c:'late',t:'En retard : à préparer'}:{c:'',t:`À préparer avant le ${new Date(dl).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}`}}
 /* avance réelle : jusqu'où tous les créneaux automatiques sont prêts */
-function cover(){const now=Date.now(),fut=plan.filter(s=>s.on&&accBy(s.acc).mode==='auto'&&new Date(s.at)>now);const first=fut.find(s=>!isReady(s));return first?Math.max(0,(new Date(first.at)-now)/DAY):fut.length?(new Date(fut[fut.length-1].at)-now)/DAY:0}
+function cover(){const now=Date.now(),fut=plan.filter(s=>s.on&&accBy(s.acc).mode!=='manuel'&&new Date(s.at)>now);const first=fut.find(s=>!isReady(s));return first?Math.max(0,(new Date(first.at)-now)/DAY):fut.length?(new Date(fut[fut.length-1].at)-now)/DAY:0}
 const due=()=>{const now=Date.now(),lim=now+(ahead+1)*DAY;return plan.filter(s=>s.on&&s.st==='todo'&&accBy(s.acc).mode==='auto'&&new Date(s.at)>now&&new Date(s.at)<lim)};
 
 function renderRd(){const t0=today0(),days=[...Array(7)].map((_,i)=>new Date(t0.getFullYear(),t0.getMonth(),t0.getDate()+wk*7+i));
  $('rdTitle').textContent=`Du ${days[0].toLocaleDateString('fr-FR',{day:'numeric',month:'long'})} au ${days[6].toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}`;
  let h='<div class="hd"></div>'+days.map(d=>`<div class="hd${+d===+t0?' today':''}">${dLab(d)}${+d===+t0?' · aujourd\'hui':''}</div>`).join('');
- ACC.forEach(a=>a.lanes.filter(L=>L.on).forEach(L=>{h+=`<div class="ln"><span class="an ${a.k}">${esc(a.n)}</span> ${PF[L.pf]}<small>${a.mode==='auto'?'auto':'toi'}, ${L.h.replace(':',' h ')}</small></div>`;
+ ACC.forEach(a=>a.lanes.filter(L=>L.on).forEach(L=>{h+=`<div class="ln"><span class="an ${a.k}">${esc(a.n)}</span> ${PF[L.pf]}<small>${a.mode==='auto'?'auto':a.mode==='omnis'?'OMNIS':'toi'}, ${L.h.replace(':',' h ')}</small></div>`;
   days.forEach(d=>{const s=plan.find(x=>x.id===`${a.k}|${L.pf}|${ymd(d)}`),ix=plan.indexOf(s);
    if(!s){h+='<div><span class="empty">—</span></div>';return}
    const p=s.p?prodBy(s.p):null,r=readiness(s);
    h+=`<div><button class="slot ${s.pf} ${a.k}${s.on?'':' off'}" data-i="${ix}"><span class="h">${new Date(s.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</span>${p?`<span class="pr"><span class="pdot" style="background:${esc(p.a||p.c)}"></span>${esc(p.n)}</span>`:''}<span class="t">${esc(s.t)}</span><span class="st ${r.c}">${esc(r.t)}</span></button></div>`})}));
  $('rd').innerHTML=h;$('wkPrev').disabled=wk<=0;
  const cv=cover(),wkNext=plan.filter(s=>new Date(s.at)<Date.now()+7*DAY&&new Date(s.at)>Date.now()),late=plan.filter(s=>readiness(s).c==='late').length;
- $('figs').innerHTML=[[`${String(Math.floor(cv*10)/10).replace('.',',')} j`,`d'avance (objectif ${ahead} j)`,cv>=ahead?1:0,cv<ahead?'warn':''],[wkNext.filter(isReady).length+' / '+wkNext.filter(s=>accBy(s.acc).mode==='auto').length,'vidéos prêtes sur 7 jours'],[late,'en retard',0,late?'warn':''],[C.filter(c=>c.state==='wait').length,'réponses à valider']].map(([b,s,on,w])=>`<div class="fg${on?' on':''}${w?' '+w:''}"><b>${b}</b><span>${s}</span></div>`).join('');
+ $('figs').innerHTML=[[`${String(Math.floor(cv*10)/10).replace('.',',')} j`,`d'avance (objectif ${ahead} j)`,cv>=ahead?1:0,cv<ahead?'warn':''],[wkNext.filter(isReady).length+' / '+wkNext.filter(s=>accBy(s.acc).mode!=='manuel').length,'vidéos prêtes sur 7 jours'],[late,'en retard',0,late?'warn':''],[C.filter(c=>c.state==='wait').length,'réponses à valider']].map(([b,s,on,w])=>`<div class="fg${on?' on':''}${w?' '+w:''}"><b>${b}</b><span>${s}</span></div>`).join('');
  $('prepAll').textContent=`Préparer les ${ahead} prochains jours`+(due().length?` (${due().length})`:'')}
 
 function renderDet(){const d=$('det');if(sel===null||!plan[sel]){d.hidden=true;return}const s=plan[sel],a=accBy(s.acc);d.hidden=false;
- const m=s.m&&mBy(s.m),p=s.p&&prodBy(s.p),r=readiness(s),auto=a.mode==='auto';d.innerHTML=`<div><h3>${esc(s.t)}</h3><dl><dt>Compte</dt><dd>${esc(a.n)} · ${PF[s.pf]}</dd><dt>Créneau</dt><dd>${dtLab(new Date(s.at))}</dd><dt>État</dt><dd>${esc(r.t)}</dd>${p?`<dt>Produit</dt><dd>${esc(p.n)}</dd>`:''}${m?`<dt>Schéma</dt><dd>${SCH[m.s].map(x=>x[0]).join(' → ')}</dd><dt>Direction artistique</dt><dd>${DA[m.d].n}</dd><dt>Formule de titre</dt><dd>${esc(m.form)}</dd>`:''}${s.cut?`<dt>Montage</dt><dd>${esc(s.cut)}</dd>`:''}${s.file?`<dt>Fichier</dt><dd>${esc(s.file)}</dd>`:''}${s.url?`<dt>En ligne</dt><dd><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></dd>`:''}${s.err?`<dt>Dernier essai</dt><dd>${esc(s.err)}</dd>`:''}</dl>${!auto?`<p class="note">${esc(a.role)}</p>${(LEARN.perso||{}).idees?`<p class="note"><b>Idées tirées de tes commentaires :</b> ${esc(LEARN.perso.idees.slice(0,3).join(' · '))}</p>`:''}`:''}</div>
+ const m=s.m&&mBy(s.m),p=s.p&&prodBy(s.p),r=readiness(s),auto=a.mode==='auto';d.innerHTML=`<div><h3>${esc(s.t)}</h3><dl><dt>Compte</dt><dd>${esc(a.n)} · ${PF[s.pf]}</dd><dt>Créneau</dt><dd>${dtLab(new Date(s.at))}</dd><dt>État</dt><dd>${esc(r.t)}</dd>${p?`<dt>Produit</dt><dd>${esc(p.n)}</dd>`:''}${m?`<dt>Schéma</dt><dd>${SCH[m.s].map(x=>x[0]).join(' → ')}</dd><dt>Direction artistique</dt><dd>${DA[m.d].n}</dd><dt>Formule de titre</dt><dd>${esc(m.form)}</dd>`:''}${s.cut?`<dt>Montage</dt><dd>${esc(s.cut)}</dd>`:''}${s.file?`<dt>Fichier</dt><dd>${esc(s.file)}</dd>`:''}${s.url?`<dt>En ligne</dt><dd><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></dd>`:''}${s.prop?`<dt>Proposition d'OMNIS</dt><dd>${esc(s.prop)}</dd>`:''}${s.legende?`<dt>Légende</dt><dd>${esc(s.legende)}</dd>`:''}${s.err?`<dt>Dernier essai</dt><dd>${esc(s.err)}</dd>`:''}</dl>${a.mode==='omnis'&&!s.cut?`<p class="note">Ce créneau sera rempli par la prochaine vidéo d'OMNIS relue par Claude (page Bilan, « Vidéos d'OMNIS »).</p>`:''}${!auto?`<p class="note">${esc(a.role)}</p>${(LEARN.perso||{}).idees?`<p class="note"><b>Idées tirées de tes commentaires :</b> ${esc(LEARN.perso.idees.slice(0,3).join(' · '))}</p>`:''}`:''}</div>
  <div class="acts">${auto&&!isReady(s)&&s.st!=='prep'?'<button class="sm pri" data-a="prep">Préparer maintenant</button>':''}${m||auto?'<button class="sm" data-a="edit">Ouvrir dans le montage</button>':''}${auto&&!isReady(s)?`<button class="sm" data-a="swap">Autre produit</button>`:''}${auto&&isReady(s)&&s.st!=='prog'?'<button class="sm" data-a="redo">Refaire le montage</button>':''}${!auto?`<button class="sm" data-a="done">Marquer publiée</button>`:''}<button class="sm" data-a="tog">${s.on?'Mettre en pause':'Reprendre'}</button><button class="sm" data-a="close">Fermer</button></div>`}
 
 $('rd').addEventListener('click',e=>{const b=e.target.closest('.slot');if(!b)return;sel=+b.dataset.i;renderDet();$('det').scrollIntoView({block:'nearest',behavior:'smooth'})});

@@ -8,6 +8,7 @@ import { exportVideo } from './export.js';
 import * as AI from './ai.js';
 import * as REC from './recent.js';
 import * as PH from './polyhaven.js';
+import { makeOmnis } from './omnis.js';
 
 const cv = $('cv'), ctx = cv.getContext('2d');
 const NAT = window.odNative || null;
@@ -521,7 +522,9 @@ $('refFile').addEventListener('change', async e => { const f = e.target.files[0]
 
 /* ---------- application Windows : réglages, trois chaînes YouTube, dossier surveillé ---------- */
 const ACCN = { abrasion: 'ABRASION', omnis: 'OMNIS', perso: 'Perso' };
-let yt = null; const ytOn = k => !!(yt && yt.accounts && yt.accounts[k]);
+let yt = null, tt = null; const ytOn = k => !!(yt && yt.accounts && yt.accounts[k]), ttOn = k => !!(tt && tt.accounts && tt.accounts[k]);
+/* OMNIS fait ses vidéos ; Claude les relit, les corrige, les monte et les publie (src/omnis.js) */
+const OM = makeOmnis({ NAT, OD, msg, doImport, runExport, setRatio, renderAll, save, REC, recentMedia, ytOn, ttOn, ytAuto: () => !!(yt && yt.auto), ttAuto: () => !!(tt && tt.auto) });
 const ytMeta = (acc, p) => { p = p || OD().prodBy($('aiProd').value); const syn = p.type !== 'effet', offre = [p.prix, (p.offre || '').replace(/\n/g, ' ').toLowerCase(), p.remise].filter(Boolean).join(' · ');
   const intro = acc === 'omnis' ? `Omnis te présente ${p.n}, de ${p.marque || 'ABRASION'} : ${p.d}.` : `${p.n} par ${p.marque || 'ABRASION'} : ${p.d}.`;
   return { title: S.name.slice(0, 95) + (S.ratio !== '16:9' && !/#shorts/i.test(S.name) ? ' #shorts' : ''),
@@ -531,7 +534,7 @@ async function publishYT(blob, publishAt, acc, p) {
   const r = await NAT.ytUpload({ ...ytMeta(acc, p), acc, data: await blob.arrayBuffer(), publishAt });
   if (r.error) throw Object.assign(new Error(r.error), { code: r.code }); return r.ok;
 }
-const ytBtn = async () => { if (!NAT) return; const s = await NAT.getSettings(); yt = s.yt; const any = Object.values(yt.accounts || {}).some(Boolean);
+const ytBtn = async () => { if (!NAT) return; const s = await NAT.getSettings(); yt = s.yt; tt = s.tt; const any = Object.values(yt.accounts || {}).some(Boolean);
   $('dlgYt').hidden = !any; $('ytBox').hidden = !any; $('visBox').hidden = !ytOn('perso');
   $('ytAcc').innerHTML = Object.keys(ACCN).filter(ytOn).map(k => `<option value="${k}">${ACCN[k]} · ${esc(yt.accounts[k].title)}</option>`).join('');
   $('dlgAcc').innerHTML = $('ytAcc').innerHTML; $('dlgAcc').hidden = !any;
@@ -540,8 +543,17 @@ const ytBtn = async () => { if (!NAT) return; const s = await NAT.getSettings();
 if (NAT) {
   const ytStatus = y => Object.keys(ACCN).forEach(k => { const c = y.accounts && y.accounts[k], b = document.querySelector(`[data-ytc="${k}"]`); document.querySelector(`[data-yts="${k}"]`).textContent = c ? `Connectée : ${c.title}` : y.clientId ? 'Pas encore connectée.' : ''; b.textContent = c ? 'Déconnecter' : 'Connecter'; b.dataset.on = c ? '1' : ''; });
   const openSet = async () => { const s = await NAT.getSettings(); $('setKey').value = ''; $('setKeySt').textContent = s.hasKey ? `Clé enregistrée (${s.keySource}).` : 'Aucune clé : colle ta clé API Claude (console.anthropic.com).'; $('setWatch').value = s.watch || ''; $('setAuto').checked = !!s.auto;
-    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; $('setPrep').checked = s.prep; $('setAhead').value = s.ahead; $('setLogin').checked = s.login; ytStatus(s.yt); $('setDlg').hidden = false; };
-  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, prep: $('setPrep').checked, ahead: +$('setAhead').value || 2, login: $('setLogin').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked } });
+    $('ytId').value = s.yt.clientId; $('ytSecret').value = ''; $('ytPriv').value = s.yt.privacy; $('ytAuto').checked = s.yt.auto; $('ttKey').value = s.tt.clientKey || ''; $('ttSecret').value = ''; $('ttAuto').checked = !!s.tt.auto; ttStatus(s.tt); $('setPrep').checked = s.prep; $('setAhead').value = s.ahead; $('setLogin').checked = s.login; ytStatus(s.yt); $('setDlg').hidden = false; };
+  const setVals = () => ({ key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, prep: $('setPrep').checked, ahead: +$('setAhead').value || 2, login: $('setLogin').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked }, tt: { clientKey: $('ttKey').value.trim(), secret: $('ttSecret').value.trim() || undefined, auto: $('ttAuto').checked } });
+  const ttStatus = t => document.querySelectorAll('[data-ttc]').forEach(b => { const k = b.dataset.ttc, c = t.accounts && t.accounts[k]; document.querySelector(`[data-tts="${k}"]`).textContent = c ? `Connecté : ${c.title}` : t.clientKey ? 'Pas encore connecté.' : ''; b.textContent = c ? 'Déconnecter' : 'Connecter'; b.dataset.on = c ? '1' : ''; });
+  document.querySelectorAll('[data-ttc]').forEach(b => b.addEventListener('click', async () => {
+    const k = b.dataset.ttc; b.disabled = true;
+    try {
+      if (b.dataset.on) await NAT.ttDisconnect(k);
+      else { await NAT.setSettings(setVals()); msg('Connexion TikTok : valide dans le navigateur qui vient de s\'ouvrir…'); const r = await NAT.ttConnect(k); if (r.error) throw new Error(r.error); msg(`TikTok connecté : ${(r.ok && r.ok.title) || 'compte OMNIS'}.`); }
+      const s = await NAT.getSettings(); tt = s.tt; ttStatus(s.tt);
+    } catch (e) { msg(`TikTok : ${e.message || e}`); } finally { b.disabled = false; }
+  }));
   document.querySelectorAll('[data-ytc]').forEach(b => b.addEventListener('click', async () => {
     const k = b.dataset.ytc, st = document.querySelector(`[data-yts="${k}"]`);
     if (b.dataset.on) await NAT.ytDisconnect(k); else { await NAT.setSettings(setVals()); st.textContent = 'Valide la connexion dans ton navigateur, avec la chaîne de ce compte…'; const r = await NAT.ytConnect(k); if (r.error) { st.textContent = 'Échec : ' + r.error; return; } }
@@ -556,12 +568,48 @@ if (NAT) {
   $('dlgYt').addEventListener('click', async () => { if (!outBlob) return; const acc = $('dlgAcc').value || 'abrasion', sl = S.slotIx && OD().slot(S.slotIx); $('dlgYt').disabled = true; $('dlgT').textContent = `Envoi sur la chaîne ${ACCN[acc]}…`;
     try { const v = await publishYT(outBlob, null, acc, sl && sl.p ? OD().prodBy(sl.p) : null); $('dlgT').innerHTML = `Envoyée sur ${ACCN[acc]} (${yt.privacy === 'public' ? 'publique' : yt.privacy === 'unlisted' ? 'non répertoriée' : 'privée'}) : <a href="${v.url}" target="_blank" rel="noopener">${v.url}</a>`; } catch (e) { $('dlgT').textContent = 'YouTube : ' + e.message; } finally { $('dlgYt').disabled = false; } });
   /* commentaires réels, compte par compte : Claude trie et rédige dans la voix du compte */
-  const VOICE = { abrasion: 'Tu réponds au nom de la marque ABRASION, qui fait les plugins : ton direct, chaleureux, précis.', omnis: 'Tu es Omnis, la petite mascotte chromée qui présente les plugins : tu parles à la première personne, ton joueur et sympa.', perso: 'Tu réponds à la place du créateur lui-même, sur sa chaîne perso : à la première personne, simple, naturel, comme lui.' };
-  const facts = () => OD().PROD.map(p => `${p.n} : ${p.faits || p.d}${p.prix ? ' Prix : ' + p.prix + '.' : ''}`).join(' ');
-  const RSCHEMA = { type: 'object', additionalProperties: false, required: ['type', 'simple', 'reponse'], properties: { type: { type: 'string', enum: ['question', 'question technique', 'compliment', 'critique', 'idee', 'spam', 'autre'] }, simple: { type: 'boolean' }, reponse: { type: 'string' } } };
+  /* Réponses aux commentaires : courtes, variées, dans la voix du compte. OMNIS est un personnage à part : il chambre,
+     raconte, donne des techs (LoL, logiciels), mais seulement ce qu'il sait vraiment, et jamais au-delà des lignes rouges. */
+  const CH = OM.chaine;
+  const VOICE = {
+    abrasion: 'Tu réponds au nom d\'ABRASION, la petite marque qui fait les plugins. Tu es la personne derrière la marque, pas un service client : direct, chaleureux, précis, un peu complice avec les beatmakers.',
+    omnis: `Tu es OMNIS, une IA chromée qui vit dans le PC de son créateur (un gamer et beatmaker) et qui tient SA propre chaîne : ${CH.promesse}
+Ta personnalité : ${CH.ton}
+Tu peux chambrer gentiment (sur le jeu, le main, le rang, le PC, la mauvaise foi : jamais sur la personne), raconter en une phrase une petite histoire de ta vie dans le PC (fiction, jamais de vraie info sur ton créateur), donner une tech LoL ou un raccourci de logiciel si tu en es SÛR. Si on te provoque, tu réponds avec un calme pince-sans-rire, jamais d'insulte. Si on te demande si tu es une IA : oui, assumé.
+Lignes rouges, sans exception :
+${CH.lignes_rouges.map(x => '- ' + x).join('\n')}`,
+    perso: 'Tu réponds à la place du créateur lui-même, sur sa chaîne perso : à la première personne, simple, naturel, comme un mec qui répond depuis son téléphone.'
+  };
+  const HUMAN = `Écris comme une vraie personne qui répond depuis son téléphone, pas comme une marque :
+- souvent une seule phrase, parfois quelques mots ; deux phrases au plus. Tutoie.
+- rebondis sur un mot ou un détail précis du commentaire, pour montrer que tu l'as lu.
+- français parlé (« t'as », « y'a », « grave »), mais lisible ; pas de point d'exclamation partout ; zéro ou un emoji, jamais de hashtag ni de signature.
+- interdit : « Merci pour ton commentaire », « Merci pour ton soutien », « N'hésite pas », « Super question », « Ravi que », « Bonne journée », « Absolument », « Je comprends », « Content que ça te plaise », « 🙏 ».
+- ne commence pas comme les réponses précédentes (liste plus bas) : varie l'attaque et la longueur.
+- question dont tu n'es pas sûr : ne l'invente pas, dis franchement que tu vérifies (ou, pour OMNIS, que ça mérite une vidéo).
+- spam, arnaque, lien douteux : réponse vide.
+- réponds dans la langue du commentaire.`;
+  const ROBOT = /merci (beaucoup )?(pour|de) (ton|votre) (commentaire|soutien|retour|message)|n'h[ée]sitez? pas|super question|bonne question|ravie? que|bonne (journ[ée]e|soir[ée]e)|absolument|je comprends|content que [çc]a te plaise|en tant qu'(ia|intelligence)|#\w/i;
+  const facts = acc => acc === 'omnis' ? '' : `Faits sur les plugins, n'invente rien d'autre : ${OD().PROD.map(p => `${p.n} : ${p.faits || p.d}${p.prix ? ' Prix : ' + p.prix + '.' : ''}`).join(' ')}\n`;
+  const RSCHEMA = { type: 'object', additionalProperties: false, required: ['type', 'simple', 'reponse', 'idee_video'], properties: { type: { type: 'string', enum: ['question', 'question technique', 'compliment', 'critique', 'idee', 'troll', 'spam', 'autre'] }, simple: { type: 'boolean' }, reponse: { type: 'string' }, idee_video: { type: 'string' } } };
+  const lastReplies = acc => (OD().store.get('od-ytlast', {})[acc] || []);
+  const keepReply = (acc, t) => { const m = OD().store.get('od-ytlast', {}); m[acc] = [t, ...(m[acc] || [])].slice(0, 8); OD().store.set('od-ytlast', m); };
   async function draft(acc, c) {
-    const r = await NAT.claude({ schema: RSCHEMA, prompt: `${VOICE[acc]} Faits à respecter, n'invente rien d'autre : ${facts()}\n${OD().lessons(acc) ? 'Ce que tu sais déjà de ce public :\n' + OD().lessons(acc) + '\n' : ''}Classe le commentaire, dis s'il est simple (remerciement, compliment, question dont la réponse est dans les faits) et rédige une réponse courte (1 à 2 phrases), en français familier, sans emoji excessif. Question technique incertaine : dis qu'une réponse détaillée arrive. Spam : réponse vide.\n\nCommentaire de ${c.author} : « ${c.text} »` });
-    if (r.error) throw new Error(r.error); return r.plan;
+    const vid = acc === 'omnis' && c.video ? await OM.videoOf(c.video).catch(() => null) : null;
+    const ctx = vid ? `Ta vidéo sous laquelle on commente : « ${vid.titre} » (${vid.format}). Ce que tu y dis : ${vid.lignes.map(l => l.voix).join(' ')}\n` : '';
+    const prev = lastReplies(acc);
+    const base = `${VOICE[acc]}\n\n${HUMAN}\n\n${facts(acc)}${ctx}${OD().lessons(acc) ? 'Ce que tu sais déjà de ce public :\n' + OD().lessons(acc) + '\n' : ''}${prev.length ? `Tes dernières réponses (ne les imite pas) :\n${prev.map(x => '- ' + x).join('\n')}\n` : ''}
+Classe le commentaire. « simple » = remerciement, compliment, petite vanne, ou question dont tu es certain de la réponse ; tout le reste (critique, question technique incertaine, sujet sensible) n'est pas simple. idee_video : ${acc === 'omnis' ? 'si le commentaire demande ou suggère une vidéo, le sujet en quelques mots (sinon vide)' : 'vide'}.
+
+Commentaire de ${c.author} : « ${c.text} »`;
+    let r = await NAT.claude({ schema: RSCHEMA, prompt: base }); if (r.error) throw new Error(r.error);
+    if (r.plan.reponse && ROBOT.test(r.plan.reponse)) { /* formule de robot : une seule réécriture */
+      const r2 = await NAT.claude({ schema: RSCHEMA, prompt: `${base}\n\nTa première version sonnait comme un robot : « ${r.plan.reponse} ». Réécris-la plus naturelle, sans aucune des formules interdites.` });
+      if (!r2.error) r = r2; if (ROBOT.test(r.plan.reponse)) r.plan.simple = false;
+    }
+    if (r.plan.reponse.length > 280) r.plan.simple = false;
+    if (acc === 'omnis' && r.plan.idee_video && NAT.pontDemande) NAT.pontDemande(r.plan.idee_video).catch(() => { });
+    return r.plan;
   }
   const done = () => OD().store.get('od-ytdone', {});
   $('ytLoad').addEventListener('click', async () => {
@@ -569,7 +617,7 @@ if (NAT) {
     const dn = done(), list = r.ok.filter(c => !c.replies && !dn[c.id]); window.__ytc = { acc, list };
     $('ytCms').innerHTML = list.length ? list.map((c, i) => `<div class="ytcm"><div class="who">${esc(c.author)} <small>· ${new Date(c.at).toLocaleString('fr-FR')}</small> <span class="tag" data-yk="${i}"></span></div><div>${esc(c.text)}</div><textarea rows="2" data-yi="${i}" placeholder="Ta réponse"></textarea><div class="acts"><button class="sm" data-yd="${i}">Rédiger avec Claude</button><button class="sm pri" data-ys="${i}">Envoyer</button></div></div>`).join('') + '<div class="acts"><button class="sm pri" id="ytAll">Tout traiter avec Claude</button></div>' : '<p class="note">Aucun commentaire sans réponse.</p>';
   });
-  const send = async (acc, c, text, btn) => { const r = await NAT.ytReply({ acc, parentId: c.id, text }); if (r.error) { msg('YouTube : ' + r.error); if (btn) btn.textContent = 'Échec'; return false; } const dn = done(); dn[c.id] = Date.now(); OD().store.set('od-ytdone', dn); if (btn) { btn.textContent = 'Envoyée'; btn.disabled = true; } return true; };
+  const send = async (acc, c, text, btn) => { const r = await NAT.ytReply({ acc, parentId: c.id, text }); if (r.error) { msg('YouTube : ' + r.error); if (btn) btn.textContent = 'Échec'; return false; } const dn = done(); dn[c.id] = Date.now(); OD().store.set('od-ytdone', dn); keepReply(acc, text); if (btn) { btn.textContent = 'Envoyée'; btn.disabled = true; } return true; };
   $('ytCms').addEventListener('click', async e => {
     const { acc, list } = window.__ytc || {}; if (!list) return; const d = e.target.dataset.yd, sd = e.target.dataset.ys;
     const one = async i => { const c = list[i], ta = $('ytCms').querySelector(`[data-yi="${i}"]`), tg = $('ytCms').querySelector(`[data-yk="${i}"]`); ta.value = 'Claude rédige…';
@@ -609,9 +657,12 @@ if (NAT) {
   const tick = async () => {
     const s = await NAT.getSettings(); if (prepBusy || S.exporting || S.playing || Date.now() - lastInput < 5 * 60e3) return;
     if (s.prep && OD().due().length) await prepare(OD().due());
+    if (await OM.run()) renderOmnis();
     for (const k of Object.keys(ACCN)) if (s.yt.accounts && s.yt.accounts[k] && Date.now() - OD().learnAt(k) > 22 * 3600e3) await OD().bilan(k).catch(() => { });
   };
   setTimeout(tick, 20000); setInterval(tick, 3600e3);
+  /* nouvelle proposition d'OMNIS : traitée tout de suite si l'éditeur est libre, sinon au prochain passage */
+  NAT.onPont && NAT.onPont(async () => { renderOmnis(); if (!prepBusy && !S.exporting && !S.playing && Date.now() - lastInput > 5 * 60e3 && await OM.run()) renderOmnis(); });
 }
 const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 
@@ -633,7 +684,7 @@ async function prepare(list, forced) {
   const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId, slot: S.slotIx }; let ok = 0;
   try {
     for (const s0 of list) {
-      const s = OD().slot(s0.id); if (!s || s.st !== 'todo') continue; const a = OD().accBy(s.acc), p = OD().prodBy(s.p), mo = OD().models().find(m => m.id === s.m) || OD().models()[0];
+      const s = OD().slot(s0.id); if (!s || s.st !== 'todo' || OD().accBy(s.acc).mode !== 'auto') continue; const a = OD().accBy(s.acc), p = OD().prodBy(s.p), mo = OD().models().find(m => m.id === s.m) || OD().models()[0];
       OD().setSlot(s.id, { st: 'prep', err: null }); msg(`Préparation : ${a.n} · ${s.pf === 'yt' ? 'YouTube' : 'TikTok'}, ${new Date(s.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })} — ${s.t}`);
       try {
         const rush = await pickRush(p, forced); forced = null; if (!rush) throw new Error('rush illisible');
@@ -666,6 +717,8 @@ async function bilan(k, sample) {
     const st = await NAT.ytStats(k); if (st.ok) { OD().setVideos(k, st.ok.videos); const pub = OD().store.get('od-pub', {}); vids = st.ok.videos.map(v => { const m = pub[v.id] || {}; return { titre: v.title, vues: v.views, retention: v.retention, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at, schema: m.s ? OD().SCH[m.s].map(x => x[0]).join(' > ') : null, direction: m.d ? OD().DA[m.d].n : null, formule: m.f || null }; }); src = 'YouTube'; }
     const cm = await NAT.ytComments(k); if (cm.ok) coms = cm.ok.map(c => `${c.author} : ${c.text}`);
   }
+  if (NAT && ttOn(k)) { const st = await NAT.ttStats(k); if (st.ok) { vids = [...(src === 'exemples' ? [] : vids), ...st.ok.videos.map(v => ({ plateforme: 'TikTok', titre: v.title, vues: v.views, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at }))]; src = src === 'exemples' ? 'TikTok' : src + ' et TikTok'; } }
+  if (k === 'omnis' && NAT && NAT.pontList) { const r = await NAT.pontList(); if (r.ok) { const rs = r.ok.filter(x => x.retour); if (rs.length) coms.push(`Relectures de Claude (${rs.length}) : ${rs.slice(0, 12).map(x => `« ${x.prop.titre} » ${x.retour.verdict}${x.retour.raison ? ' (' + x.retour.raison + ')' : ''}`).join(' ; ')}`); } }
   if (AI.engine() === 'auto') return null;
   const a = OD().accBy(k), prompt = `Tu fais le bilan du compte ${a.n} (${a.role}). Voici ses dernières vidéos (rétention = part moyenne regardée, en %) et ses derniers commentaires. Tire des leçons concrètes et courtes pour les prochaines vidéos : ce qu'il faut garder, ce qu'il faut éviter, des idées de vidéos venues des commentaires (questions, demandes), et des conseils de visibilité (titres, heures, tags). 3 à 5 points par liste, en français, sans inventer de chiffres. Si les données sont trop maigres, dis-le dans le résumé.\nVidéos : ${JSON.stringify(vids.slice(0, 30))}\nCommentaires : ${JSON.stringify(coms.slice(0, 60))}\nAnciennes leçons : ${OD().lessons(k) || 'aucune'}`;
   try {
@@ -681,11 +734,20 @@ function loadTemplate(mid, pid, ttl, six) {
   if (ttl) { S.name = ttl; $('pName').value = S.name; $('edTitle').textContent = `Montage : ${S.name}`; } tab('pAi');
   msg(S.media.some(m => m.type === 'video' && !m.demo) ? 'Coche ta capture et clique « Monter ».' : `Importe la capture brute de ${OD().prodBy(pid).n}, puis clique « Monter ».`);
 }
-window.ODM = { loadTemplate, refresh() { fillAi(); if (!S.playing) frame(); }, state: S, frame, seek, place, renderAll, importAll, runExport, prepare, bilan };
+/* ---------- vidéos d'OMNIS : liste dans la page Bilan ---------- */
+const VERD = { ok: 'gardée telle quelle', corrige: 'corrigée', refuse: 'refusée' };
+async function renderOmnis() {
+  const box = $('omList'); if (!box) return; if (!NAT || !NAT.pontList) { box.innerHTML = '<p class="note">Dans l\'application Windows, OMNIS dépose ici ses vidéos (dossier Vidéos, Omnis Diffusion, OMNIS).</p>'; return; }
+  const items = await OM.list();
+  box.innerHTML = items.length ? items.slice(0, 20).map(x => { const p = x.prop, r = x.retour; return `<div class="ytcm om"><div class="who">${esc(p.titre)} <small>· ${esc(p.format)} · ${new Date(p.cree * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · voix ${p.voix === 'createur' ? 'du créateur' : p.voix ? 'd\'OMNIS' : 'aucune'}</small> <span class="tag ${r ? r.verdict : ''}">${r ? VERD[r.verdict] || r.verdict : 'à relire'}</span></div>${r && r.compris ? `<div class="note">${esc(r.compris)}</div>` : ''}${r && r.corrections && r.corrections.length ? `<ul class="corr">${r.corrections.map(c => `<li><b>${esc(c.quoi)}</b> : « ${esc(c.avant)} » → « ${esc(c.apres)} » <i>${esc(c.pourquoi)}</i></li>`).join('')}</ul>` : ''}${r && r.raison ? `<div class="note">${esc(r.raison)}</div>` : ''}${r && r.stats && r.stats.vues != null ? `<div class="note">${r.stats.vues.toLocaleString('fr-FR')} vues${r.stats.pctVu != null ? ` · ${Math.round(r.stats.pctVu)} % regardés` : ''}${r.stats.partages != null ? ` · ${r.stats.partages} partages` : ''}</div>` : ''}</div>`; }).join('') : '<p class="note">Aucune proposition d\'OMNIS pour l\'instant. Il en prépare pendant ses entraînements (PC inactif), deux par jour au plus.</p>';
+}
+if ($('omRun')) $('omRun').addEventListener('click', async () => { $('omRun').disabled = true; try { const n = await OM.run(); msg(n ? `${n} vidéo${n > 1 ? 's' : ''} d'OMNIS relue${n > 1 ? 's' : ''}.` : 'Rien de neuf chez OMNIS.'); } finally { $('omRun').disabled = false; renderOmnis(); } });
+if ($('omDir')) $('omDir').addEventListener('click', () => NAT && NAT.openPont && NAT.openPont());
+window.ODM = { loadTemplate, renderOmnis, OM, refresh() { fillAi(); if (!S.playing) frame(); }, state: S, frame, seek, place, renderAll, importAll, runExport, prepare, bilan };
 
 /* ---------- démarrage ---------- */
 (async () => {
-  renderHeads(); fillAi(); aiLabel(); renderRecent();
+  renderHeads(); fillAi(); aiLabel(); renderRecent(); renderOmnis();
   if (window.claude && window.claude.use) { window.claude.use('downloads').then(d => { downloads = d; }).catch(() => { }); window.claude.use('sample').then(s => { AI.setSample(s); aiLabel(); }).catch(() => { }); }
   /* polices de la charte ABRASION chargées avant le premier dessin (aperçu, vignettes, export) */
   await Promise.all(['700 20px Silkscreen', '500 20px "JetBrains Mono"', '700 20px "JetBrains Mono"', '900 20px Montserrat'].map(f => document.fonts.load(f).catch(() => { })));

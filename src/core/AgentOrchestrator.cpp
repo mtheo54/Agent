@@ -9,6 +9,7 @@
 #include "modules/AeScript.hpp"
 #include "modules/ChordScript.hpp"
 #include "modules/VoiceoverWords.hpp"
+#include "modules/ContentStudio.hpp"
 
 #include <objbase.h>
 #include <shellapi.h>
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <cstring>
 #include <cctype>
 #include <format>
 #include <fstream>
@@ -2859,6 +2861,28 @@ bool AgentOrchestrator::HandleLevel0(const std::string& text, std::stop_token st
                         end.tm_hour));
         lastAutoTraining_ = {};  // première séance dès que le PC est inactif
         return true;
+    }
+    // Sa chaîne TikTok : « fais un TikTok sur … » (sujet prioritaire à sa prochaine séance), « tes TikTok ça donne quoi ».
+    if (ContainsAny(lower, {"tiktok", "tik tok"})) {
+        if (ContainsAny(lower, {"ça donne quoi", "ca donne quoi", "comment vont", "comment ça marche tes", "tes stats", "tes vues",
+                                "ça marche tes", "ca marche tes", "t'en es où", "t'en es ou"})) {
+            Say(ContentStatus(cfg_));
+            return true;
+        }
+        if (ContainsAny(lower, {"fais un tiktok", "fais une vidéo tiktok", "fais une video tiktok", "fais un tik tok", "idée de tiktok",
+                                "idee de tiktok", "fais-moi un tiktok", "prépare un tiktok", "prepare un tiktok"})) {
+            std::string topic;
+            for (const char* sep : {" sur ", " à propos de ", " a propos de ", " : ", ": "})
+                if (const auto p = lower.find(sep); p != std::string::npos) {
+                    topic = Trim(lower.substr(p + std::strlen(sep)));
+                    break;
+                }
+            if (topic.empty()) Say("Sur quoi ? Dis-moi « fais un TikTok sur » et le sujet.");
+            else if (QueueContentTopic(d_.dataDir, topic))
+                Say("Noté. Je le prépare à mon prochain entraînement, et Claude le relira avant que ça parte.");
+            else Say("Ce sujet-là, non. Trouve-moi un truc où personne se fait allumer.");
+            return true;
+        }
     }
     // « Étudie le lien que j'ai copié » / « regarde ce TikTok » : le lien du presse-papiers va dans sa file de vidéos.
     if (ContainsAny(lower, {"étudie", "etudie", "regarde ce tiktok", "regarde ce reel", "regarde ce short", "regarde cette vidéo",

@@ -557,6 +557,43 @@ Pendant ce temps, tant que le PC est inactif :
 Il faut un message explicite (« surfer », « naviguer », ou « internet » + « cette nuit ») : « cherche sur internet
 le build de Jinx » n'ouvre pas le surf pour la nuit.
 
+### Sa chaîne TikTok (studio de contenu)
+
+OMNIS a sa propre chaîne : des techs LoL et des tutos logiciels en 30 secondes, des trolls et des histoires de PC.
+Son entraînement TikTok est dans `assets/persona/tiktok.json` : la méthode (accroche dans les 2 premières
+secondes, relance vers 6 à 8 s, texte à l'écran, mots-clés dits, lus et écrits, une seule promesse tenue, étiquette
+IA), 12 modèles d'accroche, 9 formats et 92 idées prêtes (46 tutos FL Studio, After Effects, Premiere, DaVinci,
+CapCut, Blender, OBS, Photoshop, Windows, VS Code et Discord ; 22 techs LoL ; trolls, histoires, séries).
+
+Pendant l'auto-entraînement (PC inactif), une fois les vidéos étudiées, il fait une séance de contenu :
+
+1. il lit les retours d'Omnis Diffusion : ce que Claude a corrigé et pourquoi, ce qui a été refusé, puis les vrais
+   chiffres (vues, % regardé, partages). Il en tire des leçons et ses formats qui marchent sortent plus souvent ;
+2. il étudie l'accroche d'une vidéo courte publique d'un autre créateur et n'en garde que la forme ;
+3. il choisit un sujet : le tien d'abord (« fais un TikTok sur… »), puis les idées demandées en commentaire,
+   puis sa banque d'idées ;
+4. il vérifie les faits sur le web (lecture seule) quand l'idée dépend d'un patch ou d'une version ;
+5. il écrit le script, le contrôle (accroche, durée, texte à l'écran, lignes rouges, formules de robot) et le
+   réécrit jusqu'à trois fois ;
+6. il enregistre la voix-off : la sienne, ou **la tienne** s'il l'a apprise (« prends ma voix ») ;
+7. il dépose la proposition dans `Vidéos\Omnis Diffusion\OMNIS` : Omnis Diffusion la relit avec Claude, la
+   corrige, la monte et la publie.
+
+Il ne publie jamais lui-même. Il fait 2 propositions par jour au plus, et pas plus de 4 en attente.
+
+| Phrase | Ce qui se passe |
+|---|---|
+| « Fais un TikTok sur le wave management » | Le sujet passe en premier à la prochaine séance |
+| « Tes TikTok, ça donne quoi ? » | Propositions, corrections de Claude, meilleures vidéos |
+
+Réglages dans `companion.json` :
+
+- `contentStudio` (true) ;
+- `contentPerDay` (2, de 1 à 6) ;
+- `contentVoice` : `auto` (ta voix pour les tutos et les techs, la sienne pour le reste), `omnis` ou `moi` ;
+- `contentWeb` (true) : vérification des faits sur le web ;
+- `contentBridge` : dossier du pont, si ce n'est pas le dossier par défaut.
+
 ### « Prends ma place » (toilettes, repas…)
 
 « Omnis, prends ma place, je vais manger » : il rejoint le call si besoin et garde ta place **60 minutes au plus**

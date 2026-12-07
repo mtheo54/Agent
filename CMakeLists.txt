@@ -184,6 +184,7 @@ add_executable(CompanionAI WIN32
     src/core/GamePerfMonitor.cpp
     src/modules/GameCoach.cpp
     src/modules/ScreenCapture.cpp
+    src/modules/ContentStudio.cpp
     src/modules/SelfTrainer.cpp
     src/modules/SystemControl.cpp
     src/modules/Soundboard.cpp

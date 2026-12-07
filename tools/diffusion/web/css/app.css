@@ -329,3 +329,7 @@ footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
 .ytaccs{display:flex;flex-direction:column;gap:6px;margin:6px 0}
 .ytaccs b{min-width:84px;display:inline-block}
 .slot .st{white-space:normal;line-height:1.3;padding:2px 7px}
+
+.ytcm.om .tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;background:var(--line);color:var(--ink);margin-left:6px}
+.ytcm.om .tag.ok{background:#1f6f43;color:#fff}.ytcm.om .tag.corrige{background:#8a5a12;color:#fff}.ytcm.om .tag.refuse{background:#8b2430;color:#fff}
+.ytcm.om .corr{margin:0;padding-left:18px;font-size:13px;display:grid;gap:3px}.ytcm.om .corr i{color:var(--mute)}
