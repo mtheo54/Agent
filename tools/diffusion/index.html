@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omnis Diffusion</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header><div class="wrap"><div class="brand"><span class="dot"></span>Omnis Diffusion</div>
+<nav><a href="#conduite">Conduite</a><a href="#montage">Montage</a><a href="#selection">Sélection</a><a href="#modeles">Modèles</a><a href="#commentaires">Commentaires</a><a href="#comptes">Comptes</a></nav></div></header>
+
+<section class="band" id="conduite"><div class="wrap">
+<div class="top">
+<div><h1>Semaine du 7 au 13 décembre</h1>
+<p class="lede">Une pub par jour et par plateforme pour RAW, RAW 2 et SHARD, montée à partir des modèles qui marchent, présentée par Omnis. Ta vidéo perso de la semaine garde sa case : tu la publies toi-même.</p></div>
+<div class="figs" id="figs"></div>
+</div>
+<div class="bar"><button class="pri" id="gen">Régénérer la semaine</button><button id="pauseAll">Tout mettre en pause</button><label class="sw"><input type="checkbox" id="omn" checked> Omnis présente les vidéos</label><span class="sp"></span><span class="note">Données d'exemple : rien n'est réellement publié dans cet aperçu.</span></div>
+<div class="scroll"><div class="rd" id="rd"></div></div>
+<div class="det" id="det" hidden></div>
+<h3 style="margin-top:26px">Produits mis en avant</h3>
+<p class="note">Descriptions d'exemple, à corriger avec les tiennes : elles servent aux titres et aux cartons des montages.</p>
+<div class="prods" id="prods"></div>
+</div></section>
+
+<section class="nleband" id="montage"><div class="wrap">
+<div class="mhead"><div><h2 id="edTitle">Montage</h2>
+<p class="lede">Importe ta capture brute : Claude choisit les meilleurs passages, coupe les blancs, pose l'accroche, les sous-titres, la 3D, les effets, le badge produit et l'écran final, selon le modèle gagnant et le style de tes pubs. Tu retouches ensuite comme dans un logiciel de montage.</p></div></div>
+<div class="nle" id="ed">
+<div class="ntop">
+<input id="pName" class="pname" aria-label="Nom du montage" value="Montage sans titre">
+<div class="seg" role="group" aria-label="Format"><button data-r="9:16" aria-pressed="true">9:16</button><button data-r="16:9" aria-pressed="false">16:9</button></div>
+<span class="sp"></span>
+<button class="ib" id="bUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler"></button><button class="ib" id="bRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"></button>
+<button class="nb ai" id="aiOpen"></button>
+<button class="nb pri" id="bExport"></button>
+</div>
+<div class="nleft">
+<div class="tabs" role="tablist"><button role="tab" data-tab="pMedia" aria-selected="true">Médias</button><button role="tab" data-tab="pEl" aria-selected="false">Éléments</button><button role="tab" data-tab="pAi" aria-selected="false">Claude</button></div>
+<div class="pane" id="pMedia">
+<label class="drop" id="drop" for="file">Glisse tes captures, sons ou images<br><span>ou clique pour choisir</span><input type="file" id="file" multiple accept="video/*,image/*,audio/*" hidden></label>
+<div class="grid" id="bin"></div>
+</div>
+<div class="pane" id="pEl" hidden><div class="els" id="els"></div></div>
+<div class="pane" id="pAi" hidden>
+<div class="aif">
+<label>Produit<select id="aiProd"></select></label>
+<label>Modèle gagnant<select id="aiTpl"></select></label>
+<label>Durée visée<select id="aiDur"><option value="15">15 s</option><option value="25" selected>25 s</option><option value="35">35 s</option><option value="60">60 s</option></select></label>
+<div class="lab">Rushes à utiliser</div><div id="aiRush" class="rush"></div>
+<label>Style de tes pubs<textarea id="aiStyle" rows="5"></textarea></label>
+<button class="nb" id="refBtn">Apprendre le style d'une pub existante</button><input type="file" id="refFile" accept="video/*" hidden>
+<label>Consigne pour ce montage<textarea id="aiNote" rows="2" placeholder="Ex. : insiste sur le passage à 0:12"></textarea></label>
+<button class="nb ai big" id="aiGo"></button>
+<div class="aist" id="aiSt" role="status"></div>
+</div></div>
+</div>
+<div class="nview">
+<div class="vw" id="vw"><canvas id="cv" width="1080" height="1920"></canvas><div class="rend" id="rend" hidden><b id="rendPc">0 %</b><span>Rendu en cours, la vidéo est lue en temps réel</span><button class="nb" id="rendStop">Annuler</button></div></div>
+<div class="tp">
+<button class="ib" id="tStart" aria-label="Début"></button><button class="ib" id="tPrev" aria-label="Image précédente"></button><button class="ib play" id="play" aria-label="Lecture"></button><button class="ib" id="tNext" aria-label="Image suivante"></button><button class="ib" id="tEnd" aria-label="Fin"></button>
+<span class="tc"><b id="tc">00:00:00:00</b> / <span id="td">00:00:00:00</span></span>
+<button class="ib" id="safe" aria-pressed="false" title="Zones de l'interface TikTok / Shorts" aria-label="Zones de sécurité"></button>
+</div>
+</div>
+<div class="nins" id="ins"></div>
+<div class="ntl">
+<div class="tlbar">
+<div class="seg tools" role="group" aria-label="Outil"><button class="ib" id="toolSel" aria-pressed="true" title="Sélection (V)" aria-label="Sélection"></button><button class="ib" id="toolBlade" aria-pressed="false" title="Lame (C)" aria-label="Lame"></button></div>
+<button class="ib" id="snapT" aria-pressed="true" title="Magnétisme (N)" aria-label="Magnétisme"></button>
+<button class="ib" id="bSplit" title="Couper au curseur (S)" aria-label="Couper au curseur"></button>
+<button class="ib" id="bDel" title="Supprimer (Suppr, Maj+Suppr pour refermer le trou)" aria-label="Supprimer"></button>
+<span class="sp"></span>
+<span class="hint" id="edMsg" role="status"></span>
+<span class="sp"></span>
+<button class="ib" id="zOut" aria-label="Dézoomer">−</button><input type="range" id="zoom" min="10" max="220" value="60" aria-label="Zoom de la timeline"><button class="ib" id="zIn" aria-label="Zoomer">+</button>
+</div>
+<div class="tlw">
+<div class="ths" id="ths"></div>
+<div class="tls" id="tls"><div class="tli" id="tli"><div class="ruler" id="ruler"></div><div class="trk h40" data-t="x"></div><div class="trk h40" data-t="t"></div><div class="trk h40" data-t="e"></div><div class="trk h64" data-t="v"></div><div class="trk h44" data-t="m"></div><div class="ph1" id="ph"></div></div></div>
+</div>
+</div>
+</div>
+<p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper au curseur · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> effacer et refermer · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Maj</kbd>+<kbd>←</kbd> <kbd>→</kbd> une seconde · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler · la 3D et les effets réagissent au son de la piste vidéo ou de la musique</p>
+<div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
+</div></section>
+
+<section class="band alt" id="selection"><div class="wrap">
+<h2 id="selTitle">Ce qui garde l'attention</h2>
+<p class="lede">Chaque point est une vidéo des deux dernières semaines. Une vidéo devient un modèle quand elle dépasse les trois seuils : son schéma, sa direction artistique et sa formule de titre sont réutilisés.</p>
+<div class="sel">
+<div class="fig" id="chart"><svg id="sv" role="img" aria-label="Rétention selon le taux d'interaction"></svg></div>
+<div class="ctl">
+<div class="rg"><label for="rRet">Rétention moyenne minimale <output id="oRet"></output></label><input type="range" id="rRet" min="20" max="80" step="1"><small>Part de la vidéo regardée en moyenne.</small></div>
+<div class="rg"><label for="rInt">Interactions minimales <output id="oInt"></output></label><input type="range" id="rInt" min="1" max="15" step="0.5"><small>(J'aime + commentaires + partages) ÷ vues.</small></div>
+<div class="rg"><label for="rN">Vues avant de juger <output id="oN"></output></label><input type="range" id="rN" min="200" max="10000" step="100"><small>En dessous, la vidéo est trop jeune pour compter.</small></div>
+<div class="rule" id="ruleTxt"></div>
+<button id="resetR">Revenir aux seuils conseillés</button>
+</div></div>
+<div class="scroll" style="margin-top:22px"><table class="stack"><thead><tr><th>Vidéo</th><th>Plateforme</th><th class="n">Vues</th><th class="n">Rétention</th><th class="n">Interactions</th><th>Verdict</th></tr></thead><tbody id="tb"></tbody></table></div>
+</div></section>
+
+<section class="band" id="modeles"><div class="wrap">
+<h2 id="mdlTitle">Modèles gagnants</h2>
+<p class="lede">Ce que la conduite et le montage réutilisent. Le schéma et la direction artistique restent fixes ; seuls l'accroche et le plugin changent d'une vidéo à l'autre.</p>
+<div class="models" id="models"></div>
+</div></section>
+
+<section class="band alt" id="commentaires"><div class="wrap">
+<div class="top" style="align-items:center"><div><h2 id="cmTitle">Commentaires</h2><p class="lede">Une réponse est préparée pour chaque commentaire. Tu valides, tu corriges, ou tu laisses le site répondre seul aux questions simples.</p></div>
+<label class="sw"><input type="checkbox" id="autoRep"> Répondre seul aux questions simples et aux remerciements</label></div>
+<div id="cms"></div>
+</div></section>
+
+<section class="band" id="comptes"><div class="wrap">
+<h2>Comptes et publication</h2>
+<p class="lede">Dans la version locale, le site monte et publie tout seul chaque jour par les API officielles, avec tes jetons stockés chez toi uniquement.</p>
+<div class="acc">
+<div><h3>YouTube — chaîne pub</h3><p><span class="st">À connecter en local</span></p><p class="note">API YouTube Data v3 : envoi des vidéos, programmation, statistiques et réponses aux commentaires. Quota par défaut de 10 000 unités par jour ; un envoi en coûte environ 1 600, soit 6 vidéos par jour au plus.</p></div>
+<div><h3>TikTok — compte pub</h3><p><span class="st">À connecter en local</span></p><p class="note">Content Posting API. Tant que l'application n'est pas validée par TikTok, les vidéos ne peuvent être publiées qu'en privé. Pas d'API publique pour répondre aux commentaires : ils sont lus et la réponse t'est proposée à copier.</p></div>
+<div><h3>Compte perso</h3><p><span class="st ok">Manuel, 1 par semaine</span></p><p class="note">Le site ne publie jamais dessus. Il te rappelle le créneau du samedi et te prépare un montage à partir du modèle le plus fort de la semaine.</p></div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap">Aperçu de l'interface avec des vidéos d'exemple sur RAW, RAW 2 et SHARD. Seuils, produits et montage en cours mémorisés dans ce navigateur ; les fichiers importés restent sur ton appareil.</div></footer>
+
+<script src="js/app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/fx3d.js"></script>
+<script src="js/montage.js"></script>
+</body>
+</html>
