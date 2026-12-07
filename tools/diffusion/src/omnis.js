@@ -39,8 +39,8 @@ Méthode TikTok :
 ${TT.methode.map(x => '- ' + x.regle).join('\n')}
 Format « ${f.nom || p.format} » : ${(f.duree || []).join(' à ')} s. Structure : ${(f.structure || []).join(' → ')}. À vérifier : ${f.verif || '-'}.
 ${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}
-Durée que le public regarde le mieux sur cette chaîne : environ ${styleNow().duree} s. Si la vidéo dépasse nettement, coupe les lignes les moins utiles (jamais l'accroche ni la chute).
-Proposition ${p.id} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
+Durée visée : environ ${p.cible || styleNow().duree} s${p.cible ? ' (choisie par le labo d\'OMNIS pour cette vidéo)' : ' (ce que le public regarde le mieux sur cette chaîne)'}. Si la vidéo dépasse nettement, coupe les lignes les moins utiles (jamais l'accroche ni la chute).
+${expPrompt(p)}Proposition ${p.id} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
 ${lines}
 Légende : « ${p.legende || ''} » · Hashtags : ${(p.hashtags || []).join(' ')}
 Visuel voulu : ${p.visuel || '-'} · Ce qui manquerait : ${p.besoin || '-'}
@@ -55,9 +55,17 @@ Réponds en JSON :
 - ecran : le texte à l'écran corrigé, une entrée par ligne (${p.lignes.length} entrées), 3 à 6 mots, le mot clé seulement, vide si rien ;
 - voix : ${p.lignes.length} entrées ;
 - couper : numéros des lignes à couper (vide sinon) ;
-- legende : mot clé + question, 150 caractères au plus ; hashtags : 3 à 5, précis, avec # ;
+- legende : ${dif(p, 'legende') ? dif(p, 'legende').consigne + ' 150 caractères au plus' : 'mot clé + question, 150 caractères au plus'} ; hashtags : ${dif(p, 'hashtags') ? dif(p, 'hashtags').consigne + ' Avec #' : '3 à 5, précis, avec #'} ;
 - titre_youtube : titre du Short YouTube (60 caractères au plus, sans #shorts) ;
 - lecon : une phrase pour OMNIS, la chose la plus importante à retenir de cette relecture.`;
+  }
+  /* l'expérience du labo d'OMNIS : ce qu'il teste sur cette vidéo (accroche, fin…) se garde, sinon la mesure ne veut plus rien dire */
+  const dif = (p, l) => (p.diffusion && p.diffusion[l] && p.diffusion[l].consigne) ? p.diffusion[l] : null;
+  function expPrompt(p) {
+    const e = p.experience; if (!e || typeof e !== 'object') return '';
+    const L = (TT.labo && TT.labo.leviers) || [], nom = (l, a) => { const x = L.find(y => y.id === l), b = x && x.bras.find(y => y.id === a); return b ? `${x.nom} « ${b.nom} »` : `${l} « ${a} »`; };
+    const keep = ['accroche', 'fin'].filter(l => e[l]).map(l => nom(l, e[l]));
+    return `Expérience du labo d'OMNIS sur cette vidéo : ${Object.entries(e).map(([l, a]) => nom(l, a)).join(', ')}. Il mesure ce qui fait des vues sur SA chaîne : ${keep.length ? `garde ${keep.join(' et ')} tels qu'il les a voulus (corrige un fait faux ou une ligne rouge, jamais le type d'accroche ou de fin)` : 'respecte ses choix'}.\n`;
   }
   function webPrompt(p) {
     return `Vérifie les faits techniques de ce script de vidéo TikTok écrit par une IA, pour la version ACTUELLE des logiciels et du jeu (nous sommes le ${new Date().toLocaleDateString('fr-FR')}). Pour chaque affirmation vérifiable (raccourci clavier, nom de menu ou d'option, chiffre, règle de jeu, mécanique du patch), dis si elle est juste, fausse ou invérifiable, avec la source. Sois bref.\nSujet : ${p.sujet || '-'} · Format : ${p.format}\n${p.lignes.map((l, i) => `${i}. ${l.voix}${l.ecran ? ` (écran : ${l.ecran})` : ''}`).join('\n')}`;
@@ -90,7 +98,7 @@ Réponds en JSON :
   }
   /* pose le montage ; renvoie la durée */
   function build(p, v, voice, rush, model, style = styleNow()) {
-    const st = { ...AD.STYLE0, ...style }, cut = st.coupe, nw = st.mots;
+    const st = { ...AD.STYLE0, ...style }, cut = st.coupe, nw = st.mots, ouv = (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse';
     snap(); S.clips = []; S.ratio = '9:16'; setRatio();
     const keep = p.lignes.map((l, i) => ({ ...l, i, ecran: v.ecran[i], voix: v.voix[i] })).filter(l => !v.couper.includes(l.i));
     let pos = 0; const seg = [];
@@ -102,13 +110,18 @@ Réponds en JSON :
     /* voix : une prise par ligne gardée (les coupes de Claude retirent juste le morceau) */
     if (voice) seg.forEach(x => add({ k: 'audio', tr: 'm', s: x.s, l: x.l, i: x.a, m: voice.id, vol: 1, fade: 0 }));
     /* image : la capture qui colle au sujet, sinon un fond génératif qui change toutes les 3 s (rythme) */
-    if (rush) { for (let t = 0, k = 0; t < T - .05; t += cut, k++) add({ k: 'video', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), i: (k * cut) % Math.max(cut, rush.dur - cut), m: rush.id, rate: 1, zoom: k % 2 ? 'lent' : 'punch', tin: k ? 'flash' : undefined, tinD: .2, vol: 0 }); }
+    /* ouverture « résultat » : la première seconde montre la fin de la capture (le résultat), puis la démonstration */
+    if (rush && ouv === 'resultat') { const l0 = Math.min(1.2, T); add({ k: 'video', tr: 'v', s: 0, l: fr(l0), i: Math.max(0, rush.dur - l0 - .2), m: rush.id, rate: 1, zoom: 'punch', vol: 0 }); }
+    const v0 = rush && ouv === 'resultat' ? Math.min(1.2, T) : 0;
+    if (rush) { for (let t = v0, k = 0; t < T - .05; t += cut, k++) add({ k: 'video', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), i: (k * cut) % Math.max(cut, rush.dur - cut), m: rush.id, rate: 1, zoom: k % 2 ? 'lent' : 'punch', tin: k ? 'flash' : undefined, tinD: .2, vol: 0 }); }
     else { const modes = ['plasma', 'ondes', 'grille']; for (let t = 0, k = 0; t < T - .05; t += cut, k++) add({ k: 'gen', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), mode: modes[k % 3], speed: 1 + (k % 2) * .4, react: 70, p: OD().PROD[0].id }); }
-    if (model) add({ k: 'd3', tr: 'd', k3: 'modele', m: model.id, s: 0, l: fr(Math.min(3.2, T)), mat: 'origine', anim: 'flottement', scale: 90, x: 0, y: 8, shadow: true, react: 30, speed3: 1, anim3: 0 });
+    if (model) add({ k: 'd3', tr: 'd', k3: 'modele', m: model.id, s: 0, l: fr(Math.min(3.2, T)), mat: 'origine', anim: 'flottement', scale: ouv === 'omnis' ? 150 : 90, x: 0, y: ouv === 'omnis' ? 0 : 8, shadow: true, react: 30, speed3: 1, anim3: 0 });
     /* texte à l'écran : l'accroche en gros, puis un bandeau par ligne ; sous-titres de toute la voix, 3 mots à la fois */
     seg.forEach((x, k) => {
       if (x.ecran) { const w = words(x.ecran), hl = [...w].sort((a, b) => b.length - a.length)[0] || '';
-        add({ k: 'text', tr: 't', s: x.s, l: fr(Math.max(1.2, x.l)), txt: x.ecran.slice(0, 60), hl, style: k === 0 ? 'accroche' : 'encadre', anim: 'pop', size: k === 0 ? st.accroche : 62, y: k === 0 ? 22 : 30, color: ACCENT }); }
+        /* ouverture : la promesse en gros dès l'image 0 ; « résultat » ou « OMNIS » : le texte arrive juste après */
+        const d0 = k === 0 && ouv !== 'promesse' ? Math.min(.8, x.l / 2) : 0;
+        add({ k: 'text', tr: 't', s: fr(x.s + d0), l: fr(Math.max(1.2, x.l - d0)), txt: x.ecran.slice(0, 60), hl, style: k === 0 ? 'accroche' : 'encadre', anim: 'pop', size: k === 0 ? st.accroche : 62, y: k === 0 ? 22 : 30, color: ACCENT }); }
       const ws = words(x.voix), n = Math.max(1, Math.ceil(ws.length / nw));
       for (let j = 0; j < n; j++) { const part = ws.slice(j * nw, j * nw + nw).join(' '); if (!part) continue; const a = x.s + x.l * j / n, b = x.s + x.l * (j + 1) / n;
         add({ k: 'text', tr: 't', s: fr(a), l: fr(Math.max(.3, b - a)), txt: part, hl: '', style: 'sous-titre', anim: 'mot', size: st.sousTitre, y: 66, color: ACCENT }); }
@@ -121,6 +134,12 @@ Réponds en JSON :
 
   /* ---------- 3. publication ---------- */
   const nextSlot = () => OD().slots().filter(s => s.acc === 'omnis' && s.on && s.st === 'todo' && new Date(s.at) > Date.now() + 30 * 60e3).sort((a, b) => a.at < b.at ? -1 : 1)[0] || null;
+  /* bras « heure » du labo : le créneau OMNIS libre passe à cette heure-là (le lendemain si c'est trop proche) */
+  function slotFor(p) {
+    const s = nextSlot(), h = p.diffusion && p.diffusion.heure ? parseInt(p.diffusion.heure.bras, 10) : NaN; if (!s || !(h >= 0 && h <= 23)) return s;
+    const d = new Date(s.at); d.setHours(h, 0, 0, 0); if (d < Date.now() + 30 * 60e3) d.setDate(d.getDate() + 1);
+    return { ...s, at: d.toISOString() };
+  }
   const caption = (v, p) => `${v.legende || p.legende || ''} ${(v.hashtags.length ? v.hashtags : p.hashtags || []).join(' ')}`.trim();
   async function publish(p, v, blob, slot) {
     if (slot.pf === 'yt' && ytAuto() && ytOn('omnis')) {
@@ -173,20 +192,20 @@ Réponds en JSON :
 
   /* ---------- la boucle : chaque proposition sans retour ---------- */
   async function process(item) {
-    const p = item.prop, slot = nextSlot();
+    const p = item.prop, slot = slotFor(p);
     if (!slot) { msg(`OMNIS a proposé « ${p.titre} », mais aucun créneau OMNIS libre : elle attend.`); return false; }
     msg(`Claude relit la vidéo d'OMNIS : « ${p.titre} »…`);
     let voice = null;
     if (item.audio) { const b = await NAT.pontAudio(p.audio); if (b) voice = await doImport(new File([b], p.audio, { type: 'audio/wav' }), item.audio); }
     const v = await review(p, !!voice);
-    const base = { format: p.format, sujet: p.sujet, titre: p.titre, verdict: v.verdict, raison: v.raison, compris: v.compris, corrections: v.corrections, lecon: v.lecon, publication: { publie: false } };
+    const base = { format: p.format, sujet: p.sujet, titre: p.titre, verdict: v.verdict, raison: v.raison, compris: v.compris, corrections: v.corrections, lecon: v.lecon, publication: { publie: false }, ...(p.experience ? { experience: p.experience } : {}) };
     if (v.verdict === 'refuse') {
       await NAT.pontRetour({ id: p.id, data: base }); setMem(p.id, { refuse: true });
       NAT.notify({ title: 'Vidéo d\'OMNIS refusée', body: `« ${p.titre} » : ${v.raison}` }); msg(`Vidéo d'OMNIS refusée : ${v.raison}`); return true;
     }
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
     try {
-      OD().setSlot(slot.id, { st: 'prep', err: null, prop: p.id, t: p.titre });
+      OD().setSlot(slot.id, { st: 'prep', err: null, prop: p.id, t: p.titre, at: slot.at });
       const T = build(p, v, voice, await pickVisual(p), await omnisModel()); renderAll();
       const out = await runExport(); if (!out) throw new Error('export impossible sur ce poste');
       const file = await NAT.saveExport({ name: `OMNIS ${slot.at.slice(0, 10)} ${slot.pf === 'yt' ? 'YouTube' : 'TikTok'} - ${p.titre.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60)}.mp4`, data: await out.blob.arrayBuffer() });

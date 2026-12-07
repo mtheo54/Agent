@@ -48,6 +48,7 @@ struct TikTokTraining {
     std::vector<FormatSpec> formats;
     std::vector<IdeaCard> idees;
     std::vector<std::string> web, videos, tutos;  // recherches
+    std::vector<std::string> tendances, savoir;   // veille : sujets du moment, fonctionnement de l'algorithme
 
     [[nodiscard]] const FormatSpec* Format(const std::string& id) const {
         for (const auto& f : formats)
@@ -132,6 +133,8 @@ inline TikTokTraining ParseTraining(const std::string& text) {
         const auto& r = j.value("recherche", nlohmann::json::object());
         t.web = content_detail::Strings(r.value("web", nlohmann::json::array()));
         t.videos = content_detail::Strings(r.value("videos", nlohmann::json::array()));
+        t.tendances = content_detail::Strings(r.value("tendances", nlohmann::json::array()));
+        t.savoir = content_detail::Strings(r.value("savoir", nlohmann::json::array()));
         t.tutos = content_detail::Strings(r.value("tutos", nlohmann::json::array()));
     } catch (const std::exception&) {
         return {};
@@ -164,6 +167,7 @@ struct Feedback {
     double toxique = 0;                // part des commentaires haineux ou poussant au pire (0..1), ignorés
     double dureeVisee = -1;            // durée que le public regarde le mieux, apprise par Omnis Diffusion (s)
     std::vector<std::string> conseils; // ce que le public demande sur la forme (déjà trié et borné par Omnis Diffusion)
+    std::map<std::string, std::string> experience;  // labo : levier -> bras testé par cette vidéo
     std::vector<std::string> commentairesTop;  // ce que les gens ont dit (déjà filtré par Omnis Diffusion)
     std::string lecon;                 // ce qu'Omnis Diffusion en retient, en une phrase
 };
@@ -225,6 +229,9 @@ inline Feedback ParseFeedback(const std::string& text) {
         }
         f.conseils = content_detail::Strings(j.value("conseils", nlohmann::json::array()));
         if (j.contains("dureeVisee") && j["dureeVisee"].is_number()) f.dureeVisee = j["dureeVisee"].get<double>();
+        if (const auto& x = j.value("experience", nlohmann::json::object()); x.is_object())
+            for (const auto& [k, v] : x.items())
+                if (v.is_string()) f.experience[k] = v.get<std::string>();
         f.commentairesTop = content_detail::Strings(j.value("commentairesTop", nlohmann::json::array()));
     } catch (const std::exception&) {
         return {};
@@ -540,8 +547,9 @@ inline std::string ScriptSystem(const TikTokTraining& t, const FormatSpec& f) {
 
 inline std::string ScriptPrompt(const IdeaCard* idea, const std::string& freeTopic, const std::string& research,
                                 const std::vector<std::string>& rules, const std::string& perf, const std::vector<std::string>& hooks,
-                                const std::vector<std::string>& accroches, double targetSec = 0) {
+                                const std::vector<std::string>& accroches, double targetSec = 0, const std::string& labo = {}) {
     std::string s;
+    if (!labo.empty()) s += "[Expérience de cette vidéo : respecte ces choix à la lettre, c'est ce que tu testes]\n" + labo;
     if (targetSec > 0) s += "Durée visée : environ " + std::to_string(static_cast<int>(targetSec)) + " secondes (ce que ton public regarde le mieux).\n";
     if (idea) {
         s += "Idée : « " + idea->titre + " ». Accroche de départ (tu peux faire mieux) : « " + idea->accroche + " ».\nPlan :";

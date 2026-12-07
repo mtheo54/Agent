@@ -1,0 +1,115 @@
+// Labo d'OMNIS (Lab.hpp) : la régression retrouve des effets cachés, les découvertes sont justes et lisibles,
+// la veille ne garde que des bras connus et des sujets acceptables. Usage : labtest chemin/vers/assets/persona/tiktok.json
+#include "modules/Lab.hpp"
+
+#include <cstdio>
+
+using namespace companion;
+
+static int fails = 0;
+#define CHECK(c)                                                \
+    do {                                                        \
+        if (!(c)) {                                             \
+            std::printf("ÉCHEC ligne %d : %s\n", __LINE__, #c); \
+            ++fails;                                            \
+        }                                                       \
+    } while (0)
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    const LabConfig lab = LoadLab(argv[1]);
+    CHECK(!lab.Empty());
+    CHECK(lab.Lever("accroche") && lab.Lever("accroche")->Arm("chiffre"));
+    CHECK(lab.oubli > 0.9 && lab.oubli <= 1.0);
+
+    // Chaîne simulée : « chiffre » vaut ×2 de vues, « tres_long » ×0,5, le reste rien ; bras tirés au hasard.
+    std::mt19937 rng(argc > 2 ? std::atoi(argv[2]) : 7);
+    std::normal_distribution<double> noise(0, 0.5);
+    std::vector<Feedback> fb;
+    for (int i = 0; i < 120; ++i) {
+        Feedback f;
+        f.id = "v" + std::to_string(1000 + i), f.verdict = "ok", f.publie = true, f.publieLe = 1'700'000'000 + i * 43200;
+        double lv = 10;
+        for (const auto& L : lab.leviers) {
+            const auto& a = L.bras[rng() % L.bras.size()];
+            f.experience[L.id] = a.id;
+            if (L.id == "accroche" && a.id == "chiffre") lv += 1.0;
+            if (L.id == "duree" && a.id == "tres_long") lv -= 1.0;
+        }
+        f.vues = std::exp2(lv + noise(rng));
+        fb.push_back(f);
+    }
+    const LabBelief b = BuildBelief(lab, fb);
+    CHECK(b.videos == 120);
+    CHECK(b.sigma > 0.3 && b.sigma < 1.0);
+    const auto pc = Posterior(lab, b, "accroche", "chiffre"), pt = Posterior(lab, b, "duree", "tres_long");
+    std::printf("chiffre %.2f (n %.0f) · tres_long %.2f · bruit %.2f\n", pc.mean, pc.n, pt.mean, b.sigma);
+    const auto best = BestArms(lab, b);
+    CHECK(best.at("accroche") == "chiffre");
+    CHECK(best.at("duree") != "tres_long");
+    const auto ds = Discoveries(lab, b);
+    bool sawChiffre = false, sawLong = false;
+    for (const auto& d : ds) {
+        std::printf("découverte : %s\n", d.texte.c_str());
+        sawChiffre |= d.lever == "accroche" && d.arm == "chiffre" && !d.aEviter;
+        sawLong |= d.lever == "duree" && d.arm == "tres_long" && d.aEviter;
+        CHECK(d.conf >= 0.9 && std::abs(std::log2(d.gain)) >= 0.3);
+        CHECK(d.texte.find("vidéos") != std::string::npos);
+    }
+    CHECK(sawChiffre);
+    CHECK(sawLong);
+    CHECK(ds.size() <= 4);  // pas de fausses découvertes en pagaille
+
+    // Thompson : la plupart des tirages prennent le bon bras, et « allowed » est respecté.
+    int good = 0;
+    for (std::uint32_t s = 0; s < 200; ++s) {
+        const auto ch = ChooseArms(lab, b, s, [](const std::string& l, const std::string& a) { return l != "source" || a == "banque"; }, kLabExplore);
+        good += ch.at("accroche") == "chiffre";
+        CHECK(ch.at("source") == "banque");
+    }
+    std::printf("bon bras d'accroche : %d / 200\n", good);
+    CHECK(good > 150);
+
+    // Sans données : pas de découverte, des tirages variés.
+    const LabBelief b0 = BuildBelief(lab, {});
+    CHECK(Discoveries(lab, b0).empty());
+    std::set<std::string> seen;
+    for (std::uint32_t s = 0; s < 60; ++s) seen.insert(ChooseArms(lab, b0, s, {}, kLabExplore).at("accroche"));
+    CHECK(seen.size() >= 3);
+
+    // Consignes et durée.
+    LabChoice ch{{"accroche", "chiffre"}, {"heure", "19"}, {"duree", "court"}, {"fin", "boucle"}};
+    const std::string cs = LabConsignes(lab, ch, true);
+    CHECK(cs.find("chiffre") != std::string::npos || cs.find("Chiffre") != std::string::npos);
+    CHECK(cs.find("7 h") == std::string::npos && cs.find("19 h") == std::string::npos);
+    FormatSpec f;
+    f.minSeconds = 12, f.maxSeconds = 30;
+    CHECK(std::abs(LabTargetSeconds(ch, f) - 15.5) < 0.01);
+    ch["duree"] = "tres_long";
+    CHECK(LabTargetSeconds(ch, f) <= 30 * 1.15 + 0.01);
+
+    // Rapport pour Omnis Diffusion.
+    const auto rep = LabReport(lab, b);
+    CHECK(rep.value("schema", "") == std::string(kBridgeSchema));
+    CHECK(rep["leviers"].contains("accroche"));
+    CHECK(rep["decouvertes"].size() == ds.size());
+
+    // Veille algorithme : bras inconnus ignorés, effet borné à ±0,15.
+    const auto items = ParseSavoir(lab, R"({"constats":[{"levier":"accroche","bras":"chiffre","effet":"plus","pourquoi":"a"},
+        {"levier":"accroche","bras":"inconnu","effet":"plus","pourquoi":"b"},{"levier":"fusee","bras":"x","effet":"moins","pourquoi":"c"}]})");
+    CHECK(items.size() == 1);
+    LabBumps bumps;
+    for (int i = 0; i < 10; ++i) ApplySavoir(bumps, items);
+    CHECK(std::abs(bumps["accroche"]["chiffre"] - 0.15) < 1e-9);
+    CHECK(ParseSavoir(lab, "pas du json").empty());
+    CHECK(!SavoirGrammar(lab).empty());
+
+    // Veille tendances : un sujet qui vise un groupe ou pousse à la triche ne passe pas.
+    const auto tr = ParseTrends(R"({"sujets":[{"sujet":"Patch 25.24 de League of Legends","pourquoi":"nouveaux objets"},
+        {"sujet":"Les musulmans et le jeu vidéo","pourquoi":"polémique"},{"sujet":"Script de triche pour ranked","pourquoi":"x"},{"sujet":"ab","pourquoi":"trop court"}]})");
+    for (const auto& t : tr) std::printf("tendance gardée : %s\n", t.sujet.c_str());
+    CHECK(tr.size() == 1 && tr[0].sujet.find("Patch") == 0);
+
+    std::printf(fails ? "%d échec(s)\n" : "labtest : tout est bon\n", fails);
+    return fails ? 1 : 0;
+}

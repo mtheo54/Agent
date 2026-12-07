@@ -2865,7 +2865,7 @@ bool AgentOrchestrator::HandleLevel0(const std::string& text, std::stop_token st
     // Sa chaîne TikTok : « fais un TikTok sur … » (sujet prioritaire à sa prochaine séance), « tes TikTok ça donne quoi ».
     if (ContainsAny(lower, {"tiktok", "tik tok"})) {
         if (ContainsAny(lower, {"ça donne quoi", "ca donne quoi", "comment vont", "comment ça marche tes", "tes stats", "tes vues",
-                                "ça marche tes", "ca marche tes", "t'en es où", "t'en es ou"})) {
+                                "ça marche tes", "ca marche tes", "t'en es où", "t'en es ou", "découvert", "decouvert", "appris sur", "ton labo", "percer"})) {
             Say(ContentStatus(cfg_));
             return true;
         }

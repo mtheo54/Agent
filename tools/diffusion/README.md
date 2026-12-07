@@ -54,6 +54,22 @@ g++ -std=c++20 -O1 -I src -I <nlohmann/single_include> tools/sim/omnissim.cpp -o
 node tools/sim/tiktoksim.mjs ./omnissim 50 7 tools/sim/tiktoksim_rapport.md
 ```
 
+## Le labo d'OMNIS : il cherche ce qui fait percer la chaîne
+
+Chaque proposition d'OMNIS porte son expérience (`experience`, `cible`, `diffusion`). Omnis Diffusion applique sa part :
+
+- **heure** : le créneau OMNIS libre passe à l'heure testée (le lendemain si c'est dans moins de 30 min) ;
+- **légende et hashtags** : Claude les écrit selon la consigne testée ;
+- **accroche et fin** : Claude les garde telles qu'OMNIS les a voulues (il corrige un fait faux ou une ligne rouge, jamais le type testé) ;
+- **première image** : promesse en gros dès l'image 0, ou fin de la capture (le résultat) d'abord, ou le modèle 3D d'OMNIS en gros plan ;
+- **durée** : coupe visée = `cible`.
+
+L'expérience est recopiée dans le retour, avec les chiffres : OMNIS sait quel choix a donné quoi. Ce qu'il a découvert, ses paris du moment et les sujets chauds qu'il a repérés s'affichent dans le Bilan (`pont/labo.json`). Simulation : `tools/sim/labsim_rapport.md`, à relancer avec :
+
+```bash
+node tools/sim/labsim.mjs ./omnissim 100 6 tools/sim/labsim_rapport.md
+```
+
 ## Réponses aux commentaires
 Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si Claude en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation. Les commentaires agressifs, ceux qui poussent au pire et le spam ne reçoivent pas de réponse. Un sujet sensible n'a jamais de réponse automatique.
 - **ABRASION** : la personne derrière la marque.

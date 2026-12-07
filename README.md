@@ -588,10 +588,22 @@ Ce qu'il apprend de l'extérieur passe par ses lignes rouges :
 
 Il écrit ses scripts pour la durée que son public regarde le mieux, telle qu'Omnis Diffusion l'a apprise. Un sujet demandé prend le format des idées voisines : un sujet LoL devient une tech LoL. Test sur 50 vidéos avec un faux TikTok : `tools/sim/tiktoksim_rapport.md`.
 
+#### Son labo : il découvre lui-même ce qui fait percer SA chaîne
+
+Chaque vidéo est une petite expérience sur 8 leviers : le type d'accroche (chiffre choc, erreur du spectateur, résultat d'abord…), la fin (boucle, à garder, question…), la durée, l'heure de publication, la légende, les hashtags, la première image et l'origine du sujet (sa banque d'idées, un sujet chaud du moment, une demande du public). Il choisit avec un échantillonnage de Thompson sur une régression de ses vues : il tente surtout ce qui marche, un peu ce qu'il connaît mal, et il sépare l'effet de chaque levier de celui des autres.
+
+- Ses mesures : les vues comparées à ses 15 vidéos précédentes, plus la rétention et les partages. Une vidéo qui attire la haine compte comme un échec.
+- Sa veille web, tous les 2 jours, cherche les sujets chauds (patch, mises à jour de logiciels), filtrés comme une demande. Une fois par semaine, il lit ce qui s'écrit sur l'algorithme TikTok. Ce qu'il lit ne lui donne qu'un petit avantage de départ (±0,15), jamais plus que ses propres chiffres.
+- Une découverte est annoncée quand il en est sûr à 90 % et que l'écart dépasse ×1,23. Il l'écrit comme une leçon et te la dit quand tu demandes « t'as découvert quoi sur TikTok ». Omnis Diffusion l'affiche dans le Bilan.
+- Ta demande passe toujours en premier : elle n'est jamais une expérience sur l'origine du sujet.
+
+Simulation avec un faux public aux goûts cachés : ×2,1 de vues par rapport à des choix au hasard sur le dernier quart de 100 vidéos. Quand l'algorithme change en cours de route, il fait mieux qu'une recette figée. Rapport : `tools/sim/labsim_rapport.md`. Comme c'est une simulation, ça montre que la méthode apprend, pas combien de vues tu feras. Sur une vraie chaîne, compte une trentaine de vidéos avant ses premières découvertes.
+
 | Phrase | Ce qui se passe |
 |---|---|
 | « Fais un TikTok sur le wave management » | Le sujet passe en premier à la prochaine séance |
-| « Tes TikTok, ça donne quoi ? » | Propositions, corrections de Claude, meilleures vidéos |
+| « Tes TikTok, ça donne quoi ? » | Propositions, corrections de Claude, meilleures vidéos, sa découverte la plus sûre |
+| « T'as découvert quoi pour percer ? » | Ce que son labo a prouvé sur ta chaîne (ou « pas encore de découverte sûre ») |
 
 Réglages dans `companion.json` :
 

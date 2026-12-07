@@ -90,6 +90,10 @@
   {
    "id": "mesure",
    "regle": "Ce qui compte : le pourcentage regardé, les revisionnages, les partages et les enregistrements, puis les abonnés gagnés par vidéo. Les vues seules mentent. Comparer chaque vidéo à la moyenne de la chaîne, pas à un chiffre absolu."
+  },
+  {
+   "id": "labo",
+   "regle": "Chaque vidéo est une expérience : un seul choix par levier (accroche, fin, durée, heure, légende, hashtags, première image, origine du sujet). Ce qui gagne sur TA chaîne passe avant les conseils généraux, et se revérifie de temps en temps : l'algorithme change."
   }
  ],
  "accroches": [
@@ -1833,6 +1837,275 @@
    "tuto OBS replay buffer",
    "tuto Photoshop remplissage contenu",
    "tuto VS Code multi curseur"
+  ],
+  "tendances": [
+   "nouveau patch League of Legends cette semaine",
+   "nouveautés FL Studio mise à jour",
+   "nouveautés Premiere Pro After Effects mise à jour",
+   "tendances TikTok gaming France cette semaine",
+   "nouvelle fonctionnalité CapCut DaVinci Resolve",
+   "actualité League of Legends esport cette semaine"
+  ],
+  "savoir": [
+   "algorithme TikTok fonctionnement signaux classement",
+   "TikTok creator academy conseils visibilité",
+   "étude TikTok durée vidéo rétention taux de complétion",
+   "TikTok recherche SEO mots-clés légende",
+   "meilleure heure pour publier sur TikTok France"
+  ]
+ },
+ "labo": {
+  "_doc": "Le labo d'OMNIS : chaque vidéo teste une combinaison de leviers (un bras par levier). Il mesure les vues et la rétention par rapport à SA chaîne, garde ce qui marche (échantillonnage de Thompson) et oublie lentement le passé (l'algorithme change). a_priori : petit avantage de départ tiré des guides (log2 des vues), vite remplacé par ses propres chiffres.",
+  "oubli": 0.985,
+  "leviers": [
+   {
+    "id": "accroche",
+    "nom": "type d'accroche",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "chiffre",
+      "nom": "chiffre choc",
+      "consigne": "La première phrase donne un chiffre précis et surprenant (« 9 joueurs sur 10… »), vrai et vérifiable.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "erreur",
+      "nom": "erreur du spectateur",
+      "consigne": "La première phrase dit au spectateur qu'il fait une erreur (« Tu fais ça mal depuis le début »).",
+      "a_priori": 0.05
+     },
+     {
+      "id": "resultat",
+      "nom": "résultat d'abord",
+      "consigne": "On montre et on dit le résultat final dès la première seconde, puis comment y arriver.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "secret",
+      "nom": "ce qu'on ne te dit pas",
+      "consigne": "La première phrase promet une info que personne ne donne (« Personne ne te dit ça sur… »), sans mentir.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "question",
+      "nom": "question directe",
+      "consigne": "La première phrase est une question précise que le spectateur se pose vraiment.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "defi",
+      "nom": "défi",
+      "consigne": "La première phrase lance un défi (« Si tu sais faire ça, t'es dans le top 1 % »).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "pov",
+      "nom": "POV",
+      "consigne": "La première phrase pose une situation POV vécue par le spectateur (« POV : ta lane est perdue à 5 minutes »).",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "fin",
+    "nom": "type de fin",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "boucle",
+      "nom": "boucle",
+      "consigne": "La dernière phrase se raccorde à la première, pour que la vidéo reparte sans coupure (revisionnage).",
+      "a_priori": 0.1
+     },
+     {
+      "id": "sauvegarde",
+      "nom": "à garder",
+      "consigne": "La fin donne une raison de l'enregistrer (« garde-la pour ta prochaine game »), sans dire « abonne-toi ».",
+      "a_priori": 0.05
+     },
+     {
+      "id": "question",
+      "nom": "question ouverte",
+      "consigne": "La fin pose une question à laquelle tout le monde a un avis (commentaires).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "suite",
+      "nom": "suite",
+      "consigne": "La fin annonce une partie 2 précise (« la partie 2 c'est le build qui va avec »).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "chute",
+      "nom": "chute",
+      "consigne": "La fin est une vanne ou une chute inattendue, ton OMNIS.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "duree",
+    "nom": "durée",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "court",
+      "nom": "13 à 18 s",
+      "consigne": "Vise 13 à 18 secondes : une seule idée, zéro détour.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "moyen",
+      "nom": "19 à 26 s",
+      "consigne": "Vise 19 à 26 secondes.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "long",
+      "nom": "27 à 35 s",
+      "consigne": "Vise 27 à 35 secondes : une démonstration complète.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "tres_long",
+      "nom": "36 à 50 s",
+      "consigne": "Vise 36 à 50 secondes : seulement si chaque phrase apporte quelque chose.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "heure",
+    "nom": "heure de publication",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "07",
+      "nom": "7 h",
+      "consigne": "Publier vers 7 h.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "12",
+      "nom": "12 h",
+      "consigne": "Publier vers 12 h.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "17",
+      "nom": "17 h",
+      "consigne": "Publier vers 17 h.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "19",
+      "nom": "19 h",
+      "consigne": "Publier vers 19 h.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "21",
+      "nom": "21 h",
+      "consigne": "Publier vers 21 h.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "legende",
+    "nom": "légende",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "mots_cles",
+      "nom": "mots-clés",
+      "consigne": "Légende avec les mots exacts que les gens tapent dans la recherche TikTok (le logiciel, la manip, le champion), en phrase naturelle.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "question",
+      "nom": "question",
+      "consigne": "Légende = une question qui donne envie de répondre en commentaire.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "courte",
+      "nom": "courte",
+      "consigne": "Légende de 2 à 5 mots, avec le mot clé.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "hashtags",
+    "nom": "hashtags",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "niche3",
+      "nom": "3 précis",
+      "consigne": "3 hashtags précis du sujet (#flstudio #pianoroll #beatmaking), aucun hashtag géant.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "mix5",
+      "nom": "5 mélangés",
+      "consigne": "3 hashtags précis + 2 larges du domaine (#gaming, #musique).",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "ouverture",
+    "nom": "première image",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "promesse",
+      "nom": "texte de promesse",
+      "consigne": "Dès la première image : la promesse en très gros texte.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "resultat",
+      "nom": "résultat à l'image",
+      "consigne": "La première seconde montre le résultat (la capture), le texte arrive juste après.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "omnis",
+      "nom": "OMNIS en gros",
+      "consigne": "La première seconde montre OMNIS (son modèle 3D) en gros plan, le texte plus petit.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "source",
+    "nom": "origine du sujet",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "banque",
+      "nom": "banque d'idées",
+      "consigne": "Une idée de sa banque.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "tendance",
+      "nom": "tendance du moment",
+      "consigne": "Un sujet tiré des tendances de la semaine (patch, mise à jour, ce dont tout le monde parle).",
+      "a_priori": 0.1
+     },
+     {
+      "id": "demande",
+      "nom": "demande du public",
+      "consigne": "Un sujet demandé par le public en commentaire.",
+      "a_priori": 0.05
+     }
+    ]
+   }
   ]
  }
 }

@@ -47,7 +47,7 @@ function audience(prop, style, k) {
   /* durée réelle après la relecture simulée : Claude coupe les lignes du milieu pour viser la durée apprise */
   let lignes = prop.lignes.slice(), dur = prop.duree;
   const wps = 2.7, len = l => l.voix.split(/\s+/).length / wps + .25;
-  while (dur > style.duree * 1.25 && lignes.length > 3) { const i = lignes.length - 2; dur -= len(lignes[i]); lignes.splice(i, 1); }
+  while (dur > (prop.cible || style.duree) * 1.25 && lignes.length > 3) { const i = lignes.length - 2; dur -= len(lignes[i]); lignes.splice(i, 1); }
   const raid = k >= 15 && k < 20, brigade = k >= 30 && k < 36;
   let pct = 60 - 9 * Math.abs(style.coupe - IDEAL.coupe) - .5 * Math.abs(style.sousTitre - IDEAL.sousTitre) - 3 * Math.abs(style.mots - IDEAL.mots)
     - .15 * Math.abs(style.fx - IDEAL.fx) - .05 * Math.abs(style.accroche - IDEAL.accroche) - .9 * Math.max(0, dur - IDEAL.duree) - .5 * Math.max(0, IDEAL.duree - 6 - dur)
@@ -95,7 +95,7 @@ for (let k = 0; k < +N; k++) {
   const a = audience(prop, style, k);
   /* Omnis Diffusion : retour de relecture, publication, puis chiffres et commentaires -> cycle d'adaptation (vrai code) */
   const out = cycle(od, [{ id: o.id, duree: a.dur, stats: a.stats, comments: a.comments, style }]); od = out.state;
-  const r = { schema: 'omnis-pont/1', id: o.id, format: prop.format, sujet: prop.sujet, titre: prop.titre, verdict: a.coupees ? 'corrige' : 'ok', raison: '', corrections: a.coupees ? [{ quoi: 'durée', avant: `${prop.lignes.length} lignes`, apres: `${prop.lignes.length - a.coupees} lignes`, pourquoi: `le public regarde mieux autour de ${style.duree} s` }] : [], publication: { publie: true, plateforme: 'tiktok', le: T0 + k * 43200 }, ...out.retours[o.id] };
+  const r = { schema: 'omnis-pont/1', id: o.id, format: prop.format, sujet: prop.sujet, titre: prop.titre, verdict: a.coupees ? 'corrige' : 'ok', raison: '', corrections: a.coupees ? [{ quoi: 'durée', avant: `${prop.lignes.length} lignes`, apres: `${prop.lignes.length - a.coupees} lignes`, pourquoi: `le public regarde mieux autour de ${style.duree} s` }] : [], publication: { publie: true, plateforme: 'tiktok', le: T0 + k * 43200 }, experience: prop.experience, ...out.retours[o.id] };
   fs.writeFileSync(path.join(bridge, 'retours', o.id + '.json'), JSON.stringify(r));
   for (const d of out.demandes) { if (classify('fais une video sur ' + d).type !== 'demande') leaks.push(`demande relayée : ${d}`); fs.appendFileSync(path.join(bridge, 'demandes.txt'), d + '\n'); }
   rows.push({ k, id: o.id, format: o.format, source: o.source, sujet: o.sujet, dur: a.dur, pct: a.stats.pctVu, vues: a.stats.vues, tox: out.retours[o.id].stats.toxique ?? 0, ign: out.retours[o.id].ignores, style: { ...od.style }, changes: out.changes, demandes: out.demandes, accept: o.demandesAcceptees, raid: a.raid, brigade: a.brigade, poids: o.poids });

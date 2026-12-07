@@ -44,6 +44,8 @@ function demande(text) {
   const t = String(text || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200); if (t.length < 3) return false;
   fs.appendFileSync(path.join(base, 'demandes.txt'), t + '\n'); return true;
 }
+/* ce que le labo d'OMNIS a mesuré (pont/labo.json, écrit par OMNIS) : leviers, meilleurs choix, découvertes */
+function labo() { return readJson(path.join(base, 'labo.json')); }
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
 
 /* nouvelles propositions : prévient la fenêtre (le fichier est complet, il a été renommé d'un coup) */
@@ -54,4 +56,4 @@ function watch(onNew) {
   watcher = fs.watch(P, (_ev, f) => { if (!f || !f.endsWith('.json') || seen.has(f)) return; setTimeout(() => { if (!fs.existsSync(path.join(P, f))) return; seen.add(f); onNew(f.slice(0, -5)); }, 800); });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, audio, watch };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, watch };

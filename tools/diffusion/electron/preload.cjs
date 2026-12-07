@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('odNative', {
   pontList: () => ipcRenderer.invoke('pontList'),
   pontRetour: o => ipcRenderer.invoke('pontRetour', o),
   pontDemande: t => ipcRenderer.invoke('pontDemande', t),
+  pontLabo: () => ipcRenderer.invoke('pontLabo'),
   pontAudio: name => ipcRenderer.invoke('pontAudio', name),
   openPont: () => ipcRenderer.invoke('openPont'),
   onPont: cb => ipcRenderer.on('pont', (_e, id) => cb(id)),
