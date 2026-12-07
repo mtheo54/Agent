@@ -35,7 +35,7 @@ L'onglet Éléments propose la charte des pubs RAW 2 : titre en police pixel (Si
 ## Préparation à l'avance
 La conduite couvre trois semaines avec de vraies dates. Chaque créneau automatique doit être monté au moins **2 jours** avant sa diffusion (marge réglable, minimum 2). Toutes les heures, si tu n'utilises pas l'éditeur à ce moment-là, l'application prépare les créneaux qui entrent dans la marge : elle choisit la capture la moins utilisée du dossier surveillé, Claude monte, l'export part dans `Montages` et, si YouTube est connecté, la vidéo est envoyée et programmée. Un créneau en retard passe en rouge. TikTok n'autorise pas la publication directe sans application validée : les vidéos TikTok sont montées et rangées, il reste à les poster.
 
-L'application doit être ouverte pour préparer : Réglages → « Lancer au démarrage de Windows ».
+L'application doit être ouverte pour préparer : Réglages → « Ouvrir Omnis Diffusion au démarrage de Windows ».
 
 ## Bilan
 Une fois par jour et par compte, Claude lit les statistiques (vues, likes, rétention, partages) et les commentaires des dernières vidéos, puis tient une fiche : ce qui marche, ce qu'il faut éviter, idées de vidéos. Ces leçons sont reprises dans chaque montage suivant du même compte. Les commentaires simples (merci, compliment) reçoivent une réponse automatique si l'option est cochée ; les questions et critiques attendent ta validation.
