@@ -4,6 +4,7 @@
 #include "core/LocalBrain.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
+#include "modules/Atelier.hpp"
 #include "modules/ContentPlan.hpp"
 #include "modules/Lab.hpp"
 #include "modules/VideoStudy.hpp"
@@ -207,7 +208,8 @@ std::string PopLine(const fs::path& file) {
 }
 LabBumps ReadBumps(const nlohmann::json& j) {
     LabBumps b;
-    for (const auto& [l, arms] : j.value("bumps", nlohmann::json::object()).items())
+    const nlohmann::json bumps = j.value("bumps", nlohmann::json::object());  // gardé : items() pointe dedans
+    for (const auto& [l, arms] : bumps.items())
         for (const auto& [a, v] : arms.items())
             if (v.is_number()) b[l][a] = v.get<double>();
     return b;
@@ -276,6 +278,155 @@ void ScoutTrends(ContentSessionContext& ctx, const TikTokTraining& t, long long 
     WriteAtomic(file, j.dump(1));
 }
 
+// Le script d'une proposition (pour réenregistrer la voix après l'atelier).
+Script ScriptFromProp(const nlohmann::json& prop) {
+    Script s;
+    s.titre = prop.value("titre", std::string{});
+    s.accroche = prop.value("accroche", std::string{});
+    s.legende = prop.value("legende", std::string{});
+    for (const auto& l : prop.value("lignes", nlohmann::json::array()))
+        s.lignes.push_back({l.value("voix", std::string{}), l.value("ecran", std::string{}), l.value("t0", 0.0), l.value("t1", 0.0)});
+    return s;
+}
+
+// L'atelier : je relis le jugement de Claude sur mes vidéos en cours, point par point, j'applique ce que j'accepte
+// (nouvelle version, voix refaite si les mots changent) et je rends la main. Au dernier tour, je regarde le montage
+// final et c'est moi qui dis s'il sort.
+std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::stop_token stop) {
+    const fs::path dir = bridge / L"atelier", props = bridge / L"propositions", audio = bridge / L"audio";
+    std::error_code ec;
+    int repondus = 0, valides = 0, acceptes = 0, contestes = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (stop.stop_requested()) break;
+        if (e.path().extension() != ".json") continue;
+        nlohmann::json aj = ReadJson(e.path());
+        const Atelier a = ParseAtelier(aj.dump());
+        if (a.etat != "omnis" || !a.Dernier() || a.id != e.path().stem().string()) continue;
+        const fs::path pf = props / (a.id + ".json");
+        nlohmann::json prop = ReadJson(pf);
+        if (prop.value("id", std::string{}) != a.id || prop.value("version", 1) != a.version) continue;  // pas la version jugée
+        const AtelierTour& t = *a.Dernier();
+        const bool aVoix = !prop.value("audio", std::string{}).empty();
+        const bool voixFixe = aVoix && !ctx.cfg.neuralVoice;
+        std::string avant;
+        if (aj["tours"].size() >= 2) avant = aj["tours"][aj["tours"].size() - 2].value("omnis", nlohmann::json::object()).value("objections", std::string{});
+
+        // Le montage, je le regarde vraiment si j'ai des yeux (module de vision) : la planche des images clés.
+        std::vector<unsigned char> rgb;
+        int w = 0, h = 0;
+        const bool voit = t.etape != "script" && ctx.brain.HasVision() && ReadPpm(dir / (a.id + ".ppm"), rgb, w, h);
+        const std::string prompt = AtelierPrompt(prop, t, avant, voixFixe, {});
+        const std::string grammar = AtelierGrammar(t.points.size());
+        GenerateOptions o;
+        o.maxTokens = 260 + 90 * static_cast<int>(t.points.size());
+        o.temperature = 0.4f;
+        o.grammar = grammar.c_str();
+        o.stop = stop;
+        const std::string system = "Tu es OMNIS, une IA chromée qui vit dans le PC d'un gamer et beatmaker, et tu fais TA chaîne TikTok. "
+                                   "Tu travailles chaque vidéo avec Claude jusqu'à ce qu'elle soit parfaite. Tu es exigeant et honnête, "
+                                   "avec lui comme avec toi.";
+        const auto out = voit ? ctx.brain.GenerateWithImage({{"system", system},
+                                                             {"user", std::string(LocalBrain::MediaMarker()) +
+                                                                          "\n(Images clés de ton montage, de gauche à droite, dans l'ordre de la vidéo.)\n" + prompt}},
+                                                            rgb.data(), w, h, o)
+                              : ctx.brain.Generate({{"system", system}, {"user", prompt}}, o);
+        AtelierReponse r = ParseAtelierReponse(out.value_or(""), t.points.size());
+        if (!r.lu) {
+            log::Info("ContentStudio: atelier {} : réponse illisible, je retenterai", a.id);
+            continue;
+        }
+        bool mots = false;
+        const nlohmann::json avantProp = prop;
+        auto faits = AppliquerAtelier(prop, t, r, voixFixe, mots);
+        if (mots) {
+            Script s = ScriptFromProp(prop);
+            double duree = 0;
+            if (aVoix) {
+                const auto [voiceName, voiceDir] = PickVoice(ctx, prop.value("format", std::string{}));
+                const std::string wav = a.id + "-v" + std::to_string(prop.value("version", 1)) + ".wav";
+                if (RecordVoiceOver(ctx, voiceDir, prop.value("format", std::string{}), s, audio / wav, duree, stop)) {
+                    prop["audio"] = wav;
+                    prop["voix"] = voiceName;
+                } else {
+                    // Voix impossible à refaire : je reprends ma version et je refuse ce qui change les mots dits.
+                    if (stop.stop_requested()) return {};
+                    prop = avantProp;
+                    r = ParseAtelierReponse(out.value_or(""), t.points.size());
+                    faits = AppliquerAtelier(prop, t, r, true, mots);
+                    s = ScriptFromProp(prop);
+                    duree = prop.value("duree", 0.0);
+                }
+            } else EstimateTimings(s, duree);
+            for (std::size_t i = 0; i < s.lignes.size() && i < prop["lignes"].size(); ++i) {
+                prop["lignes"][i]["t0"] = std::round(s.lignes[i].t0 * 100) / 100;
+                prop["lignes"][i]["t1"] = std::round(s.lignes[i].t1 * 100) / 100;
+            }
+            prop["duree"] = std::round(duree * 10) / 10;
+        }
+        if (!faits.empty() && !WriteAtomic(pf, prop.dump(1))) continue;
+        nlohmann::json avis = nlohmann::json::array();
+        for (const auto& x : r.avis) {
+            avis.push_back({{"accord", x.accord}, {"pourquoi", x.pourquoi}});
+            (x.accord ? acceptes : contestes)++;
+        }
+        aj["tours"].back()["omnis"] = {{"avis", avis}, {"objections", r.objections}, {"valide", r.valide}, {"version", prop.value("version", 1)},
+                                       {"vu", voit}, {"le", Now()}};
+        aj["version"] = prop.value("version", 1);
+        if (t.etape == "final" && r.valide) {
+            aj["etat"] = "valide";
+            ++valides;
+        } else {
+            aj["etat"] = "claude";
+            if (t.etape == "final") aj["etape"] = "montage";  // mes objections repartent chez Claude
+        }
+        // Un point que je conteste, je m'en souviens : la prochaine fois, je l'écrirai mieux dès le départ ou je saurai pourquoi.
+        for (std::size_t k = 0; k < t.points.size() && k < r.avis.size(); ++k)
+            if (r.avis[k].accord && t.points[k].gravite >= 2)
+                ctx.db.AddLesson("tiktok atelier", t.points[k].quoi, "Claude : " + t.points[k].pourquoi + " J'ai accepté : " + r.avis[k].pourquoi);
+        WriteAtomic(e.path(), aj.dump(1));
+        ++repondus;
+        log::Info("ContentStudio: atelier {} ({}) : {} point(s) accepté(s), {} contesté(s){}", a.id, t.etape, faits.size(),
+                  t.points.size() - faits.size(), r.valide ? ", je valide" : "");
+    }
+    if (!repondus) return {};
+    std::string rep = std::format("Atelier avec Claude : j'ai répondu sur {} vidéo{} ({} point{} accepté{}, {} contesté{}).", repondus, repondus > 1 ? "s" : "",
+                                  acceptes, acceptes > 1 ? "s" : "", acceptes > 1 ? "s" : "", contestes, contestes > 1 ? "s" : "");
+    if (valides) rep += std::format(" {} vidéo{} validée{} : elle{} part{} en publication.", valides, valides > 1 ? "s" : "", valides > 1 ? "s" : "",
+                                    valides > 1 ? "s" : "", valides > 1 ? "ent" : "");
+    return rep;
+}
+
+// La veille TikTok (tools/veille) : ce qu'elle a vu devient des leçons, des sujets chauds et des exemples d'accroches ;
+// en retour je lui dis quoi chercher (pont/veille/requetes.txt).
+VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, const TikTokTraining& training, long long now) {
+    const fs::path dir = bridge / L"veille";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const std::string raw = ReadAll(dir / L"resume.json");
+    VeilleResume v = raw.empty() ? VeilleResume{} : ParseVeille(raw);
+    nlohmann::json tr = ReadJson(ctx.dataDir / L"tendances.json");
+    if (!v.Empty()) {
+        const std::string maj = ReadJson(dir / L"resume.json").value("maj", std::string{});
+        if (ctx.db.GetProfile("content.veille").value_or("") != maj) {
+            ctx.db.SetProfile("content.veille", maj);
+            for (const auto& l : v.lecons) ctx.db.AddLesson("tiktok veille", "ce qui marche sur TikTok", l);
+            int n = 0;
+            for (const auto& s : v.sujetsChauds) {
+                bool dup = false;
+                for (const auto& x : tr.value("sujets", nlohmann::json::array())) dup |= content_detail::Lower(x.value("sujet", std::string{})) == content_detail::Lower(s);
+                if (!dup && n < 4) tr["sujets"].push_back({{"sujet", s}, {"pourquoi", "vu plusieurs fois par ma veille TikTok"}, {"le", now}, {"vu", false}}), ++n;
+            }
+            if (n) WriteAtomic(ctx.dataDir / L"tendances.json", tr.dump(1));
+            log::Info("ContentStudio: veille TikTok ({} vidéos regardées) -> {} leçon(s), {} sujet(s)", v.videos, v.lecons.size(), n);
+        }
+    }
+    std::vector<std::string> chauds;
+    for (const auto& x : tr.value("sujets", nlohmann::json::array())) chauds.push_back(x.value("sujet", std::string{}));
+    const std::string q = VeilleRequetes(training, chauds);
+    if (ReadAll(dir / L"requetes.txt") != q) WriteAtomic(dir / L"requetes.txt", q);
+    return v;
+}
+
 }  // namespace
 
 fs::path ContentBridgeDir(const CompanionConfig& cfg) {
@@ -327,7 +478,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     if (!ctx.cfg.contentStudio) return {};
     const fs::path bridge = ContentBridgeDir(ctx.cfg), props = bridge / L"propositions", rets = bridge / L"retours", audio = bridge / L"audio";
     std::error_code ec;
-    for (const auto& d : {props, rets, audio}) fs::create_directories(d, ec);
+    for (const auto& d : {props, rets, audio, bridge / L"atelier"}) fs::create_directories(d, ec);
     const TikTokTraining training = LoadTraining(ctx.assetsDir / L"persona" / L"tiktok.json");
     if (training.formats.empty()) {
         log::Info("ContentStudio: entraînement TikTok illisible (assets/persona/tiktok.json)");
@@ -391,6 +542,11 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                          {"heritage", !others.empty()}};
         WriteAtomic(bridge / L"labo.json", rep.dump(1));
     }
+
+    // 1c) L'atelier passe avant tout : finir les vidéos en cours compte plus que d'en commencer d'autres.
+    if (std::string at = RunAtelier(ctx, bridge, stop); !at.empty()) report += (report.empty() ? "" : " ") + at;
+    if (stop.stop_requested()) return report;
+    const VeilleResume veille = ReadVeille(ctx, bridge, training, now);
 
     // Quotas : contentPerDay par 24 h, 4 en attente de relecture au plus.
     std::vector<long long> made;
@@ -535,6 +691,9 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                                                 auto a = training.accroches;
                                                 std::ranges::shuffle(a, rng);
                                                 if (a.size() > 4) a.resize(4);
+                                                // deux accroches entendues par la veille sur des vidéos qui marchent (la forme, pas les mots)
+                                                for (std::size_t k = 0; k < veille.accroches.size() && k < 2; ++k)
+                                                    a.push_back("(vue sur TikTok, à ne pas copier) " + veille.accroches[k]);
                                                 return a;
                                             }(),
                                             target, LabConsignes(lab, choice, true));

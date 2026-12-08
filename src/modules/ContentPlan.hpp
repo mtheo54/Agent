@@ -171,6 +171,10 @@ struct Feedback {
     std::string compte;                // compte TikTok qui l'a publiée (vide : le compte de départ)
     std::vector<std::string> commentairesTop;  // ce que les gens ont dit (déjà filtré par Omnis Diffusion)
     std::string lecon;                 // ce qu'Omnis Diffusion en retient, en une phrase
+    // Vues à 12 h et à 3 jours (-1 = pas encore). La mesure qui compte est celle à 3 jours ; avant, la vidéo est jugée
+    // sur ses 12 premières heures, projetées (voir MesureFinale). mesure : « 3j », « 12h » ou vide (chiffre brut).
+    double vues12h = -1, vues3j = -1;
+    std::string mesure;
 };
 
 // Un sujet venu de l'extérieur (ta demande, un commentaire relayé) : vide = acceptable, sinon la raison du refus.
@@ -230,6 +234,9 @@ inline Feedback ParseFeedback(const std::string& text) {
             f.abonnes = num("abonnes");
             f.toxique = std::clamp(num("toxique"), 0.0, 1.0);
         }
+        for (const auto& [k, dst] : {std::pair<const char*, double*>{"stats12h", &f.vues12h}, {"stats3j", &f.vues3j}})
+            if (const auto& s = j.value(k, nlohmann::json::object()); s.is_object() && s.contains("vues") && s["vues"].is_number())
+                *dst = s["vues"].get<double>();
         f.conseils = content_detail::Strings(j.value("conseils", nlohmann::json::array()));
         if (j.contains("dureeVisee") && j["dureeVisee"].is_number()) f.dureeVisee = j["dureeVisee"].get<double>();
         if (const auto& x = j.value("experience", nlohmann::json::object()); x.is_object())
@@ -253,7 +260,10 @@ inline std::string FeedbackFiche(const Feedback& f) {
     for (const auto& c : f.conseils)
         if (safe(c)) fiche += " Le public : " + c + ".";
     if (f.publie && f.vues >= 0) {
-        fiche += " Résultat : " + std::to_string(static_cast<long long>(f.vues)) + " vues";
+        fiche += " Résultat : " + std::to_string(static_cast<long long>(f.vues)) + " vues" +
+                 (f.mesure == "3j" ? " à 3 jours" : f.mesure == "12h" ? " attendues à 3 jours (d'après ses 12 premières heures : " +
+                                                                            std::to_string(static_cast<long long>(f.vues12h)) + ")"
+                                                      : "");
         if (f.pctVu >= 0) fiche += ", regardée à " + std::to_string(static_cast<int>(f.pctVu)) + " %";
         if (f.partages >= 0) fiche += ", " + std::to_string(static_cast<long long>(f.partages)) + " partages";
         fiche += ".";
@@ -265,6 +275,33 @@ inline std::string FeedbackFiche(const Feedback& f) {
     return fiche;
 }
 
+// Combien une vidéo gagne entre ses 12 premières heures et ses 3 jours, sur cette chaîne : médiane des vidéos qui ont les
+// deux chiffres (3 au moins), sinon 2,5 (ordre de grandeur courant, à remplacer par le vrai dès qu'il y a de quoi).
+inline double RatioTroisJours(const std::vector<Feedback>& fb) {
+    std::vector<double> r;
+    for (const auto& f : fb)
+        if (f.vues12h > 0 && f.vues3j >= 0) r.push_back(f.vues3j / f.vues12h);
+    if (r.size() < 3) return 2.5;
+    std::ranges::sort(r);
+    const double m = r.size() % 2 ? r[r.size() / 2] : (r[r.size() / 2 - 1] + r[r.size() / 2]) / 2;
+    return std::clamp(m, 1.0, 10.0);
+}
+
+// Les vues qui comptent : celles à 3 jours. Une vidéo plus jeune est jugée tout de suite sur ses 12 premières heures,
+// projetées à 3 jours, pour que les vidéos suivantes changent sans attendre ; la vraie mesure remplace la projection.
+inline void MesureFinale(std::vector<Feedback>& fb) {
+    const double k = RatioTroisJours(fb);
+    for (auto& f : fb) {
+        if (f.vues3j >= 0) {
+            f.vues = f.vues3j;
+            f.mesure = "3j";
+        } else if (f.vues12h >= 0) {
+            f.vues = std::round(f.vues12h * k);
+            f.mesure = "12h";
+        }
+    }
+}
+
 inline std::vector<Feedback> ReadFeedbackDir(const std::filesystem::path& dir) {
     std::vector<Feedback> out;
     std::error_code ec;
@@ -274,6 +311,7 @@ inline std::vector<Feedback> ReadFeedbackDir(const std::filesystem::path& dir) {
         Feedback f = ParseFeedback(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
         if (!f.id.empty()) out.push_back(std::move(f));
     }
+    MesureFinale(out);
     return out;
 }
 
