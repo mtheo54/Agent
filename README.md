@@ -626,6 +626,10 @@ node tools/sim/grandsim_export.mjs resultats donnees 11
 | 1,5 | 26,3 (2,6 %) | 131 | 1 sur 8 |
 | 2 | 60,1 (6 %) | 230 | 5 sur 8 |
 
+**Remakes.** Aux tours suivants de sa banque d'idées, une idée qui a fait un flop saute son tour, et celles qui ont cartonné reviennent plus vite. Le sujet moyen de la banque s'améliore (attrait caché +0,12 à +0,14), mais sur les 8 mondes de test le gain en vidéos à 1 M se perd dans le bruit.
+
+**Pourquoi pas 1 sur 20 à 1 million avec un contenu moyen.** Dans ce monde, passer de 0,2 % à 5 % de vidéos à 1 M demande environ +1,7 point de « score » par vidéo. Tous les réglages du labo, du pire au meilleur, en valent environ 0,6. Le choix parfait des sujets, en connaissant leur attrait caché, en vaudrait environ 0,5. L'oracle, qui connaît les vrais meilleurs réglages, fait 0,3 % avec un contenu moyen, autant qu'OMNIS. Il choisit ses sujets comme OMNIS : on ne peut donc pas le battre sur les réglages, seulement l'égaler. Ce qui manque, c'est la qualité du contenu lui-même.
+
 Les réglages seuls ne suffisent pas à faire 1 vidéo sur 20 à 1 million : même un oracle qui connaît les vrais meilleurs réglages fait 0,2 % avec un contenu moyen. Les objectifs ne sont atteints qu'avec un contenu nettement au-dessus de la moyenne (talent 2). L'entraînement (28 jeux de réglages) n'a rien trouvé de mieux que les réglages de départ. Rapport : `tools/sim/dursim_rapport.md`. Pour le relancer :
 
 ```
