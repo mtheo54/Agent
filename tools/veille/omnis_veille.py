@@ -442,7 +442,8 @@ class Veille:
                 except Exception as e:
                     print(f'(navigateur {extra or "intégré"} : {e.__class__.__name__})', file=sys.stderr)
             if ctx is None:
-                sys.exit('Aucun navigateur : installe Chrome, ou lance « playwright install chromium ».')
+                print('Aucun navigateur : installe Chrome, ou lance « playwright install chromium ».', file=sys.stderr)
+                sys.exit(3)  # veille.bat installe alors le Chromium de Playwright
             ctx.add_init_script(INIT_JS)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             qs = self.requetes()

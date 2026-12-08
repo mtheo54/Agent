@@ -2139,5 +2139,6 @@
     ]
    }
   ]
- }
+ },
+ "atelier": {"_doc": "Atelier OMNIS ↔ Claude avant publication. Claude juge le script puis le montage (notes sur 10, corrections), OMNIS accepte ou conteste chaque point et refait sa voix ; quand Claude n'a plus rien à redire, OMNIS regarde le montage final et valide. seuil : note minimale de chaque critère pour « parfait ». tours_max : au-delà, pas d'accord, la vidéo ne sort pas. images : images clés du montage montrées à Claude (et à OMNIS s'il a la vision).", "seuil": 9, "tours_max": 8, "images": 6}
 }

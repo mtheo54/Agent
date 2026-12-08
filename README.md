@@ -576,8 +576,32 @@ Pendant l'auto-entraînement (PC inactif), une fois les vidéos étudiées, il f
 5. il écrit le script, le contrôle (accroche, durée, texte à l'écran, lignes rouges, formules de robot) et le
    réécrit jusqu'à trois fois ;
 6. il enregistre la voix-off : la sienne, ou **la tienne** s'il l'a apprise (« prends ma voix ») ;
-7. il dépose la proposition dans `Vidéos\Omnis Diffusion\OMNIS` : Omnis Diffusion la relit avec Claude, la
-   corrige, la monte et la publie.
+7. il dépose la proposition dans `Vidéos\Omnis Diffusion\OMNIS`, et l'**atelier** commence.
+
+**L'atelier avec Claude.** Claude juge sans complaisance le sujet, l'accroche et le script, puis le montage sur ses
+images clés. Il note sur 10 et donne chaque correction. À sa séance suivante, OMNIS relit chaque point : il
+accepte, ou il conteste en disant pourquoi. Il applique ce qu'il accepte et réenregistre sa voix si les mots changent.
+Ils recommencent jusqu'à ce que toutes les notes de Claude soient à 9 et qu'il n'ait plus rien à redire. Ensuite,
+OMNIS regarde le montage final avec sa vision (s'il l'a) et c'est lui qui valide. Sans accord en 8 tours, la vidéo
+ne sort pas. Les points qu'il a acceptés deviennent des leçons (logique : `src/modules/Atelier.hpp`, tests :
+`tools/sim/ateliertest.cpp` et `tools/diffusion/test/atelier.test.cjs`).
+
+**Les stats prouvent.** Une vidéo est jugée sur ses vues à 3 jours. Avant, ses 12 premières heures sont projetées à
+3 jours avec le rapport réel de sa chaîne, pour que les vidéos suivantes changent sans attendre. Avant 12 h, rien ne
+compte.
+
+**Sa veille TikTok** (`tools/veille`, double-clic sur `veille.bat`) : Chrome s'ouvre **sans son**, toi tu n'entends
+rien, mais lui entend les vidéos (le son est capté dans la page avant la sortie, puis transcrit si faster-whisper est
+installé). Il regarde le fil « Pour toi » et des recherches sur ses sujets, pendant des heures. Pour chaque vidéo,
+il relève le montage (une image toutes les 0,25 s : nombre de coupes, première coupe, durée des plans), les chiffres
+affichés, la légende, les hashtags et la musique. Il en tire ce qui distingue les vidéos qui marchent
+(`veille/resume.json`). Ça devient des leçons, des sujets chauds et des exemples d'accroches pour lui, et des repères
+pour Claude quand il juge. En retour, OMNIS écrit ce qu'elle doit chercher (`veille/requetes.txt`). Elle n'utilise
+**jamais ton compte** : profil Chrome à part, jamais connecté, aucun j'aime ni abonnement ni commentaire. TikTok
+interdit l'accès automatisé dans ses conditions d'utilisation, et le risque est pour ce profil-là. Il ne peut pas la
+lancer seul pendant son entraînement (processus bridé, arrêté en fin de séance) : il te demande de la relancer quand
+elle date de plus de 3 jours. Testée sur un faux TikTok local (`tools/veille/test/test_veille.py`) ; les sélecteurs
+du vrai TikTok peuvent changer.
 
 Il ne publie jamais lui-même. Il fait 2 propositions par jour au plus, et pas plus de 4 en attente.
 

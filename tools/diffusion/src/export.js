@@ -20,7 +20,9 @@ async function mixAudio(D) {
   return any ? ac.startRendering() : null;
 }
 
-export async function exportVideo({ onProgress, isCancelled }) {
+/* snaps : instants (s) dont on garde l'image, pour faire juger le montage (Claude : une image JPEG par instant ;
+   OMNIS : une planche PPM, les images côte à côte). */
+export async function exportVideo({ onProgress, isCancelled, snaps = [] }) {
   const D = dur(); if (!D) throw new Error('vide');
   const cv = document.createElement('canvas'); [cv.width, cv.height] = DIM(S.ratio); await document.fonts.ready;
   const ctx = cv.getContext('2d', { willReadFrequently: false });
@@ -39,6 +41,7 @@ export async function exportVideo({ onProgress, isCancelled }) {
   const sinks = new Map(), frames = new Map();
   for (const c of S.clips) { const m = c.m && mBy(c.m); if (m && m.type === 'video' && !m.demo && m.file && !sinks.has(m.id)) { const inp = new Input({ source: new BlobSource(m.file), formats: ALL_FORMATS }); const tr = await inp.getPrimaryVideoTrack(); if (tr && await tr.canDecode()) sinks.set(m.id, new CanvasSink(tr, { poolSize: 2 })); } }
   const N = Math.round(D * FPS);
+  const want = new Map(snaps.map((t, k) => [Math.min(N - 1, Math.max(0, Math.round(t * FPS))), k])), shots = [];
   for (let i = 0; i < N; i++) {
     if (isCancelled()) { await out.cancel(); return null; }
     const t = i / FPS;
@@ -48,6 +51,7 @@ export async function exportVideo({ onProgress, isCancelled }) {
       const st = c.i + (t - c.s) * (c.rate || 1), w = await sk.getCanvas(clamp(st, 0, 1e9)); if (w) frames.set(c.m + '@' + st.toFixed(3), w.canvas);
     }
     render(ctx, t, { clean: true, fetch: (m, srcT) => frames.get(m.id + '@' + srcT.toFixed(3)) || m.el });
+    if (want.has(i)) { const sc = document.createElement('canvas'); sc.width = 360; sc.height = Math.round(360 * cv.height / cv.width); sc.getContext('2d').drawImage(cv, 0, 0, sc.width, sc.height); shots[want.get(i)] = { t, cv: sc }; }
     await vs.add(t, 1 / FPS);
     if (i % 3 === 0) onProgress(i / N, 'Rendu des images');
   }
@@ -55,5 +59,16 @@ export async function exportVideo({ onProgress, isCancelled }) {
   onProgress(1, 'Finalisation');
   await out.finalize();
   const mime = fmt instanceof Mp4OutputFormat ? 'video/mp4' : 'video/webm';
-  return { blob: new Blob([out.target.buffer], { type: mime }), ext: mime === 'video/mp4' ? 'mp4' : 'webm', codec: vc, w: cv.width, h: cv.height, D };
+  return { blob: new Blob([out.target.buffer], { type: mime }), ext: mime === 'video/mp4' ? 'mp4' : 'webm', codec: vc, w: cv.width, h: cv.height, D, ...(snaps.length ? keyframes(shots.filter(Boolean)) : {}) };
+}
+
+/* images clés -> JPEG (base64) pour Claude, planche PPM (P6) pour OMNIS */
+function keyframes(shots) {
+  if (!shots.length) return {};
+  const jpegs = shots.map(s => s.cv.toDataURL('image/jpeg', 0.8).split(',')[1]);
+  const w = 180, h = Math.round(w * shots[0].cv.height / shots[0].cv.width), pc = document.createElement('canvas'); pc.width = w * shots.length; pc.height = h;
+  const g = pc.getContext('2d'); shots.forEach((s, k) => g.drawImage(s.cv, k * w, 0, w, h));
+  const px = g.getImageData(0, 0, pc.width, pc.height).data, head = new TextEncoder().encode(`P6\n${pc.width} ${pc.height}\n255\n`), ppm = new Uint8Array(head.length + pc.width * pc.height * 3);
+  ppm.set(head); for (let i = 0, o = head.length; i < px.length; i += 4) { ppm[o++] = px[i]; ppm[o++] = px[i + 1]; ppm[o++] = px[i + 2]; }
+  return { snaps: shots.map((s, k) => ({ t: Math.round(s.t * 10) / 10, jpeg: jpegs[k] })), planche: ppm.buffer };
 }

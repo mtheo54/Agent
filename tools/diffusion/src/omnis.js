@@ -1,21 +1,28 @@
-/* OMNIS fait ses vidéos, Claude les relit et les corrige (le pont : Vidéos\Omnis Diffusion\OMNIS).
-   1. relecture : Claude comprend ce qu'OMNIS veut faire, vérifie les faits sur le web (raccourcis, menus, patch),
-      corrige le texte à l'écran, la légende et les hashtags, coupe une phrase fausse, ou refuse en expliquant pourquoi ;
-   2. montage 9:16 à partir de SON script et de SA voix-off (ou de ta voix, qu'il a le droit de reprendre) :
-      capture du dossier surveillé si elle colle au sujet, sinon fond génératif ; accroche, texte à l'écran, sous-titres ;
-   3. export, créneau OMNIS suivant : YouTube (Shorts, programmé) ou TikTok (brouillon à l'heure du créneau) ;
-   4. retour écrit pour OMNIS : ce qui a été corrigé et pourquoi, puis les vrais chiffres. Il en tire ses leçons. */
+/* OMNIS fait ses vidéos, Claude les juge, et ils les retravaillent ensemble (le pont : Vidéos\Omnis Diffusion\OMNIS).
+   1. atelier, étape script : Claude juge le sujet, l'accroche et le script sans complaisance (notes sur 10), vérifie les
+      faits sur le web, et donne chaque correction (« points »). OMNIS accepte ou conteste chaque point pendant sa
+      séance, applique ce qu'il accepte (voix refaite) et renvoie. On recommence jusqu'à ce que Claude ne trouve plus rien ;
+   2. atelier, étape montage : le montage 9:16 est rendu, Claude le juge sur ses images clés (rythme, lisibilité, accroche
+      visuelle), même boucle ; quand Claude est satisfait, OMNIS regarde le montage final et c'est LUI qui valide ;
+      sans accord en N tours, la vidéo ne sort pas ;
+   3. export, créneau OMNIS suivant : YouTube (Shorts, programmé) ou TikTok (brouillon ou publication directe) ;
+   4. retour écrit pour OMNIS : ce qui a été changé et pourquoi, puis les vrais chiffres, à 12 h et à 3 jours. */
 import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
 import * as AD from './adapt.js';
 
-const RELSCHEMA = { type: 'object', additionalProperties: false, required: ['compris', 'verdict', 'raison', 'corrections', 'ecran', 'voix', 'couper', 'legende', 'hashtags', 'titre_youtube', 'lecon'], properties: {
-  compris: { type: 'string' }, verdict: { type: 'string', enum: ['ok', 'corrige', 'refuse'] }, raison: { type: 'string' },
-  corrections: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['quoi', 'avant', 'apres', 'pourquoi'], properties: { quoi: { type: 'string' }, avant: { type: 'string' }, apres: { type: 'string' }, pourquoi: { type: 'string' } } } },
-  ecran: { type: 'array', items: { type: 'string' } }, voix: { type: 'array', items: { type: 'string' } }, couper: { type: 'array', items: { type: 'integer' } },
-  legende: { type: 'string' }, hashtags: { type: 'array', items: { type: 'string' } }, titre_youtube: { type: 'string' }, lecon: { type: 'string' } } };
 const FACTS = new Set(['tech-lol', 'tuto-logiciel', 'top', 'mythe-vrai', 'serie']);
+/* atelier : seuil de « parfait » (chaque note), tours au plus avant d'abandonner, images clés montrées */
+const AT = { seuil: 9, toursMax: 8, images: 6, ...(TT.atelier ? { seuil: +TT.atelier.seuil || 9, toursMax: +TT.atelier.tours_max || 8, images: +TT.atelier.images || 6 } : {}) };
+const POINT = { type: 'object', additionalProperties: false, required: ['cible', 'cle', 'ligne', 'quoi', 'avant', 'apres', 'pourquoi', 'gravite'], properties: {
+  cible: { type: 'string', enum: ['titre', 'accroche', 'legende', 'hashtags', 'voix', 'ecran', 'couper', 'style'] }, cle: { type: 'string', enum: ['', 'coupe', 'mots', 'accroche', 'sousTitre', 'fx'] },
+  ligne: { type: 'integer' }, quoi: { type: 'string' }, avant: { type: 'string' }, apres: { type: 'string' }, pourquoi: { type: 'string' }, gravite: { type: 'integer', enum: [1, 2, 3] } } };
+const NOTES = { script: ['sujet', 'accroche', 'script'], montage: ['montage', 'rythme', 'lisibilite', 'accroche_visuelle'] };
+const jugeSchema = etape => ({ type: 'object', additionalProperties: false, required: ['compris', 'verdict', 'raison', 'notes', 'avis', 'points', 'titre_youtube', 'lecon'], properties: {
+  compris: { type: 'string' }, verdict: { type: 'string', enum: ['parfait', 'a-revoir', 'refuse'] }, raison: { type: 'string' },
+  notes: { type: 'object', additionalProperties: false, required: NOTES[etape], properties: Object.fromEntries(NOTES[etape].map(k => [k, { type: 'integer' }])) },
+  avis: { type: 'string' }, points: { type: 'array', items: POINT }, titre_youtube: { type: 'string' }, lecon: { type: 'string' } } });
 const ACCENT = '#4fd1ff';
 const words = s => String(s || '').trim().split(/\s+/).filter(Boolean);
 
@@ -28,38 +35,56 @@ export function makeOmnis(h) {
   /* style de montage appris des commentaires (borné, voir adapt.js) */
   const adState = () => OD().store.get('od-omadapt', null), styleNow = () => ({ ...AD.STYLE0, ...((adState() || {}).style || {}) });
 
-  /* ---------- 1. relecture par Claude ---------- */
-  function reviewPrompt(p, hasAudio) {
+  /* ---------- 1. atelier : Claude juge, OMNIS répond ---------- */
+  /* ce que la veille TikTok a vu (programme Python, tools/veille) : normes de montage des vidéos qui marchent */
+  async function veilleNotes() {
+    if (!NAT || !NAT.pontVeille) return ''; const r = await NAT.pontVeille().catch(() => null), v = r && r.ok; if (!v || !v.videos) return '';
+    const T = v.top, B = v.reste, f = x => x == null ? '?' : x;
+    return `Ce que la veille d'OMNIS a vu sur TikTok (${v.videos} vidéos regardées, ${v.mesurees || 0} avec leurs chiffres) :\n${(v.lecons || []).map(x => '- ' + x).join('\n')}${T && B ? `\n- Vidéos qui marchent le mieux : ${f(T.coupes_par_10s)} coupes par 10 s, 1re coupe à ${f(T.premiere_coupe)} s, ${f(T.duree)} s ; les autres : ${f(B.coupes_par_10s)} coupes par 10 s, ${f(B.duree)} s.` : ''}\nC'est une observation, pas une loi : juge d'abord la vidéo elle-même.\n`;
+  }
+  const lignesTxt = p => p.lignes.map((l, i) => `${i}. [${(+l.t0 || 0).toFixed(1)}–${(+l.t1 || 0).toFixed(1)} s] voix : « ${l.voix} » | écran : « ${l.ecran || ''} »`).join('\n');
+  /* l'historique de l'atelier : ce que Claude a déjà demandé, ce qu'OMNIS a accepté ou contesté (et pourquoi) */
+  function histoire(at) {
+    if (!at || !at.tours || !at.tours.length) return '';
+    return 'Tours précédents de l\'atelier :\n' + at.tours.map(t => {
+      const o = t.omnis || {}, av = o.avis || [];
+      const pts = (t.claude.points || []).map((x, k) => `  - ${x.quoi} → « ${x.apres} » : OMNIS ${av[k] ? (av[k].accord ? 'accepte' : `refuse (${av[k].pourquoi})`) : 'n\'a pas répondu'}`).join('\n');
+      return `Tour ${t.tour} (${t.etape}) : notes ${Object.entries(t.claude.notes || {}).map(([k, v]) => `${k} ${v}`).join(', ')}${pts ? '\n' + pts : ''}${o.objections ? `\n  Objection d'OMNIS : ${o.objections}` : ''}`;
+    }).join('\n') + '\nNe redemande pas un point refusé sans argument nouveau : soit tu le lâches, soit tu expliques mieux pourquoi. Si OMNIS a raison, dis-le.\n';
+  }
+  function montageTxt(p, d) {
+    const st = d.style;
+    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.rush ? `capture « ${d.rush} » découpée en plans de ${st.coupe} s, zooms alternés` : `fond génératif qui change toutes les ${st.coupe} s`}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; flash d'aberration ${st.fx} % à chaque ligne ; grain léger.
+Réglages que tu peux changer (cible « style », « cle », valeur dans « apres ») : coupe ${AD.BORNES.coupe[0]}–${AD.BORNES.coupe[1]} s, mots ${AD.BORNES.mots[0]}–${AD.BORNES.mots[1]}, accroche ${AD.BORNES.accroche[0]}–${AD.BORNES.accroche[1]}, sousTitre ${AD.BORNES.sousTitre[0]}–${AD.BORNES.sousTitre[1]}, fx ${AD.BORNES.fx[0]}–${AD.BORNES.fx[1]}. Le texte à l'écran se change ligne par ligne (cible « ecran »).
+Images jointes, dans l'ordre : ${d.snaps.map(x => x.t + ' s').join(', ')}.\n`;
+  }
+  async function jugePrompt(p, etape, at, hasAudio, d) {
     const f = TT.formats.find(x => x.id === p.format) || {}, ch = TT.chaine;
-    const lines = p.lignes.map((l, i) => `${i}. [${(+l.t0 || 0).toFixed(1)}–${(+l.t1 || 0).toFixed(1)} s] voix : « ${l.voix} » | écran : « ${l.ecran || ''} »`).join('\n');
-    return `Tu es le relecteur et monteur de la chaîne TikTok d'OMNIS. OMNIS est un compagnon IA (une IA chromée qui vit dans le PC de son créateur, un gamer et beatmaker) : il a écrit et enregistré cette vidéo LUI-MÊME. Ton rôle : comprendre ce qu'il veut faire, puis corriger ce qui doit l'être pour que ce soit propre, juste et efficace. Tu gardes SA voix, son humour et son idée : tu ne réécris pas à ta façon, tu corriges.
+    return `Tu es le juge le plus exigeant de la chaîne TikTok d'OMNIS, et son co-auteur. OMNIS est un compagnon IA (une IA chromée qui vit dans le PC de son créateur, un gamer et beatmaker) : il a écrit cette vidéo LUI-MÊME. Vous allez la retravailler ensemble, tour après tour, jusqu'à ce qu'elle soit parfaite pour vous deux. Toi, tu dois être radical et honnête : pas de politesse, pas de note gonflée. 9 veut dire « je la posterais sur une chaîne qui vise le million de vues », 10 « rien à toucher ». Une accroche moyenne, une phrase molle, un plan trop long, un texte illisible : tu le dis et tu donnes la correction exacte. Mais tu gardes SON idée, SA voix et son humour : tu améliores sa vidéo, tu n'en écris pas une autre.
 Chaîne : ${ch.promesse}
 Ton : ${ch.ton}
-Lignes rouges (si une est franchie et que la phrase ne peut pas être coupée, verdict « refuse ») :
+Lignes rouges (si une est franchie sans remède : verdict « refuse ») :
 ${ch.lignes_rouges.map(x => '- ' + x).join('\n')}
 Méthode TikTok :
 ${TT.methode.map(x => '- ' + x.regle).join('\n')}
 Format « ${f.nom || p.format} » : ${(f.duree || []).join(' à ')} s. Structure : ${(f.structure || []).join(' → ')}. À vérifier : ${f.verif || '-'}.
-${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}
-Durée visée : environ ${p.cible || styleNow().duree} s${p.cible ? ' (choisie par le labo d\'OMNIS pour cette vidéo)' : ' (ce que le public regarde le mieux sur cette chaîne)'}. Si la vidéo dépasse nettement, coupe les lignes les moins utiles (jamais l'accroche ni la chute).
-${expPrompt(p)}Proposition ${p.id} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
-${lines}
+${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}${await veilleNotes()}Durée visée : environ ${p.cible || styleNow().duree} s.
+${expPrompt(p)}${histoire(at)}
+Proposition ${p.id}, version ${p.version || 1} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
+${lignesTxt(p)}
 Légende : « ${p.legende || ''} » · Hashtags : ${(p.hashtags || []).join(' ')}
-Visuel voulu : ${p.visuel || '-'} · Ce qui manquerait : ${p.besoin || '-'}
-Sources lues par OMNIS : ${(p.sources || []).join(', ') || 'aucune'}
-Points que son propre contrôle n'a pas réussi à régler : ${(p.aVerifier || []).join(' ; ') || 'aucun'}
-${hasAudio ? `La voix est DÉJÀ enregistrée (voix ${p.voix === 'createur' ? 'du créateur, reprise par OMNIS avec son accord' : 'd\'OMNIS'}) : tu ne peux pas changer les mots dits. Une phrase fausse, inutile ou qui franchit une ligne rouge se COUPE (son numéro dans « couper ») si la vidéo tient sans elle ; sinon « refuse ». « voix » recopie les phrases telles quelles.` : 'Pas de voix enregistrée : tu peux corriger les phrases dans « voix » (même nombre de lignes, mêmes idées).'}
+Visuel voulu : ${p.visuel || '-'} · Sources lues par OMNIS : ${(p.sources || []).join(', ') || 'aucune'}
+${hasAudio ? 'La voix est enregistrée : si tu changes des mots (cible « voix » ou « accroche »), OMNIS réenregistre la ligne (il peut refuser). Une coupe (cible « couper ») ne demande rien.' : 'Pas de voix : le texte des lignes est libre.'}
+${etape === 'script' ? `ÉTAPE : le sujet et le script. Notes sur 10 : sujet (a-t-il une vraie chance de faire des vues, pour qui), accroche (arrête-t-elle le pouce en 1 s), script (rythme, chaque phrase utile, chute).` : `ÉTAPE : le montage. Le script est déjà validé ; regarde les images comme un spectateur qui scrolle. Notes sur 10 : montage (cohérence avec le propos), rythme (plans, coupes), lisibilite (texte à l'écran lisible en 1 s, rien qui se chevauche ou sort du cadre), accroche_visuelle (la première image donne-t-elle envie de rester).\n${montageTxt(p, d)}`}
 
 Réponds en JSON :
 - compris : en une phrase, ce qu'OMNIS veut faire et pour qui ;
-- verdict : « ok » (rien à changer), « corrige » (tu as corrigé), « refuse » (impubliable : faux sans remède, ligne rouge, accroche mensongère) ; raison : pourquoi, en une phrase (vide si ok) ;
-- corrections : chaque changement (quoi : accroche, ecran, voix, coupe, legende, hashtags, fait ; avant ; apres ; pourquoi). Écris « pourquoi » pour OMNIS, comme une règle courte qu'il pourra réappliquer seul la prochaine fois ;
-- ecran : le texte à l'écran corrigé, une entrée par ligne (${p.lignes.length} entrées), 3 à 6 mots, le mot clé seulement, vide si rien ;
-- voix : ${p.lignes.length} entrées ;
-- couper : numéros des lignes à couper (vide sinon) ;
-- legende : ${dif(p, 'legende') ? dif(p, 'legende').consigne + ' 150 caractères au plus' : 'mot clé + question, 150 caractères au plus'} ; hashtags : ${dif(p, 'hashtags') ? dif(p, 'hashtags').consigne + ' Avec #' : '3 à 5, précis, avec #'} ;
+- notes : tes notes sur 10, entières, honnêtes ;
+- avis : ton jugement en 2 à 4 phrases, direct ;
+- points : chaque correction concrète, une par point : cible (titre, accroche, legende, hashtags, voix, ecran, couper, style), ligne (numéro pour voix, ecran, couper ; -1 sinon), cle (réglage pour style, vide sinon), quoi (le problème), avant, apres (le texte exact qui remplace, ou la valeur ; vide pour couper ; hashtags séparés par des espaces), pourquoi (une règle courte qu'OMNIS pourra réappliquer seul), gravite (1 détail, 2 important, 3 bloquant). Seulement ce qui rend la vidéo vraiment meilleure ;
+- verdict : « parfait » si TOUTES les notes sont à ${AT.seuil} ou plus et qu'il n'y a aucun point ; « a-revoir » sinon (et alors des points qui feraient monter les notes) ; « refuse » si elle est impubliable sans remède (faux, ligne rouge, ou sujet trop faible pour être sauvé) ; raison : pourquoi, en une phrase ;
 - titre_youtube : titre du Short YouTube (60 caractères au plus, sans #shorts) ;
-- lecon : une phrase pour OMNIS, la chose la plus importante à retenir de cette relecture.`;
+- lecon : une phrase pour OMNIS, la chose la plus importante à retenir de ce tour.`;
   }
   /* l'expérience du labo d'OMNIS : ce qu'il teste sur cette vidéo (accroche, fin…) se garde, sinon la mesure ne veut plus rien dire */
   const dif = (p, l) => (p.diffusion && p.diffusion[l] && p.diffusion[l].consigne) ? p.diffusion[l] : null;
@@ -67,23 +92,34 @@ Réponds en JSON :
     const e = p.experience; if (!e || typeof e !== 'object') return '';
     const L = (TT.labo && TT.labo.leviers) || [], nom = (l, a) => { const x = L.find(y => y.id === l), b = x && x.bras.find(y => y.id === a); return b ? `${x.nom} « ${b.nom} »` : `${l} « ${a} »`; };
     const keep = ['accroche', 'fin'].filter(l => e[l]).map(l => nom(l, e[l]));
-    return `Expérience du labo d'OMNIS sur cette vidéo : ${Object.entries(e).map(([l, a]) => nom(l, a)).join(', ')}. Il mesure ce qui fait des vues sur SA chaîne : ${keep.length ? `garde ${keep.join(' et ')} tels qu'il les a voulus (corrige un fait faux ou une ligne rouge, jamais le type d'accroche ou de fin)` : 'respecte ses choix'}.\n`;
+    const regles = ['legende', 'hashtags'].filter(l => dif(p, l)).map(l => `${l} : ${dif(p, l).consigne}`);
+    return `Expérience du labo d'OMNIS sur cette vidéo : ${Object.entries(e).map(([l, a]) => nom(l, a)).join(', ')}. Il mesure ce qui fait des vues sur SA chaîne : ${keep.length ? `garde ${keep.join(' et ')} tels qu'il les a voulus (améliore-les sans en changer le type)` : 'respecte ses choix'}${regles.length ? ` ; ${regles.join(' ; ')}` : ''}${dif(p, 'ouverture') ? ' ; l\'ouverture du montage est testée, ne la change pas' : ''}.\n`;
   }
   function webPrompt(p) {
     return `Vérifie les faits techniques de ce script de vidéo TikTok écrit par une IA, pour la version ACTUELLE des logiciels et du jeu (nous sommes le ${new Date().toLocaleDateString('fr-FR')}). Pour chaque affirmation vérifiable (raccourci clavier, nom de menu ou d'option, chiffre, règle de jeu, mécanique du patch), dis si elle est juste, fausse ou invérifiable, avec la source. Sois bref.\nSujet : ${p.sujet || '-'} · Format : ${p.format}\n${p.lignes.map((l, i) => `${i}. ${l.voix}${l.ecran ? ` (écran : ${l.ecran})` : ''}`).join('\n')}`;
   }
-  async function review(p, hasAudio) {
-    const r = await NAT.claude({ schema: RELSCHEMA, prompt: reviewPrompt(p, hasAudio), web: FACTS.has(p.format) ? webPrompt(p) : null });
+  /* un tour de jugement ; parfait = toutes les notes au seuil et rien à changer */
+  async function juge(p, etape, at, hasAudio, d = null) {
+    const premier = !(at.tours || []).some(t => t.etape === etape);
+    const r = await NAT.claude({ schema: jugeSchema(etape), prompt: await jugePrompt(p, etape, at, hasAudio, d), images: d ? d.snaps.map(x => x.jpeg) : [], web: etape === 'script' && premier && FACTS.has(p.format) ? webPrompt(p) : null });
     if (r.error) throw Object.assign(new Error(r.error), { code: r.code });
-    const v = r.plan, n = p.lignes.length;
-    v.ecran = p.lignes.map((l, i) => (v.ecran[i] ?? l.ecran ?? '').trim());
-    v.voix = p.lignes.map((l, i) => (hasAudio ? l.voix : (v.voix[i] || l.voix)).trim());
-    v.couper = [...new Set(v.couper.filter(i => Number.isInteger(i) && i >= 0 && i < n))];
-    if (v.couper.length >= n - 1) { v.verdict = 'refuse'; v.raison = v.raison || 'Presque tout serait coupé.'; }
-    v.hashtags = v.hashtags.map(t => '#' + String(t).replace(/^#+/, '').replace(/\s+/g, '').toLowerCase()).filter(t => t.length > 1).slice(0, 5);
-    v.legende = String(v.legende || p.legende || '').slice(0, 150);
-    return v;
+    const j = r.plan, n = p.lignes.length;
+    for (const k of NOTES[etape]) j.notes[k] = Math.max(0, Math.min(10, Math.round(+j.notes[k] || 0)));
+    j.points = (j.points || []).filter(x => (['voix', 'ecran', 'couper'].includes(x.cible) ? Number.isInteger(x.ligne) && x.ligne >= 0 && x.ligne < n : true) && (x.cible !== 'style' || x.cle))
+      .map((x, k) => ({ ...x, id: k, ligne: ['voix', 'ecran', 'couper'].includes(x.cible) ? x.ligne : -1, apres: String(x.apres || '').trim() }));
+    const bas = NOTES[etape].filter(k => j.notes[k] < AT.seuil);
+    j.parfait = j.verdict !== 'refuse' && !bas.length && !j.points.length;
+    /* des notes sous le seuil sans rien à corriger : Claude ne voit pas comment la sauver, on ne tourne pas en rond */
+    if (j.verdict !== 'refuse' && bas.length && !j.points.length) { j.verdict = 'refuse'; j.raison = j.raison || `${bas.join(', ')} sous ${AT.seuil} sans correction possible : ${j.avis}`; }
+    return j;
   }
+  /* le script tel qu'OMNIS l'a validé, dans la forme que le montage attend */
+  const vOf = (p, at) => {
+    const last = [...(at.tours || [])].reverse().find(t => t.claude && t.claude.titre_youtube);
+    return { ecran: p.lignes.map(l => l.ecran || ''), voix: p.lignes.map(l => l.voix), couper: [], legende: p.legende || '', hashtags: p.hashtags || [], titre_youtube: last ? last.claude.titre_youtube : p.titre };
+  };
+  /* réglages de montage décidés à l'atelier, bornés comme l'adaptation au public */
+  const styleOf = p => { const st = { ...styleNow() }; for (const [k, v] of Object.entries(p.montage || {})) if (AD.BORNES[k] && Number.isFinite(+v)) { const [lo, hi] = AD.BORNES[k]; st[k] = Math.max(lo, Math.min(hi, +v)); } return st; };
 
   /* ---------- 2. montage ---------- */
   async function pickVisual(p) {
@@ -147,7 +183,7 @@ Réponds en JSON :
     if (slot.pf === 'yt' && ytAuto() && ytOn('omnis')) {
       const r = await NAT.ytUpload({ acc: 'omnis', data: await blob.arrayBuffer(), publishAt: slot.at, mime: 'video/mp4', title: `${(v.titre_youtube || p.titre).slice(0, 88)} #shorts`, description: `${caption(v, p)}\n\nOMNIS est une IA : script et voix générés par IA, relus par un humain et Claude.`, tags: ['OMNIS', 'IA', ...(v.hashtags || []).map(t => t.slice(1))] });
       if (r.error) return { err: 'YouTube : ' + r.error };
-      setMem(p.id, { yt: r.ok.id }); OD().published(r.ok.id, { acc: 'omnis', t: p.titre, prop: p.id });
+      setMem(p.id, { yt: r.ok.id, pubAt: slot.at }); OD().published(r.ok.id, { acc: 'omnis', t: p.titre, prop: p.id });
       await NAT.pontRetour({ id: p.id, data: { publication: { publie: true, plateforme: 'youtube', id: r.ok.id, url: r.ok.url, le: Math.floor(new Date(slot.at) / 1000) } } });
       return { st: 'prog', url: r.ok.url };
     }
@@ -165,7 +201,7 @@ Réponds en JSON :
       if (!r) { r = await NAT.ttUpload({ acc: 'omnis', data, mime: 'video/mp4' }); how = 'brouillon'; }
       if (r.error) { OD().setSlot(s.id, { err: r.error }); continue; }
       setMem(s.prop, { tt: r.ok.publishId });
-      if (how === 'direct') { OD().setSlot(s.id, { st: 'prog', err: null }); NAT.notify({ title: 'TikTok d\'OMNIS publié', body: `« ${s.cut} » part sur TikTok (${c.privacy === 'SELF_ONLY' ? 'en privé : l\'appli n\'est pas encore auditée' : 'visibilité choisie'}), étiqueté IA.` }); }
+      if (how === 'direct') { setMem(s.prop, { pubAt: new Date().toISOString() }); OD().setSlot(s.id, { st: 'prog', err: null }); NAT.notify({ title: 'TikTok d\'OMNIS publié', body: `« ${s.cut} » part sur TikTok (${c.privacy === 'SELF_ONLY' ? 'en privé : l\'appli n\'est pas encore auditée' : 'visibilité choisie'}), étiqueté IA.` }); }
       else { OD().setSlot(s.id, { st: 'prog', err: 'Dans tes brouillons TikTok : ouvre la notification, colle la légende, active l\'étiquette IA, publie.' }); NAT.notify({ title: 'TikTok d\'OMNIS prêt', body: `« ${s.cut} » est dans tes brouillons TikTok. Légende : ${s.legende || ''}` }); }
     }
   }
@@ -175,7 +211,7 @@ Réponds en JSON :
     Object.entries(m).forEach(([id, x]) => { if (x.yt) byYt[x.yt] = id; if (x.ttPost) byTt[x.ttPost] = id; });
     for (const [id, x] of Object.entries(m)) if (x.tt && !x.ttPost && ttOn('omnis')) {
       const r = await NAT.ttStatus({ acc: 'omnis', publishId: x.tt }); if (r.error) continue;
-      if (r.ok.status === 'PUBLISH_COMPLETE' && r.ok.postIds[0]) { setMem(id, { ttPost: r.ok.postIds[0] }); byTt[r.ok.postIds[0]] = id; await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', id: r.ok.postIds[0], le: Math.floor(Date.now() / 1000), ...ttCompte() } } }); }
+      if (r.ok.status === 'PUBLISH_COMPLETE' && r.ok.postIds[0]) { setMem(id, { ttPost: r.ok.postIds[0], pubAt: x.pubAt || new Date().toISOString() }); byTt[r.ok.postIds[0]] = id; await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', id: r.ok.postIds[0], le: Math.floor(Date.now() / 1000), ...ttCompte() } } }); }
       if (r.ok.status === 'FAILED') { setMem(id, { tt: null }); await NAT.pontRetour({ id, data: { publication: { publie: false, echec: r.ok.reason } } }); }
     }
     const vids = {}, put = (id, o) => { vids[id] = { id, duree: (m[id] || {}).duree, style: (m[id] || {}).style, labo: !!(m[id] || {}).labo, ...(vids[id] || {}), ...o, stats: { ...((vids[id] || {}).stats || {}), ...(o.stats || {}) } }; };
@@ -186,6 +222,18 @@ Réponds en JSON :
     /* TikTok ne donne pas les commentaires aux applis : seulement les chiffres */
     if (ttOn('omnis') && Object.keys(byTt).length) { const r = await NAT.ttStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byTt[v.id]) put(byTt[v.id], { stats: { vues: v.views, likes: v.likes, commentaires: v.comments, partages: v.shares } }); }
     if (!Object.keys(vids).length) return;
+    /* Les stats prouvent : la vraie mesure d'une vidéo, ce sont ses vues à 3 jours. Ses 12 premières heures servent à
+       ajuster tout de suite les suivantes (OMNIS les projette à 3 jours). Avant 12 h, les chiffres ne disent rien :
+       ils ne partent pas chez OMNIS (les commentaires, si). */
+    const now = Date.now();
+    for (const [id, v] of Object.entries(vids)) {
+      const x = m[id] || {}, age = x.pubAt ? (now - new Date(x.pubAt)) / 36e5 : null;
+      if (age == null || !(v.stats && v.stats.vues != null)) continue;
+      if (age < 12) { v.stats = {}; continue; }
+      const snap = { ...v.stats, ageH: Math.round(age) };
+      if (!x.s12) { await NAT.pontRetour({ id, data: { stats12h: snap } }); setMem(id, { s12: true }); }
+      if (age >= 72 && !x.s3j) { await NAT.pontRetour({ id, data: { stats3j: snap } }); setMem(id, { s3j: true }); }
+    }
     const out = AD.cycle(adState(), Object.values(vids)); OD().store.set('od-omadapt', out.state);
     for (const [id, r] of Object.entries(out.retours)) await NAT.pontRetour({ id, data: r });
     for (const d of out.demandes) await NAT.pontDemande(d).catch(() => { });
@@ -193,31 +241,79 @@ Réponds en JSON :
   }
 
   /* ---------- la boucle : chaque proposition sans retour ---------- */
+  const saveAt = (id, at) => NAT.pontAtelier({ id, data: at }).then(r => { if (r.error) throw new Error(r.error); return r.ok; });
+  /* la vidéo ne sort pas : refus de Claude, ou pas d'accord en N tours ; OMNIS reçoit pourquoi */
+  async function abandon(p, at, raison, j) {
+    at.etat = 'abandon'; at.raison = raison; await saveAt(p.id, at);
+    await NAT.pontRetour({ id: p.id, data: { format: p.format, sujet: p.sujet, titre: p.titre, verdict: 'refuse', raison, compris: j ? j.compris : '', corrections: [], lecon: j ? j.lecon : '', publication: { publie: false }, atelier: { tours: at.tours.length }, ...(p.experience ? { experience: p.experience } : {}) } });
+    setMem(p.id, { refuse: true }); NAT.notify({ title: 'Vidéo d\'OMNIS pas publiée', body: `« ${p.titre} » : ${raison}` }); msg(`Vidéo d'OMNIS pas publiée : ${raison}`);
+  }
+  async function tour(p, at, etape, j, extra = {}) {
+    at.tours.push({ tour: at.tours.length + 1, version: p.version || 1, etape, le: Math.floor(Date.now() / 1000), claude: { notes: j.notes, avis: j.avis, points: j.points, compris: j.compris, lecon: j.lecon, titre_youtube: j.titre_youtube, verdict: j.verdict }, ...extra });
+    at.etat = 'omnis'; at.etape = etape === 'final' ? 'final' : at.etape; await saveAt(p.id, at);
+  }
+  /* rend le montage (et ses images clés) sans le publier */
+  async function render(p, at, voice, snaps) {
+    const rush = await pickVisual(p), model = await omnisModel(), style = styleOf(p);
+    const T = build(p, vOf(p, at), voice, rush, model, style); renderAll();
+    const times = snaps ? [0.3, ...Array.from({ length: Math.max(1, AT.images - 2) }, (_, k) => (k + 1) * T / (AT.images - 1)), Math.max(0.3, T - 0.6)] : [];
+    const out = await runExport({ snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
+    return { out, T, d: { T, style, rush: rush && rush.name, model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
+  }
+  /* un pas d'atelier pour une proposition : 'attente' (au tour d'OMNIS), 'tour' (Claude a jugé), 'publie', 'abandon', 'creneau' (pas de créneau libre) */
   async function process(item) {
-    const p = item.prop, slot = slotFor(p);
-    if (!slot) { msg(`OMNIS a proposé « ${p.titre} », mais aucun créneau OMNIS libre : elle attend.`); return false; }
-    msg(`Claude relit la vidéo d'OMNIS : « ${p.titre} »…`);
+    const p = item.prop; p.version = p.version || 1;
+    let at = item.atelier;
+    if (at && ['abandon', 'publie'].includes(at.etat)) return 'fait';
+    if (at && at.etat === 'omnis') return 'attente';
+    if (at && at.version !== p.version) return 'attente';  /* sa nouvelle version n'est pas encore écrite */
+    at = at || { etat: 'claude', etape: 'script', version: p.version, tours: [] };
     let voice = null;
     if (item.audio) { const b = await NAT.pontAudio(p.audio); if (b) voice = await doImport(new File([b], p.audio, { type: 'audio/wav' }), item.audio); }
-    const v = await review(p, !!voice);
-    const base = { format: p.format, sujet: p.sujet, titre: p.titre, verdict: v.verdict, raison: v.raison, compris: v.compris, corrections: v.corrections, lecon: v.lecon, publication: { publie: false }, ...(p.experience ? { experience: p.experience } : {}) };
-    if (v.verdict === 'refuse') {
-      await NAT.pontRetour({ id: p.id, data: base }); setMem(p.id, { refuse: true });
-      NAT.notify({ title: 'Vidéo d\'OMNIS refusée', body: `« ${p.titre} » : ${v.raison}` }); msg(`Vidéo d'OMNIS refusée : ${v.raison}`); return true;
-    }
+    if (at.etat === 'valide') return publishValidated(p, at, voice);
+    if (at.tours.length >= AT.toursMax) { await abandon(p, at, `pas d'accord entre Claude et OMNIS après ${at.tours.length} tours`); return 'abandon'; }
+    const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
+    try {
+      if (at.etape === 'script') {
+        msg(`Claude juge le script d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
+        const j = await juge(p, 'script', at, !!voice);
+        if (j.verdict === 'refuse') { await abandon(p, at, j.raison || j.avis, j); return 'abandon'; }
+        if (!j.parfait) { await tour(p, at, 'script', j); msg(`Script d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`); return 'tour'; }
+        at.etape = 'montage'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
+      }
+      msg(`Claude juge le montage d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
+      const { d } = await render(p, at, voice, true);
+      if (d.planche && NAT.pontPlanche) await NAT.pontPlanche({ id: p.id, data: d.planche });  /* pour qu'OMNIS voie son montage */
+      const j = await juge(p, 'montage', at, !!voice, d);
+      if (j.verdict === 'refuse') { await abandon(p, at, j.raison || j.avis, j); return 'abandon'; }
+      /* Claude n'a plus rien à redire : c'est OMNIS qui regarde le montage final et décide */
+      await tour(p, at, j.parfait ? 'final' : 'montage', j, { montage: { duree: Math.round(d.T * 10) / 10, images: d.snaps.map(x => x.t) } });
+      msg(j.parfait ? `Montage d'OMNIS jugé parfait par Claude : OMNIS doit le valider.` : `Montage d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`);
+      return 'tour';
+    } finally { Object.assign(S, { clips: bak.clips, name: bak.name, ratio: bak.ratio, selId: bak.sel }); setRatio(); renderAll(); save(); }
+  }
+  /* validée par les deux : montage final, export, créneau, publication */
+  async function publishValidated(p, at, voice) {
+    const slot = slotFor(p);
+    if (!slot) { msg(`La vidéo d'OMNIS « ${p.titre} » est validée, mais aucun créneau OMNIS libre : elle attend.`); return 'creneau'; }
+    const acc = [], first = at.tours.find(t => t.claude) || {}, last = [...at.tours].reverse().find(t => t.claude) || {};
+    for (const t of at.tours) (t.claude.points || []).forEach((x, k) => { const a = ((t.omnis || {}).avis || [])[k]; if (a && a.accord) acc.push({ quoi: x.cible === 'style' ? `montage (${x.cle})` : x.cible, avant: x.avant, apres: x.apres, pourquoi: x.pourquoi }); });
+    const notes = { ...((at.scriptOk || {}).notes || {}), ...(last.claude ? last.claude.notes : {}) };
+    const base = { format: p.format, sujet: p.sujet, titre: p.titre, verdict: acc.length ? 'corrige' : 'ok', raison: '', compris: (first.claude || {}).compris || '', corrections: acc, lecon: (last.claude || {}).lecon || '', publication: { publie: false },
+      atelier: { tours: at.tours.length, jugements: at.tours.length + (at.scriptOk ? 1 : 0), version: p.version, notes }, ...(p.experience ? { experience: p.experience } : {}) };
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
     try {
       OD().setSlot(slot.id, { st: 'prep', err: null, prop: p.id, t: p.titre, at: slot.at });
-      const T = build(p, v, voice, await pickVisual(p), await omnisModel()); renderAll();
-      const out = await runExport(); if (!out) throw new Error('export impossible sur ce poste');
+      const { out, T } = await render(p, at, voice, false), v = vOf(p, at);
       const file = await NAT.saveExport({ name: `OMNIS ${slot.at.slice(0, 10)} ${slot.pf === 'yt' ? 'YouTube' : 'TikTok'} - ${p.titre.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60)}.mp4`, data: await out.blob.arrayBuffer() });
       REC.use(S.clips, () => 'OMNIS').catch(() => { });
       await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf } } });
       const pub = await publish(p, v, out.blob, slot);
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
-      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleNow(), labo: !!p.cible });
-      NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » (${v.verdict === 'ok' ? 'rien à corriger' : v.corrections.length + ' correction' + (v.corrections.length > 1 ? 's' : '')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
-      return true;
+      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleOf(p), labo: !!p.cible });
+      at.etat = 'publie'; await saveAt(p.id, at);
+      NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » validée par OMNIS et Claude en ${at.tours.length} tour${at.tours.length > 1 ? 's' : ''} (${Object.entries(notes).map(([k, x]) => `${k} ${x}`).join(', ')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
+      return 'publie';
     } catch (e) {
       OD().setSlot(slot.id, { st: 'todo', err: 'OMNIS : ' + (e.message || e), prop: null, t: 'Une vidéo d\'OMNIS' }); throw e;
     } finally { Object.assign(S, { clips: bak.clips, name: bak.name, ratio: bak.ratio, selId: bak.sel }); setRatio(); renderAll(); save(); }
@@ -226,8 +322,8 @@ Réponds en JSON :
     if (!NAT || !NAT.pontList || busy || S.exporting) return 0; busy = true; let n = 0;
     try {
       const r = await NAT.pontList(); if (r.error) { msg('Pont OMNIS : ' + r.error); return 0; }
-      for (const item of r.ok.filter(x => !x.retour).reverse()) { /* les plus anciennes d'abord */
-        try { if (await process(item)) n++; else break; }
+      for (const item of r.ok.filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide')).reverse()) { /* les plus anciennes d'abord */
+        try { const st = await process(item); if (st === 'tour' || st === 'publie' || st === 'abandon') n++; }
         catch (e) { console.error(e); msg(`Vidéo d'OMNIS : ${e.message || e}`); if (e.code === 'no_key') break; }
       }
       await ttDrafts(); await stats().catch(e => console.warn('stats OMNIS', e));
@@ -237,5 +333,5 @@ Réponds en JSON :
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, review, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy };
+  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy };
 }

@@ -30,15 +30,26 @@ Deux façons d'envoyer, au choix dans les Réglages :
 
 L'envoi est vérifié toutes les 5 minutes, sans toucher à l'éditeur.
 
-## OMNIS fait ses vidéos, Claude les relit
-OMNIS, le compagnon IA, écrit ses propres vidéos pendant son entraînement : idée, script et voix-off (la sienne, ou celle du créateur s'il l'a apprise). Il les dépose dans `Vidéos\Omnis Diffusion\OMNIS\propositions`. Dès qu'une proposition arrive, si personne n'utilise l'éditeur, Omnis Diffusion la traite ; sinon, ce sera au passage suivant de l'heure.
-1. Claude comprend ce qu'OMNIS veut faire. Si le sujet dépend d'un patch ou d'une version de logiciel, il vérifie les faits sur le web.
-2. Il corrige le texte à l'écran, la légende et les hashtags, et coupe ce qui ne va pas, en gardant la voix et l'humour d'OMNIS. Si une ligne rouge est franchie, il refuse la vidéo.
-3. Il monte la vidéo en 9:16 : voix-off, accroche, sous-titres, capture liée au sujet sinon fond animé, et le modèle 3D d'OMNIS s'il est dans les Récents.
-4. Il l'exporte dans `Montages` et la place sur le prochain créneau OMNIS : programmée sur YouTube Shorts, ou envoyée en brouillon sur TikTok.
-5. Il écrit dans `retours` ce qu'il a changé et pourquoi, puis, plus tard, les vrais chiffres. OMNIS relit ces retours à sa séance suivante.
+## OMNIS fait ses vidéos, Claude les juge, et ils les retravaillent ensemble
+OMNIS, le compagnon IA, écrit ses propres vidéos pendant son entraînement : idée, script et voix-off (la sienne, ou celle du créateur s'il l'a apprise). Il les dépose dans `Vidéos\Omnis Diffusion\OMNIS\propositions`. Rien ne sort avant que Claude et lui soient d'accord. On appelle ça l'atelier ; un fichier par vidéo, dans `atelier`.
 
-Page Bilan → **Vidéos d'OMNIS** : chaque proposition avec le verdict de Claude et ses corrections. Les idées de vidéo demandées en commentaire sur la chaîne d'OMNIS lui sont transmises (`demandes.txt`).
+1. **Le script.** Claude juge le sujet, l'accroche et le script sans complaisance, avec une note sur 10 pour chacun. 9 veut dire « je la posterais sur une chaîne qui vise le million ». Il vérifie les faits sur le web quand le sujet dépend d'un patch ou d'une version. Chaque problème devient un point avec sa correction exacte : une phrase réécrite, une ligne coupée, une autre légende, d'autres hashtags.
+2. **OMNIS répond**, à sa séance d'entraînement suivante. Point par point, il accepte, ou il conteste et dit pourquoi. Il applique ce qu'il accepte et réenregistre sa voix si les mots changent. Ça donne une nouvelle version de la proposition.
+3. Claude rejuge en lisant ses refus et ses objections. Il lâche un point ou l'argumente mieux. Ils recommencent jusqu'à ce que toutes les notes soient à 9 et qu'il n'y ait plus rien à changer.
+4. **Le montage.** La vidéo est montée en 9:16 (voix-off, accroche, sous-titres, capture liée au sujet sinon fond animé, modèle 3D d'OMNIS), puis rendue. Claude la juge sur 6 images clés : montage, rythme, lisibilité du texte, accroche visuelle. Ses corrections portent sur le rythme des plans, la taille des textes, les effets ou le texte à l'écran. Même boucle avec OMNIS, qui voit la planche des images s'il a la vision (`atelier/<id>.ppm`).
+5. **La validation.** Quand Claude n'a plus rien à redire, OMNIS regarde le montage final et c'est lui qui valide. S'il objecte, ça repart chez Claude.
+6. Validée par les deux, elle part sur le prochain créneau OMNIS : programmée sur YouTube Shorts, envoyée en brouillon sur TikTok ou publiée directement. Le retour (`retours`) dit ce qui a changé et pourquoi.
+7. Si Claude refuse (faux sans remède, ligne rouge, sujet trop faible), ou s'ils ne sont pas d'accord en 8 tours, elle ne sort pas, et OMNIS sait pourquoi.
+
+Réglages dans `assets/persona/tiktok.json`, bloc `atelier` : seuil (9), tours (8), images (6). OMNIS ne répond que pendant ses entraînements, toutes les 2 h environ (30 min en surf de nuit). Une vidéo met donc souvent une journée à passer l'atelier.
+
+**Les stats prouvent.** Une vidéo de moins de 12 h n'envoie pas ses chiffres à OMNIS : ils ne veulent encore rien dire. À 12 h, ses chiffres sont gardés (`stats12h`), et OMNIS les projette à 3 jours avec le rapport 3 jours / 12 h de sa chaîne (2,5 tant qu'il n'a pas 3 vidéos mesurées). Les vidéos suivantes changent donc dès les 12 premières heures. À 3 jours, la vraie mesure (`stats3j`) remplace la projection.
+
+**La veille TikTok** (`tools/veille`) : ce qu'elle a vu sur TikTok (rythme de montage des vidéos qui marchent, durée, hashtags, accroches) est montré à Claude quand il juge. C'est une observation, pas une loi.
+
+Page Bilan → **Vidéos d'OMNIS** : où en est chaque vidéo (qui doit jouer, notes, points, réponses d'OMNIS), puis le verdict, les corrections et les chiffres à 12 h et à 3 jours. Les idées de vidéo demandées en commentaire sur la chaîne d'OMNIS lui sont transmises (`demandes.txt`).
+
+Test de bout en bout : `node test/atelier.test.cjs <atelierstep>` (Playwright). Il utilise le vrai pont, un Claude simulé et OMNIS joué par `tools/sim/atelierstep.cpp`, qui reprend la même logique que lui.
 
 ## Il s'adapte aux commentaires, sans dériver
 Chaque jour, les commentaires des vidéos d'OMNIS sont triés sur place, sans IA :

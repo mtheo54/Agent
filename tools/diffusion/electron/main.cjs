@@ -182,6 +182,9 @@ app.whenReady().then(() => {
   ipcMain.handle('pontRetour', wrap(o => PONT.retour(o.id, o.data)));
   ipcMain.handle('pontDemande', wrap(async t => PONT.demande(t)));
   ipcMain.handle('pontLabo', wrap(async () => PONT.labo()));
+  ipcMain.handle('pontAtelier', wrap(async o => PONT.atelier(o.id, o.data)));
+  ipcMain.handle('pontPlanche', wrap(async o => PONT.planche(o.id, o.data)));
+  ipcMain.handle('pontVeille', wrap(async () => PONT.veille()));
   ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
   ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
   ipcMain.handle('listCaptures', () => listCaptures());

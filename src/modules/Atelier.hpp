@@ -307,6 +307,20 @@ inline std::vector<AtelierPoint> AppliquerAtelier(nlohmann::json& prop, const At
     return faits;
 }
 
+// Ma réponse s'écrit dans le dernier tour ; la main repasse à Claude, sauf si je valide le montage final.
+// Si j'objecte au dernier tour, l'atelier revient à l'étape montage : Claude rejuge avec mes objections.
+inline void AtelierConclure(nlohmann::json& aj, const AtelierTour& t, const AtelierReponse& r, int version, bool vu, long long now) {
+    nlohmann::json avis = nlohmann::json::array();
+    for (const auto& x : r.avis) avis.push_back({{"accord", x.accord}, {"pourquoi", x.pourquoi}});
+    aj["tours"].back()["omnis"] = {{"avis", avis}, {"objections", r.objections}, {"valide", r.valide}, {"version", version}, {"vu", vu}, {"le", now}};
+    aj["version"] = version;
+    if (t.etape == "final" && r.valide) aj["etat"] = "valide";
+    else {
+        aj["etat"] = "claude";
+        if (t.etape == "final") aj["etape"] = "montage";
+    }
+}
+
 // Planche d'images clés du montage, écrite par Omnis Diffusion en PPM (P6) : simple à lire sans bibliothèque.
 inline bool ReadPpm(const std::filesystem::path& p, std::vector<unsigned char>& rgb, int& w, int& h) {
     std::ifstream in(p, std::ios::binary);

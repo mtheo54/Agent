@@ -364,21 +364,9 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
             prop["duree"] = std::round(duree * 10) / 10;
         }
         if (!faits.empty() && !WriteAtomic(pf, prop.dump(1))) continue;
-        nlohmann::json avis = nlohmann::json::array();
-        for (const auto& x : r.avis) {
-            avis.push_back({{"accord", x.accord}, {"pourquoi", x.pourquoi}});
-            (x.accord ? acceptes : contestes)++;
-        }
-        aj["tours"].back()["omnis"] = {{"avis", avis}, {"objections", r.objections}, {"valide", r.valide}, {"version", prop.value("version", 1)},
-                                       {"vu", voit}, {"le", Now()}};
-        aj["version"] = prop.value("version", 1);
-        if (t.etape == "final" && r.valide) {
-            aj["etat"] = "valide";
-            ++valides;
-        } else {
-            aj["etat"] = "claude";
-            if (t.etape == "final") aj["etape"] = "montage";  // mes objections repartent chez Claude
-        }
+        for (const auto& x : r.avis) (x.accord ? acceptes : contestes)++;
+        AtelierConclure(aj, t, r, prop.value("version", 1), voit, Now());
+        if (aj["etat"] == "valide") ++valides;
         // Un point que je conteste, je m'en souviens : la prochaine fois, je l'écrirai mieux dès le départ ou je saurai pourquoi.
         for (std::size_t k = 0; k < t.points.size() && k < r.avis.size(); ++k)
             if (r.avis[k].accord && t.points[k].gravite >= 2)
@@ -398,10 +386,22 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
 
 // La veille TikTok (tools/veille) : ce qu'elle a vu devient des leçons, des sujets chauds et des exemples d'accroches ;
 // en retour je lui dis quoi chercher (pont/veille/requetes.txt).
-VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, const TikTokTraining& training, long long now) {
+VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, const TikTokTraining& training, long long now, std::string& rappel) {
     const fs::path dir = bridge / L"veille";
     std::error_code ec;
     fs::create_directories(dir, ec);
+    // Je ne peux pas lancer Chrome moi-même pendant mon entraînement (processus bridé, arrêté en fin de séance) :
+    // si ma veille date de plus de 3 jours, je te demande de la lancer (une fois tous les 3 jours au plus).
+    {
+        const auto t = fs::last_write_time(dir / L"resume.json", ec);
+        const long long age = ec ? -1 : now - std::chrono::duration_cast<std::chrono::seconds>(std::chrono::file_clock::to_sys(t).time_since_epoch()).count();
+        const long long dernier = std::atoll(ctx.db.GetProfile("content.veilleRappel").value_or("0").c_str());
+        if ((age < 0 || age > 3 * 86400) && now - dernier > 3 * 86400) {
+            ctx.db.SetProfile("content.veilleRappel", std::to_string(now));
+            rappel = age < 0 ? "Je n'ai encore jamais regardé TikTok pour apprendre : lance ma veille (tools/veille/veille.bat), Chrome s'ouvre sans son."
+                             : std::format("Ma veille TikTok date de {} jours : relance-la quand tu veux (tools/veille/veille.bat).", age / 86400);
+        }
+    }
     const std::string raw = ReadAll(dir / L"resume.json");
     VeilleResume v = raw.empty() ? VeilleResume{} : ParseVeille(raw);
     nlohmann::json tr = ReadJson(ctx.dataDir / L"tendances.json");
@@ -546,7 +546,9 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // 1c) L'atelier passe avant tout : finir les vidéos en cours compte plus que d'en commencer d'autres.
     if (std::string at = RunAtelier(ctx, bridge, stop); !at.empty()) report += (report.empty() ? "" : " ") + at;
     if (stop.stop_requested()) return report;
-    const VeilleResume veille = ReadVeille(ctx, bridge, training, now);
+    std::string rappel;
+    const VeilleResume veille = ReadVeille(ctx, bridge, training, now, rappel);
+    if (!rappel.empty()) report += (report.empty() ? "" : " ") + rappel;
 
     // Quotas : contentPerDay par 24 h, 4 en attente de relecture au plus.
     std::vector<long long> made;
