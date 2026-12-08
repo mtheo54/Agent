@@ -1857,7 +1857,32 @@
  "labo": {
   "_doc": "Le labo d'OMNIS : chaque vidéo teste une combinaison de leviers (un bras par levier). Il mesure les vues et la rétention par rapport à SA chaîne, garde ce qui marche (échantillonnage de Thompson) et oublie lentement le passé (l'algorithme change). a_priori : petit avantage de départ tiré des guides (log2 des vues), vite remplacé par ses propres chiffres.",
   "oubli": 0.985,
-  "abandon": {"_doc": "Quand OMNIS conseille de repartir sur un nouveau compte (jamais avant min_videos) : vidéo médiane des `fenetre` dernières sous vues_min sans progrès, ou vues divisées par 4 depuis `chute` vidéos.", "min_videos": 60, "fenetre": 30, "chute": 40, "vues_min": 300},
+  "explore": 0.4,
+  "retest": 0.1,
+  "sujets": true,
+  "retention": 0.02,
+  "heritage": 0.5,
+  "ruptures": {
+   "_doc": "Changements d'algorithme : à chaque séance, il teste si un levier ne marche plus comme avant (sur les fenetre_max dernières vidéos). Si oui, il réapprend ce levier depuis le changement, sans oublier les autres.",
+   "actif": true,
+   "fenetre_max": 200,
+   "pas": 10,
+   "min_apres": 15,
+   "seuil": 3
+  },
+  "paliers": [
+   {"vues": 100000, "bonus": 0.4},
+   {"vues": 1000000, "bonus": 1.0}
+  ],
+  "suite": {
+   "_doc": "Partie 2 : une vidéo récente qui a fait facteur × la médiane de la chaîne (et au moins vues_min) peut avoir une suite, max fois. Le labo mesure si ça paie.",
+   "actif": true,
+   "facteur": 4,
+   "vues_min": 20000,
+   "max": 2,
+   "recentes": 12
+  },
+  "abandon": {"_doc": "Quand OMNIS conseille de repartir sur un nouveau compte (jamais avant min_videos) : vidéo médiane des `fenetre` dernières sous vues_min sans progrès, ou vues divisées par 4 depuis `chute` vidéos.", "min_videos": 60, "fenetre": 30, "chute": 40, "vues_min": 300, "quantile": 0.5},
   "leviers": [
    {
     "id": "accroche",
@@ -2104,6 +2129,12 @@
       "nom": "demande du public",
       "consigne": "Un sujet demandé par le public en commentaire.",
       "a_priori": 0.05
+     },
+     {
+      "id": "suite",
+      "nom": "partie 2 d'un carton",
+      "consigne": "La suite d'une de mes vidéos qui a cartonné : même sujet, on va plus loin.",
+      "a_priori": 0.1
      }
     ]
    }

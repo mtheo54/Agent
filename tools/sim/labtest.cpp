@@ -42,6 +42,69 @@ int main(int argc, char** argv) {
     const LabBelief b = BuildBelief(lab, fb);
     CHECK(b.videos == 120);
     CHECK(b.sigma > 0.3 && b.sigma < 1.0);
+    for (const auto& [l, k] : b.ruptures) std::printf("rupture vue à tort : %s (%d)\n", l.c_str(), k);
+    CHECK(b.ruptures.empty());  // pas de changement : pas de rupture inventée
+
+    // Changement d'algorithme : à la vidéo 140, « chiffre » ne vaut plus rien et « pov » devient ×2 (190 vidéos, bras
+    // au hasard). Sur 20 chaînes : il doit le voir presque toujours, au bon moment, sur l'accroche seulement, puis
+    // préférer « pov » ; et sans changement, ne presque jamais en inventer.
+    {
+        int det = 0, pov = 0, wrong = 0, fausses = 0;
+        for (int sd = 0; sd < 20; ++sd)
+            for (const bool change : {true, false}) {
+                std::mt19937 r2(500 + sd);
+                std::vector<Feedback> ch;
+                for (int i = 0; i < 190; ++i) {
+                    Feedback f;
+                    f.id = "c" + std::to_string(1000 + i), f.verdict = "ok", f.publie = true, f.publieLe = 1'700'000'000 + i * 43200;
+                    double lv = 10;
+                    for (const auto& L : lab.leviers) {
+                        const auto& a = L.bras[r2() % L.bras.size()];
+                        f.experience[L.id] = a.id;
+                        if (L.id == "accroche" && a.id == (change && i >= 140 ? "pov" : "chiffre")) lv += 1.0;
+                        if (L.id == "duree" && a.id == "tres_long") lv -= 1.0;
+                    }
+                    f.vues = std::exp2(lv + noise(r2));
+                    ch.push_back(f);
+                }
+                const LabBelief bc = BuildBelief(lab, ch);
+                if (!change) {
+                    fausses += !bc.ruptures.empty();
+                    continue;
+                }
+                const bool ok = bc.ruptures.contains("accroche") && std::abs(bc.ruptures.at("accroche") - 50) <= 20;
+                det += ok, wrong += static_cast<int>(bc.ruptures.size()) - bc.ruptures.contains("accroche");
+                pov += ok && BestArms(lab, bc).at("accroche") == "pov";
+            }
+        std::printf("changement d'algorithme : vu %d/20, puis « pov » préféré %d/20 ; autres leviers vus à tort %d ; alertes sans changement %d/20\n", det, pov, wrong,
+                    fausses);
+        CHECK(det >= 15 && pov >= 12 && wrong <= 6 && fausses <= 5);
+    }
+
+    // Paliers : 1 000 000 de vues rapporte le bonus du plus haut palier, pas la somme.
+    {
+        std::vector<Feedback> pf;
+        for (int i = 0; i < 20; ++i) {
+            Feedback f;
+            f.id = "p" + std::to_string(100 + i), f.publie = true, f.publieLe = 1000 + i, f.vues = i == 19 ? 1.2e6 : 1000;
+            pf.push_back(f);
+        }
+        const auto rw = LabRewards(pf, lab.paliers);
+        CHECK(!lab.paliers.empty());
+        double top = 0;
+        for (const auto& p : lab.paliers) top = std::max(top, p.bonus);
+        CHECK(std::abs(rw.back().r - rw.back().base - top) < 1e-9);
+        CHECK(std::abs(rw[5].r - rw[5].base) < 1e-9);
+        // Partie 2 : la vidéo à 1,2 M est un carton (une suite permise), plus après « max » suites
+        std::map<std::string, int> suites;
+        const Feedback* c = FindCarton(lab, pf, suites);
+        CHECK(c == nullptr);  // pas de sujet : pas de suite possible
+        for (auto& f : pf) f.sujet = "le wave management";
+        c = FindCarton(lab, pf, suites);
+        CHECK(c && c->id == "p119");
+        suites["p119"] = lab.suite.max;
+        CHECK(FindCarton(lab, pf, suites) == nullptr);
+    }
     const auto pc = Posterior(lab, b, "accroche", "chiffre"), pt = Posterior(lab, b, "duree", "tres_long");
     std::printf("chiffre %.2f (n %.0f) · tres_long %.2f · bruit %.2f\n", pc.mean, pc.n, pt.mean, b.sigma);
     const auto best = BestArms(lab, b);
@@ -63,7 +126,7 @@ int main(int argc, char** argv) {
     // Thompson : la plupart des tirages prennent le bon bras, et « allowed » est respecté.
     int good = 0;
     for (std::uint32_t s = 0; s < 200; ++s) {
-        const auto ch = ChooseArms(lab, b, s, [](const std::string& l, const std::string& a) { return l != "source" || a == "banque"; }, kLabExplore);
+        const auto ch = ChooseArms(lab, b, s, [](const std::string& l, const std::string& a) { return l != "source" || a == "banque"; });
         good += ch.at("accroche") == "chiffre";
         CHECK(ch.at("source") == "banque");
     }
@@ -74,7 +137,7 @@ int main(int argc, char** argv) {
     const LabBelief b0 = BuildBelief(lab, {});
     CHECK(Discoveries(lab, b0).empty());
     std::set<std::string> seen;
-    for (std::uint32_t s = 0; s < 60; ++s) seen.insert(ChooseArms(lab, b0, s, {}, kLabExplore).at("accroche"));
+    for (std::uint32_t s = 0; s < 60; ++s) seen.insert(ChooseArms(lab, b0, s, {}).at("accroche"));
     CHECK(seen.size() >= 3);
 
     // Consignes et durée.

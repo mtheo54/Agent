@@ -361,7 +361,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     const std::string compte = CurrentAccount(fb);
     const auto mine = AccountFeedback(fb, compte), others = AccountFeedback(fb, compte, false);
     const LabBumps savoirWeb = ReadBumps(ReadJson(ctx.dataDir / L"labo_savoir.json"));
-    const LabBelief belief = BuildBelief(lab, mine, MergeBumps(savoirWeb, others.empty() ? LabBumps{} : Heritage(lab, BuildBelief(lab, others, savoirWeb))));
+    const LabBelief belief = lab.heritage > 0 ? BuildBelief(lab, mine, savoirWeb, others)
+                                              : BuildBelief(lab, mine, MergeBumps(savoirWeb, others.empty() ? LabBumps{} : Heritage(lab, BuildBelief(lab, others, savoirWeb))));
     const AccountVerdict verdict = lab.Empty() ? AccountVerdict{} : JudgeAccount(lab, mine);
     if (verdict.abandon && ctx.db.GetProfile("content.abandon").value_or("-") != compte) {
         // Créer un compte TikTok demande un humain (numéro, conditions) : OMNIS le conseille, toi tu décides.
@@ -444,7 +445,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
 
     // 3) Quoi faire : ta demande d'abord (toujours), sinon le labo choisit l'expérience et sa source :
     // la banque (pondérée par ce qui marche), un sujet chaud de la veille, ou une demande du public.
-    const auto weights = FormatWeights(training, fb);
+    const auto weights = FormatWeights(training, fb), sujetsW = lab.sujets ? SujetWeights(training, fb) : std::map<std::string, double>{};
     auto used = SplitSet(ctx.db.GetProfile("content.used").value_or(""));
     // Idées demandées en commentaire (relevées par Omnis Diffusion dans pont/demandes.txt) : filtrées, 3 max par séance.
     if (std::string d = ReadAll(bridge / L"demandes.txt"); !d.empty()) {
@@ -467,21 +468,33 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             break;
         }
     const bool publicAsk = !ReadAll(ctx.dataDir / L"demandes_public.txt").empty();
-    const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng());
+    const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng(), sujetsW);
     if (!yours && !probe && !training.idees.empty()) {  // banque épuisée : nouveau tour
         used = RecycleUsed(training, fb);
-        probe = PickIdea(training, weights, used, rng());
+        probe = PickIdea(training, weights, used, rng(), sujetsW);
         log::Info("ContentStudio: banque d'idées épuisée, nouveau tour ({} idées récentes mises de côté)", used.size());
     }
+    // « Partie 2 » : une vidéo récente de ce compte qui a cartonné peut avoir une suite (2 au plus).
+    std::map<std::string, int> suites;
+    for (const auto& x : SplitSet(ctx.db.GetProfile("content.suites").value_or("")))
+        if (const auto eq = x.rfind('='); eq != std::string::npos) suites[x.substr(0, eq)] = std::atoi(x.c_str() + eq + 1);
+    const Feedback* carton = lab.Empty() || yours ? nullptr : FindCarton(lab, mine, suites);
     const auto allowed = [&](const std::string& l, const std::string& a) {
         if (l != "source") return true;
         if (yours) return false;  // ta demande : pas d'expérience sur la source
+        if (a == "suite") return carton != nullptr;
         return a == "demande" ? publicAsk : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
     };
-    LabChoice choice = lab.Empty() ? LabChoice{} : ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed, kLabExplore);
+    LabChoice choice = lab.Empty() ? LabChoice{} : ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed);
     const std::string source = yours ? "toi" : choice.contains("source") ? choice["source"] : "banque";
     const IdeaCard* idea = nullptr;
-    if (source == "demande") freeTopic = PopLine(ctx.dataDir / L"demandes_public.txt");
+    std::string format;
+    if (source == "suite" && carton) {
+        freeTopic = std::format("partie 2 de ma vidéo « {} » ({}), qui a fait {} vues : rappelle la partie 1 en une phrase, puis va plus loin "
+                                "(ne refais pas la même vidéo)",
+                                carton->titre, carton->sujet, static_cast<long long>(carton->vues));
+        format = carton->format;
+    } else if (source == "demande") freeTopic = PopLine(ctx.dataDir / L"demandes_public.txt");
     else if (source == "tendance") {
         freeTopic = freshTrend;
         for (auto& x : trends["sujets"])
@@ -494,7 +507,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         if (training.web.empty()) return report;
         freeTopic = training.web[rng() % training.web.size()];
     }
-    std::string format = idea ? idea->format : std::string{};
+    if (idea) format = idea->format;
     if (format.empty()) format = FormatForTopic(training, freeTopic, weights, rng());  // sujet libre : le format des idées voisines
     const FormatSpec* spec = training.Format(format);
     if (!spec) return report;
@@ -503,7 +516,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     std::string research;
     const bool needsFacts = format != "troll" && format != "histoire" && format != "pov" && (!idea || idea->verif != "stable");
     if (needsFacts && web && !stop.stop_requested()) {
-        const std::string q = idea ? idea->sujet + " " + idea->titre : freeTopic;
+        const std::string q = idea ? idea->sujet + " " + idea->titre : source == "suite" && carton ? carton->sujet + " " + carton->titre : freeTopic;
         research = ctx.surf.Research(q, 2, ctx.pagesLeft);
         log::Info("ContentStudio: recherche « {} » -> {} caractères", q, research.size());
     }
@@ -593,6 +606,12 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     if (!WriteAtomic(props / (id + ".json"), j.dump(1))) return report;
     if (idea) used.insert(idea->id);
     ctx.db.SetProfile("content.used", JoinSet(used));
+    if (source == "suite" && carton) {
+        ++suites[carton->id];
+        std::set<std::string> sv;
+        for (const auto& [k, v] : suites) sv.insert(k + "=" + std::to_string(v));
+        ctx.db.SetProfile("content.suites", JoinSet(sv));
+    }
     made.push_back(now);
     std::set<std::string> madeSet;
     for (long long t : made) madeSet.insert(std::to_string(t));

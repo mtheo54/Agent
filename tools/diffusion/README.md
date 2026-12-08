@@ -66,6 +66,8 @@ Chaque proposition d'OMNIS porte son expérience (`experience`, `cible`, `diffus
 
 Quand OMNIS fixe la durée, Omnis Diffusion ne la touche plus de son côté. Sinon, les deux se contredisent et la durée fait le yo-yo. Les commentaires « trop lent » font couper plus court les plans ; « trop long » fait raccourcir la vidéo.
 
+Quand l'algorithme change, OMNIS le repère levier par levier et le réapprend. Le Bilan affiche « L'algorithme a changé, il réapprend : … ». Une vidéo qui cartonne peut avoir une **partie 2** : la proposition arrive avec le titre « Partie 2 : … ».
+
 Au bout de 60 vidéos, OMNIS peut te conseiller de repartir sur un nouveau compte : quand celui-ci ne décolle pas, ou quand il est durablement bridé. Il te le dit dans son rapport, et c'est toi qui crées le compte et le connectes ici. Le retour de chaque vidéo publiée porte le compte TikTok qui l’a publiée (`publication.compte`) : OMNIS juge chaque compte à part.
 
 L'expérience est recopiée dans le retour, avec les chiffres : OMNIS sait quel choix a donné quoi. Ce qu'il a découvert, ses paris du moment et les sujets chauds qu'il a repérés s'affichent dans le Bilan (`pont/labo.json`). Simulation : `tools/sim/labsim_rapport.md`, à relancer avec :

@@ -70,6 +70,27 @@ int main(int argc, char** argv) {
     for (const auto& i : t.idees) used.insert(i.id);
     CHECK(PickIdea(t, w, used, 1) == nullptr);
 
+    // Sujets : un sujet de la banque qui marche sur la chaîne sort plus souvent (même calcul que les formats).
+    {
+        std::vector<Feedback> sf;
+        for (int i = 0; i < 12; ++i) {
+            Feedback f;
+            f.id = "s" + std::to_string(i), f.publie = true, f.publieLe = 1000 + i, f.pctVu = 40;
+            f.sujet = i % 2 ? "fl studio" : "windows", f.vues = i % 2 ? 20000 : 500;
+            sf.push_back(f);
+        }
+        const auto sw = SujetWeights(t, sf);
+        std::printf("poids des sujets : fl studio %.2f, windows %.2f, lol %.2f\n", sw.at("fl studio"), sw.at("windows"), sw.at("lol"));
+        CHECK(sw.at("fl studio") > 1.3 && sw.at("windows") < 0.8 && sw.at("lol") == 1.0);
+        std::map<std::string, int> ns;
+        for (std::uint32_t s = 0; s < 600; ++s)
+            if (const auto* i = PickIdea(t, w, {}, s, sw)) ++ns[i->sujet];
+        std::map<std::string, int> n0;
+        for (std::uint32_t s = 0; s < 600; ++s)
+            if (const auto* i = PickIdea(t, w, {}, s)) ++n0[i->sujet];
+        CHECK(ns["fl studio"] > n0["fl studio"] && ns["windows"] < n0["windows"]);
+    }
+
     // Script : un mauvais (présentation, trop long à l'écran, ligne rouge, robot) puis un bon.
     const FormatSpec& tuto = *t.Format("tuto-logiciel");
     Script bad = ParseScript(R"({"titre":"x","accroche":"Salut à tous","lignes":[{"voix":"Salut à tous, aujourd'hui je vais vous montrer une astuce","ecran":""},{"voix":"N'hésitez pas à vous abonner, ta mère","ecran":"un texte beaucoup trop long pour être lu en une seconde"},{"voix":"abonne-toi","ecran":"abonne"}],"legende":"","hashtags":["#fl"],"visuel":"","besoin":""})");

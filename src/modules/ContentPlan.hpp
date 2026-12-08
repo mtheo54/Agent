@@ -322,6 +322,22 @@ inline std::map<std::string, double> FormatWeights(const TikTokTraining& t, cons
     return w;
 }
 
+// Poids de tirage par sujet de la banque (« lol », « fl studio »…) : même calcul que les formats, sur les idées de la
+// banque déjà publiées. Un public a ses sujets préférés : ceux qui marchent sortent plus souvent.
+inline std::map<std::string, double> SujetWeights(const TikTokTraining& t, const std::vector<Feedback>& fb) {
+    std::map<std::string, double> w;
+    for (const auto& i : t.idees) w[i.sujet] = 1.0;
+    const auto [mv, mp] = ChannelAverages(fb);
+    std::map<std::string, std::pair<double, int>> acc;
+    for (const auto& f : fb)
+        if (const double s = VideoScore(f, mv, mp); s >= 0 && w.contains(f.sujet)) acc[f.sujet].first += s, acc[f.sujet].second++;
+    for (auto& [id, a] : acc) {
+        const double mean = a.first / a.second, trust = std::min(1.0, a.second / 4.0);
+        w[id] = std::clamp(1.0 + (mean - 1.0) * 1.5 * trust, 0.4, 2.5);
+    }
+    return w;
+}
+
 // Règles tirées des corrections de Claude : les raisons qui reviennent, les plus fréquentes d'abord.
 inline std::vector<std::string> CorrectionRules(const std::vector<Feedback>& fb, std::size_t max = 8) {
     std::map<std::string, int> count;
@@ -374,14 +390,15 @@ inline std::string PerformanceNotes(const std::vector<Feedback>& fb) {
 
 // Idée suivante : tirage pondéré par format, jamais une idée déjà faite, la file de l'utilisateur d'abord (ailleurs).
 inline const IdeaCard* PickIdea(const TikTokTraining& t, const std::map<std::string, double>& weights,
-                                const std::set<std::string>& used, std::uint32_t seed) {
+                                const std::set<std::string>& used, std::uint32_t seed, const std::map<std::string, double>& sujets = {}) {
     std::vector<const IdeaCard*> cands;
     std::vector<double> w;
     for (const auto& i : t.idees) {
         if (used.contains(i.id)) continue;
         cands.push_back(&i);
         const auto it = weights.find(i.format);
-        w.push_back(it == weights.end() ? 1.0 : it->second);
+        const auto js = sujets.find(i.sujet);
+        w.push_back((it == weights.end() ? 1.0 : it->second) * (js == sujets.end() ? 1.0 : js->second));
     }
     if (cands.empty()) return nullptr;
     std::mt19937 rng(seed);

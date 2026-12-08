@@ -43,10 +43,38 @@ struct LabLever {
 struct AccountRule {
     int minVideos = 60, fenetre = 30, chute = 40;
     double vuesMin = 300;
+    double quantile = 0.5;  // 0,5 : la vidéo médiane ; 0,8 : ses meilleures (un compte mort ne perce jamais, un compte normal parfois)
 };
+// Changements d'algorithme : à chaque séance, il cherche si un levier ne se comporte plus comme avant (test de
+// rupture sur les `fenetreMax` dernières vidéos, par pas de `pas`). Si oui, les vidéos d'avant ne comptent plus pour
+// ce levier : il le réapprend à partir de zéro, sans oublier les autres.
+struct RuptureRule {
+    bool actif = true;
+    int fenetreMax = 200, pas = 10, minApres = 15;
+    double seuil = 3;  // -log10 de la probabilité que le changement vu soit du hasard (3 : une chance sur 1 000)
+};
+// Paliers : une vidéo qui passe 100 000 ou 1 000 000 de vues reçoit un bonus de récompense (le plus haut palier atteint).
+struct LabPalier {
+    double vues = 0, bonus = 0;
+};
+// « Partie 2 » : une vidéo récente qui a fait `facteur` fois la médiane de la chaîne (et au moins vuesMin) peut avoir
+// une suite, `max` fois au plus. Le labo mesure si ça paie (bras « suite » de l'origine du sujet).
+struct SuiteRule {
+    bool actif = true;
+    double facteur = 4, vuesMin = 20000;
+    int max = 2, recentes = 12;
+};
+inline constexpr double kLabExplore = 0.4;  // ampleur des tirages de Thompson (1 = pur)
+inline constexpr double kLabRetest = 0.1;   // part des vidéos où un levier reprend son bras le moins mesuré (voir ChooseArms)
 struct LabConfig {
-    double oubli = 0.985;
+    double oubli = 0.985, explore = kLabExplore, retest = kLabRetest;
+    double retention = 0.02;  // poids d'un point de rétention (% regardé) dans la récompense : moins bruité que les vues
+    double heritage = 0.5;    // poids des vidéos des anciens comptes (même algorithme, public un peu différent) ; 0 : petit avantage de départ seulement
     AccountRule compte;
+    RuptureRule ruptures;
+    std::vector<LabPalier> paliers;
+    SuiteRule suite;
+    bool sujets = true;  // les idées de la banque sortent selon ce que leur sujet fait sur la chaîne
     std::vector<LabLever> leviers;
     [[nodiscard]] const LabLever* Lever(const std::string& l) const {
         for (const auto& x : leviers)
@@ -61,11 +89,33 @@ inline LabConfig ParseLab(const nlohmann::json& root) {
     try {
         const auto& l = root.value("labo", nlohmann::json::object());
         c.oubli = std::clamp(l.value("oubli", 0.985), 0.8, 1.0);
+        c.explore = std::clamp(l.value("explore", kLabExplore), 0.0, 2.0);
+        c.retest = std::clamp(l.value("retest", kLabRetest), 0.0, 0.5);
+        c.sujets = l.value("sujets", true);
+        c.retention = std::clamp(l.value("retention", 0.02), 0.0, 0.5);
+        c.heritage = std::clamp(l.value("heritage", 0.5), 0.0, 1.0);
+        if (const auto& r = l.value("ruptures", nlohmann::json::object()); r.is_object()) {
+            c.ruptures.actif = r.value("actif", true);
+            c.ruptures.fenetreMax = std::clamp(r.value("fenetre_max", 200), 30, 600);
+            c.ruptures.pas = std::clamp(r.value("pas", 10), 2, 50);
+            c.ruptures.minApres = std::clamp(r.value("min_apres", 15), 8, 100);
+            c.ruptures.seuil = std::clamp(r.value("seuil", 3.0), 1.0, 30.0);
+        }
+        for (const auto& x : l.value("paliers", nlohmann::json::array()))
+            if (x.is_object() && x.value("vues", 0.0) > 0) c.paliers.push_back({x.value("vues", 0.0), std::clamp(x.value("bonus", 0.0), 0.0, 3.0)});
+        if (const auto& x = l.value("suite", nlohmann::json::object()); x.is_object()) {
+            c.suite.actif = x.value("actif", true);
+            c.suite.facteur = std::clamp(x.value("facteur", 4.0), 1.5, 100.0);
+            c.suite.vuesMin = std::clamp(x.value("vues_min", 20000.0), 0.0, 1e8);
+            c.suite.max = std::clamp(x.value("max", 2), 0, 10);
+            c.suite.recentes = std::clamp(x.value("recentes", 12), 1, 100);
+        }
         if (const auto& a = l.value("abandon", nlohmann::json::object()); a.is_object()) {
             c.compte.minVideos = std::clamp(a.value("min_videos", 60), 30, 500);
             c.compte.fenetre = std::clamp(a.value("fenetre", 30), 10, 100);
             c.compte.chute = std::clamp(a.value("chute", 40), 20, 200);
             c.compte.vuesMin = std::clamp(a.value("vues_min", 300.0), 10.0, 1e6);
+            c.compte.quantile = std::clamp(a.value("quantile", 0.5), 0.1, 0.95);
         }
         for (const auto& lv : l.value("leviers", nlohmann::json::array())) {
             LabLever L{lv.value("id", std::string{}), lv.value("nom", std::string{}), lv.value("qui", std::string{"omnis"}), {}};
@@ -93,9 +143,9 @@ inline LabConfig LoadLab(const std::filesystem::path& file) {
 // Récompense d'une vidéo, relative à la chaîne au moment où elle est sortie.
 struct LabReward {
     const Feedback* f = nullptr;
-    double r = 0;
+    double r = 0, base = 0;  // base : sans le bonus des paliers (sert à repérer les changements d'algorithme)
 };
-inline std::vector<LabReward> LabRewards(const std::vector<Feedback>& fb) {
+inline std::vector<LabReward> LabRewards(const std::vector<Feedback>& fb, const std::vector<LabPalier>& paliers = {}, double retention = 0.02) {
     std::vector<const Feedback*> pub;
     for (const auto& f : fb)
         if (f.publie && f.vues >= 0) pub.push_back(&f);
@@ -108,7 +158,7 @@ inline std::vector<LabReward> LabRewards(const std::vector<Feedback>& fb) {
             for (std::size_t k = 0; k < pub.size() && ref.size() < 5; ++k)
                 if (k != i && std::ranges::find(ref, pub[k]) == ref.end()) ref.push_back(pub[k]);
         if (ref.empty()) {
-            out.push_back({pub[i], 0});
+            out.push_back({pub[i], 0, 0});
             continue;
         }
         double lv = 0, sp = 0, sr = 0;
@@ -121,10 +171,13 @@ inline std::vector<LabReward> LabRewards(const std::vector<Feedback>& fb) {
         const Feedback& f = *pub[i];
         // borné à ×2,8 : une virale (×20) ou un raid (×4) ne doit pas faire croire qu'un choix est miraculeux
         double r = std::clamp(std::log2(std::max(1.0, f.vues)) - lv / ref.size(), -1.5, 1.5);
-        if (f.pctVu >= 0 && np) r += 0.02 * (f.pctVu - sp / np);  // 10 points de rétention en plus = +0,2
+        if (f.pctVu >= 0 && np) r += retention * (f.pctVu - sp / np);  // 0,02 : 10 points de rétention en plus = +0,2
         if (f.partages >= 0 && f.vues > 0 && nr) r += std::clamp(0.3 * std::log2((f.partages / f.vues + 1e-4) / (sr / nr + 1e-4)), -0.5, 0.5);
         if (f.toxique > 0.1) r -= 2.0 * f.toxique;  // la polémique ne paie pas
-        out.push_back({&f, r});
+        double bonus = 0;  // un carton (100 000, 1 000 000 de vues) compte plus qu'une bonne vidéo
+        for (const auto& p : paliers)
+            if (f.vues >= p.vues) bonus = std::max(bonus, p.bonus);
+        out.push_back({&f, r + (f.toxique > 0.1 ? 0 : bonus), r});
     }
     return out;
 }
@@ -139,8 +192,6 @@ struct ArmStat {
 };
 using LabBumps = std::map<std::string, std::map<std::string, double>>;  // ce qu'il a lu sur le web (avantage de départ)
 inline constexpr double kLabPriorWeight = 2.0;
-inline constexpr double kLabExplore = 0.4;
-inline constexpr double kLabRetest = 0.1;  // part des vidéos où un levier reprend son bras le moins mesuré (voir ChooseArms)  // ampleur des tirages de Thompson (1 = pur) : 0,4 = meilleur compromis en simulation, même quand l'algorithme change
 struct LabBelief {
     std::map<std::string, std::map<std::string, ArmStat>> s;  // comptes (pondérés) par bras, pour l'affichage et les seuils
     std::vector<std::pair<std::string, std::string>> index;    // bras -> colonne
@@ -149,6 +200,7 @@ struct LabBelief {
     double sigma = 0.8;  // bruit d'une vidéo à l'autre (log2), estimé sur les résidus
     int videos = 0;      // vidéos qui comptent (publiées, avec chiffres et expérience)
     LabBumps savoir;
+    std::map<std::string, int> ruptures;  // levier -> il y a combien de vidéos son effet a changé (réappris depuis)
     [[nodiscard]] int Col(const std::string& l, const std::string& a) const {
         for (std::size_t i = 0; i < index.size(); ++i)
             if (index[i].first == l && index[i].second == a) return static_cast<int>(i);
@@ -202,54 +254,156 @@ inline double ArmPrior(const LabConfig& c, const LabBumps& savoir, const std::st
         if (const auto jt = it->second.find(arm); jt != it->second.end()) prior += std::clamp(jt->second, -0.3, 0.3);  // web (±0,15) + héritage d'un ancien compte (±0,15)
     return prior;
 }
-inline LabBelief BuildBelief(const LabConfig& c, const std::vector<Feedback>& fb, const LabBumps& savoir = {}) {
+namespace lab_detail {
+struct Row {
+    std::vector<int> cols;
+    double r = 0, w = 1;
+};
+struct RidgeFit {
+    std::vector<double> mean;
+    std::vector<std::vector<double>> inv;
+    double rss = 0, ws = 0;
+};
+// Régression ridge pondérée : A = λI + Σ w x xᵀ, v = λ μ0 + Σ w r x.
+inline RidgeFit Ridge(const std::vector<double>& prior, const std::vector<Row>& rows) {
+    const std::size_t p = prior.size();
+    std::vector<std::vector<double>> A(p, std::vector<double>(p, 0));
+    std::vector<double> v(p, 0);
+    for (std::size_t i = 0; i < p; ++i) A[i][i] = kLabPriorWeight, v[i] = kLabPriorWeight * prior[i];
+    for (const auto& x : rows)
+        for (int i : x.cols) {
+            v[i] += x.w * x.r;
+            for (int j : x.cols) A[i][j] += x.w;
+        }
+    RidgeFit f;
+    f.inv = Inverse(A);
+    f.mean.assign(p, 0);
+    for (std::size_t i = 0; i < p; ++i)
+        for (std::size_t j = 0; j < p; ++j) f.mean[i] += f.inv[i][j] * v[j];
+    for (const auto& x : rows) {
+        double pred = 0;
+        for (int i : x.cols) pred += f.mean[i];
+        f.rss += x.w * (x.r - pred) * (x.r - pred), f.ws += x.w;
+    }
+    return f;
+}
+}  // namespace lab_detail
+
+// others : les vidéos des anciens comptes. Elles comptent avec le poids c.heritage (récompenses calculées compte par
+// compte) : l'algorithme est le même pour tous les comptes, il n'a pas à tout réapprendre en changeant de compte.
+inline LabBelief BuildBelief(const LabConfig& c, const std::vector<Feedback>& fb, const LabBumps& savoir = {}, const std::vector<Feedback>& others = {}) {
     LabBelief b;
     b.savoir = savoir;
     for (const auto& L : c.leviers)
         for (const auto& a : L.bras) b.index.emplace_back(L.id, a.id);
     const std::size_t p = b.index.size();
     std::vector<LabReward> rs;
-    for (const auto& x : LabRewards(fb))
+    std::set<const Feedback*> ancien;
+    for (const auto& x : LabRewards(fb, c.paliers, c.retention))
         if (!x.f->experience.empty()) rs.push_back(x);
     b.videos = static_cast<int>(rs.size());
-    // A = λI + Σ w x xᵀ ; v = λ μ0 + Σ w r x
-    std::vector<std::vector<double>> A(p, std::vector<double>(p, 0));
-    std::vector<double> v(p, 0);
-    for (std::size_t i = 0; i < p; ++i) A[i][i] = kLabPriorWeight, v[i] = kLabPriorWeight * ArmPrior(c, savoir, b.index[i].first, b.index[i].second);
-    std::vector<std::vector<int>> X;
-    std::vector<double> W;
-    for (std::size_t k = 0; k < rs.size(); ++k) {
-        const double w = std::pow(c.oubli, static_cast<double>(rs.size() - 1 - k));
-        std::vector<int> cols;
-        for (const auto& [lv, arm] : rs[k].f->experience)
-            if (const int col = b.Col(lv, arm); col >= 0) {
-                cols.push_back(col);
-                auto& st = b.s[lv][arm];
-                st.n += w, st.sum += w * rs[k].r;
+    std::map<std::string, std::vector<Feedback>> groups;  // gardés en vie : les récompenses pointent dessus
+    if (c.heritage > 0)
+        for (const auto& f : others) groups[f.compte].push_back(f);
+    for (const auto& [_, g] : groups)
+        for (const auto& x : LabRewards(g, c.paliers, c.retention))
+            if (!x.f->experience.empty()) rs.push_back(x), ancien.insert(x.f);
+    std::ranges::stable_sort(rs, [](const LabReward& a, const LabReward& b) { return a.f->publieLe != b.f->publieLe ? a.f->publieLe < b.f->publieLe : a.f->id < b.f->id; });
+    const std::size_t n = rs.size();
+    std::vector<double> prior(p);
+    for (std::size_t i = 0; i < p; ++i) prior[i] = ArmPrior(c, savoir, b.index[i].first, b.index[i].second);
+    // Colonnes de chaque vidéo, levier par levier (-1 : levier absent).
+    std::vector<std::vector<int>> colOf(n, std::vector<int>(c.leviers.size(), -1));
+    for (std::size_t k = 0; k < n; ++k)
+        for (std::size_t li = 0; li < c.leviers.size(); ++li)
+            if (const auto it = rs[k].f->experience.find(c.leviers[li].id); it != rs[k].f->experience.end()) colOf[k][li] = b.Col(c.leviers[li].id, it->second);
+    std::vector<double> w(n);
+    for (std::size_t k = 0; k < n; ++k) w[k] = std::pow(c.oubli, static_cast<double>(n - 1 - k)) * (ancien.contains(rs[k].f) ? c.heritage : 1.0);
+    // Lignes de la régression. split[li] = première vidéo du régime actuel du levier li : avant, ses bras passent dans
+    // des colonnes « ancien régime » (à part), qui expliquent le passé sans peser sur ce qu'il croit aujourd'hui.
+    // Pour le test de rupture : récompenses écrêtées à médiane ± 3 écarts robustes (une virale, un raid ou un saut de
+    // palier ne doit pas passer pour un changement d'algorithme).
+    std::vector<double> clipped(n);
+    {
+        std::vector<double> x;
+        for (const auto& v : rs) x.push_back(v.base);
+        std::ranges::sort(x);
+        const double med = x.empty() ? 0 : x[x.size() / 2];
+        std::vector<double> dev;
+        for (double v : x) dev.push_back(std::abs(v - med));
+        std::ranges::sort(dev);
+        const double mad = std::max(0.1, 1.4826 * (dev.empty() ? 0 : dev[dev.size() / 2]));
+        for (std::size_t k = 0; k < n; ++k) clipped[k] = std::clamp(rs[k].base, med - 3 * mad, med + 3 * mad);
+    }
+    // from : première vidéo prise ; unit : poids 1 (test de rupture) au lieu de l'oubli.
+    const auto build = [&](const std::vector<std::size_t>& split, bool base, std::vector<double>& pr, std::size_t from = 0, bool unit = false) {
+        pr = prior;
+        std::vector<int> oldBase(c.leviers.size(), -1);
+        for (std::size_t li = 0; li < c.leviers.size(); ++li)
+            if (split[li] > 0) {
+                oldBase[li] = static_cast<int>(pr.size());
+                for (std::size_t a = 0; a < c.leviers[li].bras.size(); ++a) pr.push_back(0);
             }
-        for (int i : cols) {
-            v[i] += w * rs[k].r;
-            for (int j : cols) A[i][j] += w;
+        std::vector<lab_detail::Row> rows;
+        rows.reserve(n);
+        for (std::size_t k = from; k < n; ++k) {
+            if (!unit && w[k] < 1e-4) continue;
+            lab_detail::Row r{{}, base ? (unit ? clipped[k] : rs[k].base) : rs[k].r, unit ? 1.0 : w[k]};
+            for (std::size_t li = 0; li < c.leviers.size(); ++li) {
+                int col = colOf[k][li];
+                if (col < 0) continue;
+                if (k < split[li]) col = oldBase[li] + (col - b.Col(c.leviers[li].id, c.leviers[li].bras.front().id));
+                r.cols.push_back(col);
+            }
+            rows.push_back(std::move(r));
         }
-        X.push_back(cols), W.push_back(w);
+        return rows;
+    };
+    std::vector<std::size_t> split(c.leviers.size(), 0);
+    std::vector<double> pr;
+    if (c.ruptures.actif && n >= static_cast<std::size_t>(2 * c.ruptures.minApres + 10)) {
+        // Test de rupture levier par levier, sur la récompense SANS bonus (un carton isolé ne fait pas un changement),
+        // toutes les vidéos de la fenêtre à poids égal : modèle sans changement contre modèle où les bras du levier ont
+        // changé il y a m vidéos. Le gain d'ajustement suit à peu près un χ² (un degré par bras) ; il faut une
+        // probabilité sous 10^-seuil de le voir par hasard.
+        const std::size_t from = n > static_cast<std::size_t>(c.ruptures.fenetreMax + 60) ? n - static_cast<std::size_t>(c.ruptures.fenetreMax + 60) : 0;
+        const auto f0 = lab_detail::Ridge(prior, build(split, true, pr, from, true));
+        const double s2 = std::clamp(f0.rss / std::max(1e-9, f0.ws), 0.35 * 0.35, 1.5 * 1.5);
+        std::vector<std::size_t> found(c.leviers.size(), 0);
+        for (std::size_t li = 0; li < c.leviers.size(); ++li) {
+            const double k = static_cast<double>(c.leviers[li].bras.size());
+            double best = c.ruptures.seuil;
+            for (std::size_t m = static_cast<std::size_t>(c.ruptures.minApres); m + 10 <= n - from && m <= static_cast<std::size_t>(c.ruptures.fenetreMax);
+                 m += static_cast<std::size_t>(c.ruptures.pas)) {
+                auto sp = split;
+                sp[li] = n - m;
+                std::vector<double> pr1;
+                const auto g1 = lab_detail::Ridge(pr1, build(sp, true, pr1, from, true));
+                const double G = std::max(0.0, (f0.rss - g1.rss) / s2);
+                // χ² à k degrés -> loi normale (Wilson-Hilferty), puis -log10 de la probabilité
+                const double z = (std::cbrt(G / k) - (1 - 2 / (9 * k))) / std::sqrt(2 / (9 * k));
+                const double score = -std::log10(std::max(1e-300, 0.5 * std::erfc(z / std::sqrt(2.0))));
+                if (score > best) best = score, found[li] = n - m;
+            }
+        }
+        split = found;
     }
-    const auto inv = lab_detail::Inverse(A);
-    b.mean.assign(p, 0);
+    const auto rows = build(split, false, pr);
+    const auto fit = lab_detail::Ridge(pr, rows);
+    b.mean.assign(fit.mean.begin(), fit.mean.begin() + static_cast<long>(p));
+    for (std::size_t li = 0; li < c.leviers.size(); ++li)
+        if (split[li] > 0) b.ruptures[c.leviers[li].id] = static_cast<int>(n - split[li]);
+    // comptes (pondérés) par bras : seulement le régime actuel de chaque levier
+    for (std::size_t k = 0; k < n; ++k)
+        for (std::size_t li = 0; li < c.leviers.size(); ++li)
+            if (colOf[k][li] >= 0 && k >= split[li]) {
+                auto& st = b.s[c.leviers[li].id][b.index[colOf[k][li]].second];
+                st.n += w[k], st.sum += w[k] * rs[k].r;
+            }
+    if (n >= 6) b.sigma = std::clamp(std::sqrt(fit.rss / std::max(1e-9, fit.ws)), 0.35, 1.5);
+    b.cov.assign(p, std::vector<double>(p, 0));
     for (std::size_t i = 0; i < p; ++i)
-        for (std::size_t j = 0; j < p; ++j) b.mean[i] += inv[i][j] * v[j];
-    // bruit : résidus pondérés (au moins 6 vidéos pour l'estimer)
-    if (rs.size() >= 6) {
-        double e2 = 0, ws = 0;
-        for (std::size_t k = 0; k < rs.size(); ++k) {
-            double pred = 0;
-            for (int i : X[k]) pred += b.mean[i];
-            e2 += W[k] * (rs[k].r - pred) * (rs[k].r - pred), ws += W[k];
-        }
-        b.sigma = std::clamp(std::sqrt(e2 / ws), 0.35, 1.5);
-    }
-    b.cov = inv;
-    for (auto& row : b.cov)
-        for (auto& x : row) x *= b.sigma * b.sigma;
+        for (std::size_t j = 0; j < p; ++j) b.cov[i][j] = fit.inv[i][j] * b.sigma * b.sigma;
     return b;
 }
 struct LabPosterior {
@@ -268,7 +422,8 @@ using LabChoice = std::map<std::string, std::string>;  // levier -> bras
 // Thompson linéaire : un tirage de TOUS les coefficients ensemble (covariance comprise), puis le meilleur bras de
 // chaque levier parmi ceux autorisés.
 inline LabChoice ChooseArms(const LabConfig& c, const LabBelief& b, std::uint32_t seed,
-                            const std::function<bool(const std::string&, const std::string&)>& allowed = {}, double explore = 1.0) {
+                            const std::function<bool(const std::string&, const std::string&)>& allowed = {}, double explore = -1) {
+    if (explore < 0) explore = c.explore;
     std::mt19937 rng(seed);
     std::normal_distribution<double> N(0, 1);
     std::vector<double> draw = b.mean;
@@ -283,7 +438,7 @@ inline LabChoice ChooseArms(const LabConfig& c, const LabBelief& b, std::uint32_
     // Ré-essai : l'algorithme change, et un bras jugé mauvais il y a 200 vidéos n'est plus jamais tiré par Thompson
     // (sa moyenne reste basse). Une vidéo sur 10, un levier au hasard reprend le bras le moins mesuré récemment.
     std::string retestLever, retestArm;
-    if (explore > 0 && std::uniform_real_distribution<double>(0, 1)(rng) < kLabRetest) {
+    if (explore > 0 && std::uniform_real_distribution<double>(0, 1)(rng) < c.retest) {
         const auto& Lv = c.leviers[rng() % c.leviers.size()];
         double least = 1e9;
         for (const auto& a : Lv.bras) {
@@ -320,6 +475,30 @@ inline LabChoice BestArms(const LabConfig& c, const LabBelief& b) {
             if (const double m = Posterior(c, b, L.id, a.id).mean; m > best) best = m, out[L.id] = a.id;
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// « Partie 2 » : la vidéo récente du compte qui a le plus cartonné (vues >= facteur × médiane des 15 d'avant, et au
+// moins vuesMin), si elle n'a pas déjà eu `max` suites. suites : id de la vidéo -> suites déjà faites.
+inline const Feedback* FindCarton(const LabConfig& c, const std::vector<Feedback>& mine, const std::map<std::string, int>& suites) {
+    if (!c.suite.actif || c.suite.max <= 0) return nullptr;
+    std::vector<const Feedback*> pub;
+    for (const auto& f : mine)
+        if (f.publie && f.vues >= 0) pub.push_back(&f);
+    std::ranges::sort(pub, [](auto* a, auto* b) { return a->publieLe != b->publieLe ? a->publieLe < b->publieLe : a->id < b->id; });
+    const Feedback* best = nullptr;
+    const std::size_t n = pub.size(), from = n > static_cast<std::size_t>(c.suite.recentes) ? n - static_cast<std::size_t>(c.suite.recentes) : 0;
+    for (std::size_t i = std::max<std::size_t>(from, 5); i < n; ++i) {
+        std::vector<double> ref;
+        for (std::size_t k = i >= 15 ? i - 15 : 0; k < i; ++k) ref.push_back(pub[k]->vues);
+        std::ranges::sort(ref);
+        const double med = ref[ref.size() / 2];
+        const auto it = suites.find(pub[i]->id);
+        if (pub[i]->vues >= c.suite.vuesMin && pub[i]->vues >= c.suite.facteur * std::max(1.0, med) && (it == suites.end() || it->second < c.suite.max) &&
+            !pub[i]->sujet.empty() && (!best || pub[i]->vues > best->vues))
+            best = pub[i];
+    }
+    return best;
 }
 
 // ---------------------------------------------------------------------------
@@ -435,13 +614,15 @@ inline AccountVerdict JudgeAccount(const LabConfig& c, const std::vector<Feedbac
     };
     const std::size_t n = pub.size(), w = static_cast<std::size_t>(c.compte.fenetre);
     if (n < w) return v;
-    v.recent = median(n - w, n);
-    v.avant = median(n >= 2 * w ? n - 2 * w : 0, n - w);
+    const double q = c.compte.quantile;
+    v.recent = median(n - w, n, q);
+    v.avant = median(n >= 2 * w ? n - 2 * w : 0, n - w, q);
     if (static_cast<int>(n) < c.compte.minVideos) return v;
     const auto fmt = [](double x) { return std::to_string(static_cast<long long>(std::round(x))); };
     // 1) Ne décolle pas : peu de vues, pas de progrès, et même les meilleures récentes plafonnent.
-    const double top = median(n - w, n, 0.75);
-    if (v.recent < c.compte.vuesMin && v.recent <= 1.2 * std::max(1.0, v.avant) && top < 2 * c.compte.vuesMin) {
+    // (« avant » aussi bas : il n'a jamais décollé ; s'il était haut, c'est une chute, jugée plus bas)
+    const double top = median(n - w, n, std::min(0.95, q + 0.25));
+    if (v.recent < c.compte.vuesMin && v.avant < 1.2 * c.compte.vuesMin && v.recent <= 1.2 * std::max(1.0, v.avant) && top < 2 * c.compte.vuesMin) {
         v.abandon = true;
         v.raison = "après " + std::to_string(n) + " vidéos, ma vidéo médiane fait " + fmt(v.recent) + " vues (il en faudrait " + fmt(c.compte.vuesMin) +
                    "), ça ne monte pas (" + fmt(v.avant) + " avant) et même mes meilleures récentes plafonnent à " + fmt(top) + " : ce compte ne décolle pas";
@@ -503,6 +684,9 @@ inline nlohmann::json LabReport(const LabConfig& c, const LabBelief& b) {
     nlohmann::json ds = nlohmann::json::array();
     for (const auto& d : Discoveries(c, b)) ds.push_back(d.texte);
     j["decouvertes"] = ds;
+    nlohmann::json ru = nlohmann::json::object();
+    for (const auto& [l, k] : b.ruptures) ru[l] = k;
+    j["ruptures"] = ru;  // leviers dont l'effet a changé, et il y a combien de vidéos
     return j;
 }
 

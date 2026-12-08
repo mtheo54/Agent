@@ -67,6 +67,8 @@ int main(int argc, char** argv) {
     }
     // 3) le labo choisit l'expérience (OMNIS_LABO=0 : bras tirés au hasard, pour comparer), puis le sujet selon « source »
     const auto weights = FormatWeights(t, fb);
+    const bool parSujet = LoadLab(argv[1]).sujets && !(std::getenv("OMNIS_SUJETS") && std::string(std::getenv("OMNIS_SUJETS")) == "0");
+    const auto sujetsW = parSujet ? SujetWeights(t, fb) : std::map<std::string, double>{};
     const LabConfig lab = LoadLab(argv[1]);
     const char* mode = std::getenv("OMNIS_LABO");
     const bool learn = !mode || std::string(mode) != "0";
@@ -76,20 +78,30 @@ int main(int argc, char** argv) {
     std::string freshTrend;
     for (const auto& x : trends["sujets"])
         if (!usedTrends.contains(x.value("sujet", ""))) { freshTrend = x.value("sujet", ""); break; }
-    const IdeaCard* probe = PickIdea(t, weights, used, seed);
-    if (!probe && !t.idees.empty()) used = RecycleUsed(t, fb), probe = PickIdea(t, weights, used, seed), out["nouveauTour"] = true;  // comme ContentStudio
-    const auto allowed = [&](const std::string& l, const std::string& a) {
-        if (l != "source") return true;
-        return a == "demande" ? !queue.empty() : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
-    };
+    const IdeaCard* probe = PickIdea(t, weights, used, seed, sujetsW);
+    if (!probe && !t.idees.empty()) used = RecycleUsed(t, fb), probe = PickIdea(t, weights, used, seed, sujetsW), out["nouveauTour"] = true;  // comme ContentStudio
     const std::string compte = CurrentAccount(fb);
     const auto mine = AccountFeedback(fb, compte), others = AccountFeedback(fb, compte, false);
-    LabBelief belief = BuildBelief(lab, mine, others.empty() || std::getenv("OMNIS_HERITAGE") && std::string(std::getenv("OMNIS_HERITAGE")) == "0" ? LabBumps{} : Heritage(lab, BuildBelief(lab, others)));
+    // ce qu'il a « lu sur le web » (la simulation peut lui servir de faux conseils)
+    LabBumps savoir;
+    if (const char* sv = std::getenv("OMNIS_SAVOIR"); sv && *sv && fs::exists(sv))
+        for (const json bumps = json::parse(ReadAll(sv)); const auto& [l, arms] : bumps.items())
+            for (const auto& [a, v] : arms.items()) savoir[l][a] = std::clamp(v.get<double>(), -0.15, 0.15);
+    const bool herite = !(std::getenv("OMNIS_HERITAGE") && std::string(std::getenv("OMNIS_HERITAGE")) == "0");
+    LabBelief belief = lab.heritage > 0 ? BuildBelief(lab, mine, savoir, herite ? others : std::vector<Feedback>{})
+                                        : BuildBelief(lab, mine, MergeBumps(savoir, others.empty() || !herite ? LabBumps{} : Heritage(lab, BuildBelief(lab, others, savoir))));
+    std::map<std::string, int> suites = st.value("suites", std::map<std::string, int>{});
+    const Feedback* carton = FindCarton(lab, mine, suites);
+    const auto allowed = [&](const std::string& l, const std::string& a) {
+        if (l != "source") return true;
+        if (a == "suite") return carton != nullptr;
+        return a == "demande" ? !queue.empty() : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
+    };
     const AccountVerdict verdict = JudgeAccount(lab, mine);
     const bool mayQuit = !std::getenv("OMNIS_ABANDON") || std::string(std::getenv("OMNIS_ABANDON")) != "0";
     out["compte"] = {{"id", compte}, {"videos", verdict.videos}, {"mediane", verdict.recent}, {"abandon", mayQuit && verdict.abandon}, {"raison", verdict.raison}};
     LabChoice choice;
-    if (learn) choice = ChooseArms(lab, belief, seed, allowed, std::getenv("OMNIS_EXPLORE") ? std::atof(std::getenv("OMNIS_EXPLORE")) : kLabExplore);
+    if (learn) choice = ChooseArms(lab, belief, seed, allowed, std::getenv("OMNIS_EXPLORE") ? std::atof(std::getenv("OMNIS_EXPLORE")) : -1.0);
     else {
         std::mt19937 r0(seed);
         for (const auto& L : lab.leviers) {
@@ -105,7 +117,15 @@ int main(int argc, char** argv) {
     std::mt19937 rng(seed);
     std::string format, sujet, source = choice.count("source") ? choice["source"] : "banque", ideeId;
     Script s;
-    if (source == "demande" || source == "tendance") {
+    if (source == "suite" && carton) {
+        sujet = carton->sujet, format = carton->format, ++suites[carton->id];
+        out["suiteDe"] = carton->id;
+        s.titre = "Partie 2 : " + carton->titre;
+        s.accroche = "Vous avez été des milliers sur la partie 1, voilà la suite.";
+        s.lignes = {{s.accroche, "partie 2"}, {"Rappel express : " + carton->titre + ".", Head(carton->titre, 4)},
+                    {"Ce que je ne vous ai pas montré la dernière fois.", "le bonus"}, {"Le niveau au-dessus, étape par étape.", "niveau 2"},
+                    {"Dis-moi si tu veux une partie 3.", "partie 3 ?"}};
+    } else if (source == "demande" || source == "tendance") {
         if (source == "demande") sujet = queue.front(), queue.erase(queue.begin());
         else sujet = freshTrend, usedTrends.insert(freshTrend);
         format = FormatForTopic(t, sujet, weights, seed);
@@ -150,13 +170,14 @@ int main(int argc, char** argv) {
         out["experience"] = choice;
         out["decouvertes"] = json::array();
         for (const auto& d : Discoveries(lab, belief)) out["decouvertes"].push_back({{"levier", d.lever}, {"bras", d.arm}, {"gain", d.gain}, {"conf", d.conf}, {"texte", d.texte}});
+        out["ruptures"] = belief.ruptures;
         out["id"] = info.id;
         out["duree"] = info.duree;
         // un sujet venu de l'extérieur passe le filtre strict ; une idée de sa banque, ses lignes rouges
         out["probleme"] = source != "banque" ? TopicProblem(sujet + " " + s.titre) : CrossesLine(s.titre + " " + s.accroche, {});
     }
     out["format"] = format, out["sujet"] = sujet, out["source"] = source, out["poids"] = weights;
-    st["used"] = used, st["learned"] = learned, st["queue"] = queue, st["usedTrends"] = usedTrends;
+    st["used"] = used, st["learned"] = learned, st["queue"] = queue, st["usedTrends"] = usedTrends, st["suites"] = suites;
     Write(stateFile, st.dump());
     std::cout << out.dump() << "\n";
 }
