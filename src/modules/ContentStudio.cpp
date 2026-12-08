@@ -357,7 +357,19 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // Une régression sur toutes mes vidéos publiées dit ce qui fait vraiment des vues SUR MA chaîne ; le web ne donne
     // qu'un petit avantage de départ. Une découverte sûre à 85 % devient une leçon (et je t'en parle).
     const LabConfig lab = LoadLab(ctx.assetsDir / L"persona" / L"tiktok.json");
-    const LabBelief belief = BuildBelief(lab, fb, ReadBumps(ReadJson(ctx.dataDir / L"labo_savoir.json")));
+    // Le labo raisonne sur le compte en cours ; les anciens comptes ne donnent qu'un avantage de départ (héritage).
+    const std::string compte = CurrentAccount(fb);
+    const auto mine = AccountFeedback(fb, compte), others = AccountFeedback(fb, compte, false);
+    const LabBumps savoirWeb = ReadBumps(ReadJson(ctx.dataDir / L"labo_savoir.json"));
+    const LabBelief belief = BuildBelief(lab, mine, MergeBumps(savoirWeb, others.empty() ? LabBumps{} : Heritage(lab, BuildBelief(lab, others, savoirWeb))));
+    const AccountVerdict verdict = lab.Empty() ? AccountVerdict{} : JudgeAccount(lab, mine);
+    if (verdict.abandon && ctx.db.GetProfile("content.abandon").value_or("-") != compte) {
+        // Créer un compte TikTok demande un humain (numéro, conditions) : OMNIS le conseille, toi tu décides.
+        ctx.db.SetProfile("content.abandon", compte);
+        ctx.db.AddLesson("tiktok compte", "repartir sur un nouveau compte", verdict.raison);
+        report += (report.empty() ? "" : " ") + std::string("Je pense qu'il faut repartir sur un nouveau compte TikTok : ") + verdict.raison +
+                  ". Crée-en un et connecte-le dans Omnis Diffusion, je garderai ce que j'ai appris.";
+    }
     if (!lab.Empty()) {
         auto known = SplitSet(ctx.db.GetProfile("content.decouvertes").value_or(""));
         std::string news;
@@ -374,6 +386,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         const nlohmann::json sv = ReadJson(ctx.dataDir / L"labo_savoir.json"), tr = ReadJson(ctx.dataDir / L"tendances.json");
         rep["savoir"] = sv.value("constats", nlohmann::json::array());
         rep["tendances"] = tr.value("sujets", nlohmann::json::array());
+        rep["compte"] = {{"id", compte}, {"videos", verdict.videos}, {"vuesMediane", std::round(verdict.recent)}, {"abandon", verdict.abandon}, {"raison", verdict.raison},
+                         {"heritage", !others.empty()}};
         WriteAtomic(bridge / L"labo.json", rep.dump(1));
     }
 
@@ -454,6 +468,11 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         }
     const bool publicAsk = !ReadAll(ctx.dataDir / L"demandes_public.txt").empty();
     const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng());
+    if (!yours && !probe && !training.idees.empty()) {  // banque épuisée : nouveau tour
+        used = RecycleUsed(training, fb);
+        probe = PickIdea(training, weights, used, rng());
+        log::Info("ContentStudio: banque d'idées épuisée, nouveau tour ({} idées récentes mises de côté)", used.size());
+    }
     const auto allowed = [&](const std::string& l, const std::string& a) {
         if (l != "source") return true;
         if (yours) return false;  // ta demande : pas d'expérience sur la source

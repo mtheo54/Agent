@@ -168,6 +168,7 @@ struct Feedback {
     double dureeVisee = -1;            // durée que le public regarde le mieux, apprise par Omnis Diffusion (s)
     std::vector<std::string> conseils; // ce que le public demande sur la forme (déjà trié et borné par Omnis Diffusion)
     std::map<std::string, std::string> experience;  // labo : levier -> bras testé par cette vidéo
+    std::string compte;                // compte TikTok qui l'a publiée (vide : le compte de départ)
     std::vector<std::string> commentairesTop;  // ce que les gens ont dit (déjà filtré par Omnis Diffusion)
     std::string lecon;                 // ce qu'Omnis Diffusion en retient, en une phrase
 };
@@ -216,7 +217,9 @@ inline Feedback ParseFeedback(const std::string& text) {
         if (const auto& p = j.value("publication", nlohmann::json::object()); p.is_object()) {
             f.publie = p.value("publie", false);
             f.publieLe = p.value("le", 0LL);
+            if (p.contains("compte") && p["compte"].is_string()) f.compte = p["compte"].get<std::string>();
         }
+        if (j.contains("compte") && j["compte"].is_string()) f.compte = j["compte"].get<std::string>();
         if (const auto& s = j.value("stats", nlohmann::json::object()); s.is_object()) {
             const auto num = [&](const char* k) { return s.contains(k) && s[k].is_number() ? s[k].get<double>() : -1.0; };
             f.vues = num("vues");
@@ -384,6 +387,19 @@ inline const IdeaCard* PickIdea(const TikTokTraining& t, const std::map<std::str
     std::mt19937 rng(seed);
     std::discrete_distribution<std::size_t> d(w.begin(), w.end());
     return cands[d(rng)];
+}
+
+// Banque épuisée : un nouveau tour. Les idées de ses 30 dernières vidéos restent de côté (refaire une bonne idée des
+// mois plus tard, c'est un remake ; la refaire la semaine suivante, c'est une redite).
+inline std::set<std::string> RecycleUsed(const TikTokTraining& t, const std::vector<Feedback>& fb, std::size_t recent = 30) {
+    std::vector<const Feedback*> v;
+    for (const auto& f : fb) v.push_back(&f);
+    std::ranges::sort(v, [](auto* a, auto* b) { return a->publieLe != b->publieLe ? a->publieLe > b->publieLe : a->id > b->id; });
+    std::set<std::string> titles, out;
+    for (std::size_t i = 0; i < v.size() && i < recent; ++i) titles.insert(v[i]->titre);
+    for (const auto& i : t.idees)
+        if (titles.contains(i.titre)) out.insert(i.id);
+    return out;
 }
 
 // ---------------------------------------------------------------------------

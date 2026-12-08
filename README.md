@@ -599,6 +599,20 @@ Chaque vidéo est une petite expérience sur 8 leviers : le type d'accroche (chi
 
 Simulation avec un faux public aux goûts cachés : ×2,1 de vues par rapport à des choix au hasard sur le dernier quart de 100 vidéos. Quand l'algorithme change en cours de route, il fait mieux qu'une recette figée. Rapport : `tools/sim/labsim_rapport.md`. Comme c'est une simulation, ça montre que la méthode apprend, pas combien de vues tu feras. Sur une vraie chaîne, compte une trentaine de vidéos avant ses premières découvertes.
 
+**Changer de compte quand celui-ci est mort.** Au bout de 60 vidéos au plus tôt, OMNIS juge le compte en cours. Il te conseille d'en ouvrir un autre dans deux cas :
+- le compte ne décolle pas : vidéo médiane sous 300 vues sur les 30 dernières, sans progrès, et même ses meilleures récentes plafonnent ;
+- ses vues se sont effondrées : médiane divisée par 4 par rapport à son meilleur niveau, et 85 % des 40 dernières vidéos sous le tiers de ce niveau. Un bridage passager plus court ne suffit pas.
+
+Il te le dit une seule fois par compte (« Je pense qu'il faut repartir sur un nouveau compte TikTok… »). C'est toi qui crées le compte et qui le connectes dans Omnis Diffusion. Sur le nouveau compte, son labo repart de zéro, avec un petit avantage tiré de l'ancien (±0,15 au plus). Les réglages sont dans `assets/persona/tiktok.json`, rubrique `labo.abandon` (`min_videos`, `fenetre`, `chute`, `vues_min`). Quand sa banque d'idées est épuisée, il en refait un tour, sans reprendre les idées de ses 30 dernières vidéos. Quand le labo fixe la durée d'une vidéo, Omnis Diffusion ne la retouche pas.
+
+Test sur 1000 vidéos, 5 mondes simulés (comptes mort-nés, bridages, changements d'algorithme, raids, brigades) : OMNIS fait ×1,8 de vues par rapport au même OMNIS sans droit d'abandon, et ×3,4 par rapport à des choix au hasard. Il a quitté 3 comptes mort-nés sur 3, repéré le bridage durable 5 fois sur 5, et n'a abandonné aucun compte pendant le bridage passager. Rapport : `tools/sim/grandsim_rapport.md`. Pour le relancer (une graine, un mode : `labo`, `sans-abandon` ou `hasard`) :
+
+```
+node tools/sim/grandsim.mjs run ./omnissim 1000 11 labo resultats
+node tools/sim/grandsim.mjs rapport resultats tools/sim/grandsim_rapport.md
+node tools/sim/grandsim_export.mjs resultats donnees 11
+```
+
 | Phrase | Ce qui se passe |
 |---|---|
 | « Fais un TikTok sur le wave management » | Le sujet passe en premier à la prochaine séance |

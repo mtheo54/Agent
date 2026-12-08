@@ -21,6 +21,8 @@ const words = s => String(s || '').trim().split(/\s+/).filter(Boolean);
 
 export function makeOmnis(h) {
   const { NAT, OD, msg, doImport, runExport, setRatio, renderAll, save, REC, recentMedia, ytOn, ttOn, ytAuto, ttAuto } = h, ttCfg = () => (h.ttCfg && h.ttCfg()) || {};
+  /* le compte TikTok qui publie (open_id) : OMNIS juge chaque compte à part et peut conseiller d'en changer */
+  const ttCompte = () => { const a = (ttCfg().accounts || {}).omnis; return a && a.id ? { compte: String(a.id) } : {}; };
   const mem = () => OD().store.get('od-omnis', {}), setMem = (id, patch) => { const m = mem(); m[id] = { ...(m[id] || {}), ...patch }; OD().store.set('od-omnis', m); return m[id]; };
   let busy = false;
   /* style de montage appris des commentaires (borné, voir adapt.js) */
@@ -173,10 +175,10 @@ Réponds en JSON :
     Object.entries(m).forEach(([id, x]) => { if (x.yt) byYt[x.yt] = id; if (x.ttPost) byTt[x.ttPost] = id; });
     for (const [id, x] of Object.entries(m)) if (x.tt && !x.ttPost && ttOn('omnis')) {
       const r = await NAT.ttStatus({ acc: 'omnis', publishId: x.tt }); if (r.error) continue;
-      if (r.ok.status === 'PUBLISH_COMPLETE' && r.ok.postIds[0]) { setMem(id, { ttPost: r.ok.postIds[0] }); byTt[r.ok.postIds[0]] = id; await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', id: r.ok.postIds[0], le: Math.floor(Date.now() / 1000) } } }); }
+      if (r.ok.status === 'PUBLISH_COMPLETE' && r.ok.postIds[0]) { setMem(id, { ttPost: r.ok.postIds[0] }); byTt[r.ok.postIds[0]] = id; await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', id: r.ok.postIds[0], le: Math.floor(Date.now() / 1000), ...ttCompte() } } }); }
       if (r.ok.status === 'FAILED') { setMem(id, { tt: null }); await NAT.pontRetour({ id, data: { publication: { publie: false, echec: r.ok.reason } } }); }
     }
-    const vids = {}, put = (id, o) => { vids[id] = { id, duree: (m[id] || {}).duree, style: (m[id] || {}).style, ...(vids[id] || {}), ...o, stats: { ...((vids[id] || {}).stats || {}), ...(o.stats || {}) } }; };
+    const vids = {}, put = (id, o) => { vids[id] = { id, duree: (m[id] || {}).duree, style: (m[id] || {}).style, labo: !!(m[id] || {}).labo, ...(vids[id] || {}), ...o, stats: { ...((vids[id] || {}).stats || {}), ...(o.stats || {}) } }; };
     if (ytOn('omnis') && Object.keys(byYt).length) {
       const r = await NAT.ytStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byYt[v.id]) put(byYt[v.id], { stats: { vues: v.views, pctVu: v.retention ?? undefined, likes: v.likes, commentaires: v.comments, partages: v.shares ?? undefined } });
       const c = await NAT.ytComments('omnis'); if (c.ok) for (const x of c.ok) if (byYt[x.video]) { const id = byYt[x.video]; put(id, {}); (vids[id].comments = vids[id].comments || []).push({ author: x.author, text: x.text }); }
@@ -213,7 +215,7 @@ Réponds en JSON :
       await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf } } });
       const pub = await publish(p, v, out.blob, slot);
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
-      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleNow() });
+      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleNow(), labo: !!p.cible });
       NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » (${v.verdict === 'ok' ? 'rien à corriger' : v.corrections.length + ' correction' + (v.corrections.length > 1 ? 's' : '')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
       return true;
     } catch (e) {

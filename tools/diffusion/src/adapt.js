@@ -31,7 +31,10 @@ const DEMANDE = /(?:fais|fait|refais|faire|tu peux faire|tu pourrais faire|tu fe
 /* critiques de forme -> réglage et sens (+1 / -1) */
 const FORME = [
   [R('trop (vite|rapide)', 'va trop vite', 'j ai (rien|pas eu le temps)', 'ralenti', 'on suit pas', 'trop de coupes'), { coupe: +1 }],
-  [R('trop (lent|long)', 'ennuy', 'chiant', 'va (droit )?au but', 'abreg', 'accelere', 'on s endort', 'blabla'), { coupe: -1, duree: -1 }],
+  /* « trop lent » parle du rythme (durée des plans), « trop long » de la durée : les mélanger faisait osciller les plans
+     dès que la durée était testée par le labo d'OMNIS (vu sur 1000 vidéos simulées) */
+  [R('trop lent', 'ennuy', 'chiant', 'accelere', 'on s endort', 'blabla', 'c est mou'), { coupe: -1 }],
+  [R('trop long', 'va (droit )?au but', 'abreg', 'raccourcis'), { duree: -1 }],
   [R('trop court', 'plus long', 'j aurais voulu (plus|la suite)', 'partie 2', 'la suite'), { duree: +1 }],
   [R('(sous[- ]?titres?|texte|ecrit|ecriture)[^.!?]{0,20}(petit|illisible|se lit pas)', 'ecris plus gros', 'plus gros', 'je lis rien', 'on voit rien au texte'), { sousTitre: +1 }],
   [R('(sous[- ]?titres?|texte)[^.!?]{0,20}(trop gros|enorme|trop grand)', 'trop de texte', 'cache l image', 'on voit (plus|pas) l image'), { sousTitre: -1, mots: -1 }],
@@ -123,7 +126,9 @@ export const conseils = changes => changes.map(c => `${NOMS[c.k]} : ${c.de} → 
 
 /* Un passage complet, après de nouveaux chiffres et commentaires. Pur : (état, vidéos) -> (nouvel état, retours, demandes).
    état = { style, history: [digest packé…], vids: [{id, duree, pctVu}], deja: [clés de demandes déjà transmises], journal: [...] }
-   vidéos = [{ id, duree, stats: {vues, pctVu, ...}, comments: [{author, text}] }] (seulement celles qui ont du nouveau) */
+   vidéos = [{ id, duree, stats: {vues, pctVu, ...}, comments: [{author, text}], labo }] (seulement celles qui ont du nouveau)
+   labo : la durée de cette vidéo a été choisie par le labo d'OMNIS. Tant qu'il la teste, la durée n'est plus un réglage
+   de montage (sinon les deux se battent : le réglage bouge sans jamais changer la vraie durée). */
 export function cycle(state, videos) {
   const st = { style: { ...STYLE0 }, history: [], vids: [], deja: [], journal: [], ...(state || {}) }, retours = {};
   for (const v of videos || []) {
@@ -132,6 +137,7 @@ export function cycle(state, videos) {
     const upd = (arr, e) => arr.some(x => x.id === e.id) ? arr.map(x => x.id === e.id ? e : x) : [...arr, e].slice(-12);
     if (v.comments && v.comments.length) st.history = upd(st.history, { id: v.id, ...pk, ...(v.style ? { style: v.style } : {}) });
     if (v.duree && v.stats && v.stats.pctVu >= 0) st.vids = upd(st.vids, { id: v.id, duree: v.duree, pctVu: v.stats.pctVu });
+    if (v.labo !== undefined) st.dureeLabo = !!v.labo;
     retours[v.id] = { stats: { ...(v.stats || {}), ...(d.total ? { toxique: pk.toxique } : {}) }, ...(d.total ? { ignores: pk.ignores } : {}) };
   }
   /* un seul cran par nouvelle vidéo : relire les mêmes commentaires toutes les heures ne refait pas bouger le style */
@@ -155,12 +161,12 @@ export function cycle(state, videos) {
     });
   }
   if (newest && newest !== st.vuHist) {
-    const a = adapt(style, st.history, { bloque: Object.fromEntries(Object.entries(st.bloque).map(([k, b]) => [k, b.sens])), gele: new Set(st.essais.map(e => e.k)), durees: st.vids.map(v => v.duree) });
+    const a = adapt(style, st.history, { bloque: Object.fromEntries(Object.entries(st.bloque).map(([k, b]) => [k, b.sens])), gele: new Set([...st.essais.map(e => e.k), ...(st.dureeLabo ? ['duree'] : [])]), durees: st.vids.map(v => v.duree) });
     style = a.style; changes.push(...a.changes); st.vuHist = newest;
     const last3 = st.vids.slice(-3), avant = last3.length ? last3.reduce((x, v) => x + v.pctVu, 0) / last3.length : null;
     for (const c of a.changes) if (!/retour vers/.test(c.pourquoi)) st.essais = [...st.essais, { k: c.k, de: c.de, a: c.a, avant, avantIds: st.vids.map(v => v.id) }];
   }
-  if (newestV && newestV !== st.vuVids && !st.essais.some(e => e.k === 'duree')) { const dd = adaptDuree(style, st.vids); style = dd.style; if (dd.change) changes.push(dd.change); st.vuVids = newestV; }
+  if (newestV && newestV !== st.vuVids && !st.dureeLabo && !st.essais.some(e => e.k === 'duree')) { const dd = adaptDuree(style, st.vids); style = dd.style; if (dd.change) changes.push(dd.change); st.vuVids = newestV; }
   const dem = demandesPour(st.history, new Set(st.deja));
   st.deja = [...st.deja, ...dem.map(x => x.key)].slice(-60);
   if (changes.length) st.journal = [...st.journal, ...changes.map(c => ({ ...c, quand: Date.now() }))].slice(-40);

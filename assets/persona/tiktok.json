@@ -1857,6 +1857,7 @@
  "labo": {
   "_doc": "Le labo d'OMNIS : chaque vidéo teste une combinaison de leviers (un bras par levier). Il mesure les vues et la rétention par rapport à SA chaîne, garde ce qui marche (échantillonnage de Thompson) et oublie lentement le passé (l'algorithme change). a_priori : petit avantage de départ tiré des guides (log2 des vues), vite remplacé par ses propres chiffres.",
   "oubli": 0.985,
+  "abandon": {"_doc": "Quand OMNIS conseille de repartir sur un nouveau compte (jamais avant min_videos) : vidéo médiane des `fenetre` dernières sous vues_min sans progrès, ou vues divisées par 4 depuis `chute` vidéos.", "min_videos": 60, "fenetre": 30, "chute": 40, "vues_min": 300},
   "leviers": [
    {
     "id": "accroche",

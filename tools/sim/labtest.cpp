@@ -110,6 +110,41 @@ int main(int argc, char** argv) {
     for (const auto& t : tr) std::printf("tendance gardée : %s\n", t.sujet.c_str());
     CHECK(tr.size() == 1 && tr[0].sujet.find("Patch") == 0);
 
+
+    // Comptes : compte en cours, jugement (mort-né, bridage durable, bridage passager), héritage borné.
+    {
+        CHECK(lab.compte.minVideos == 60 && lab.compte.vuesMin == 300);
+        std::vector<Feedback> acc;
+        const auto pubv = [&](const std::string& compte, int k, double vues) {
+            Feedback f; f.id = "v" + std::to_string(100000 + k); f.publie = true; f.publieLe = 1000 + k; f.vues = vues; f.compte = compte;
+            acc.push_back(f);
+        };
+        for (int k = 0; k < 59; ++k) pubv("a", k, 80 + k % 7);
+        CHECK(!JudgeAccount(lab, acc).abandon);                       // trop tôt pour juger
+        pubv("a", 59, 85);
+        const auto mort = JudgeAccount(lab, acc);
+        CHECK(mort.abandon && mort.raison.find("ne décolle pas") != std::string::npos);
+        CHECK(CurrentAccount(acc) == "a");
+        // compte sain, puis bridage passager de 30 vidéos : on garde
+        for (int k = 0; k < 100; ++k) pubv("b", 100 + k, 5000 + 37 * (k % 11));
+        for (int k = 0; k < 30; ++k) pubv("b", 200 + k, 900);
+        for (int k = 0; k < 10; ++k) pubv("b", 230 + k, 5200);
+        CHECK(CurrentAccount(acc) == "b");
+        const auto mineB = AccountFeedback(acc, "b");
+        CHECK(mineB.size() == 140 && AccountFeedback(acc, "b", false).size() == 60);
+        CHECK(!JudgeAccount(lab, mineB).abandon);
+        // bridage durable : 40 vidéos divisées par 6
+        auto bride = mineB;
+        for (int k = 0; k < 40; ++k) { Feedback f = bride.back(); f.id = "w" + std::to_string(1000 + k); f.publieLe = 5000 + k; f.vues = 850; bride.push_back(f); }
+        const auto br = JudgeAccount(lab, bride);
+        CHECK(br.abandon && br.raison.find("bridé") != std::string::npos);
+        // héritage : jamais plus de ±0,15
+        const LabBumps h = Heritage(lab, b);
+        bool borne = true;
+        for (const auto& [l, arms] : h) for (const auto& [x, v] : arms) borne = borne && std::abs(v) <= 0.15 + 1e-9;
+        CHECK(borne);
+    }
+
     std::printf(fails ? "%d échec(s)\n" : "labtest : tout est bon\n", fails);
     return fails ? 1 : 0;
 }

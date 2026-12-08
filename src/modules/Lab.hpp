@@ -37,8 +37,16 @@ struct LabLever {
         return nullptr;
     }
 };
+// Quand abandonner un compte : jamais avant minVideos ; « ne décolle pas » = vidéo médiane des `fenetre` dernières sous
+// vuesMin, sans progrès, et même les meilleures plafonnent ; « effondrement » = vues divisées par 4 depuis `chute`
+// vidéos sans remonter (un bridage passager de 2 semaines ne suffit pas).
+struct AccountRule {
+    int minVideos = 60, fenetre = 30, chute = 40;
+    double vuesMin = 300;
+};
 struct LabConfig {
     double oubli = 0.985;
+    AccountRule compte;
     std::vector<LabLever> leviers;
     [[nodiscard]] const LabLever* Lever(const std::string& l) const {
         for (const auto& x : leviers)
@@ -53,6 +61,12 @@ inline LabConfig ParseLab(const nlohmann::json& root) {
     try {
         const auto& l = root.value("labo", nlohmann::json::object());
         c.oubli = std::clamp(l.value("oubli", 0.985), 0.8, 1.0);
+        if (const auto& a = l.value("abandon", nlohmann::json::object()); a.is_object()) {
+            c.compte.minVideos = std::clamp(a.value("min_videos", 60), 30, 500);
+            c.compte.fenetre = std::clamp(a.value("fenetre", 30), 10, 100);
+            c.compte.chute = std::clamp(a.value("chute", 40), 20, 200);
+            c.compte.vuesMin = std::clamp(a.value("vues_min", 300.0), 10.0, 1e6);
+        }
         for (const auto& lv : l.value("leviers", nlohmann::json::array())) {
             LabLever L{lv.value("id", std::string{}), lv.value("nom", std::string{}), lv.value("qui", std::string{"omnis"}), {}};
             for (const auto& a : lv.value("bras", nlohmann::json::array()))
@@ -105,7 +119,8 @@ inline std::vector<LabReward> LabRewards(const std::vector<Feedback>& fb) {
             if (x->partages >= 0 && x->vues > 0) sr += x->partages / x->vues, ++nr;
         }
         const Feedback& f = *pub[i];
-        double r = std::clamp(std::log2(std::max(1.0, f.vues)) - lv / ref.size(), -3.0, 3.0);
+        // borné à ×2,8 : une virale (×20) ou un raid (×4) ne doit pas faire croire qu'un choix est miraculeux
+        double r = std::clamp(std::log2(std::max(1.0, f.vues)) - lv / ref.size(), -1.5, 1.5);
         if (f.pctVu >= 0 && np) r += 0.02 * (f.pctVu - sp / np);  // 10 points de rétention en plus = +0,2
         if (f.partages >= 0 && f.vues > 0 && nr) r += std::clamp(0.3 * std::log2((f.partages / f.vues + 1e-4) / (sr / nr + 1e-4)), -0.5, 0.5);
         if (f.toxique > 0.1) r -= 2.0 * f.toxique;  // la polémique ne paie pas
@@ -124,7 +139,8 @@ struct ArmStat {
 };
 using LabBumps = std::map<std::string, std::map<std::string, double>>;  // ce qu'il a lu sur le web (avantage de départ)
 inline constexpr double kLabPriorWeight = 2.0;
-inline constexpr double kLabExplore = 0.4;  // ampleur des tirages de Thompson (1 = pur) : 0,4 = meilleur compromis en simulation, même quand l'algorithme change
+inline constexpr double kLabExplore = 0.4;
+inline constexpr double kLabRetest = 0.1;  // part des vidéos où un levier reprend son bras le moins mesuré (voir ChooseArms)  // ampleur des tirages de Thompson (1 = pur) : 0,4 = meilleur compromis en simulation, même quand l'algorithme change
 struct LabBelief {
     std::map<std::string, std::map<std::string, ArmStat>> s;  // comptes (pondérés) par bras, pour l'affichage et les seuils
     std::vector<std::pair<std::string, std::string>> index;    // bras -> colonne
@@ -183,7 +199,7 @@ inline double ArmPrior(const LabConfig& c, const LabBumps& savoir, const std::st
     const LabArm* A = L ? L->Arm(arm) : nullptr;
     double prior = A ? A->prior : 0;
     if (const auto it = savoir.find(lever); it != savoir.end())
-        if (const auto jt = it->second.find(arm); jt != it->second.end()) prior += std::clamp(jt->second, -0.15, 0.15);
+        if (const auto jt = it->second.find(arm); jt != it->second.end()) prior += std::clamp(jt->second, -0.3, 0.3);  // web (±0,15) + héritage d'un ancien compte (±0,15)
     return prior;
 }
 inline LabBelief BuildBelief(const LabConfig& c, const std::vector<Feedback>& fb, const LabBumps& savoir = {}) {
@@ -264,8 +280,27 @@ inline LabChoice ChooseArms(const LabConfig& c, const LabBelief& b, std::uint32_
             for (std::size_t k = 0; k <= i; ++k) draw[i] += explore * L[i][k] * z[k];
     } else
         for (std::size_t i = 0; i < draw.size(); ++i) draw[i] += b.sigma / std::sqrt(kLabPriorWeight) * N(rng);
+    // Ré-essai : l'algorithme change, et un bras jugé mauvais il y a 200 vidéos n'est plus jamais tiré par Thompson
+    // (sa moyenne reste basse). Une vidéo sur 10, un levier au hasard reprend le bras le moins mesuré récemment.
+    std::string retestLever, retestArm;
+    if (explore > 0 && std::uniform_real_distribution<double>(0, 1)(rng) < kLabRetest) {
+        const auto& Lv = c.leviers[rng() % c.leviers.size()];
+        double least = 1e9;
+        for (const auto& a : Lv.bras) {
+            if (allowed && !allowed(Lv.id, a.id)) continue;
+            double n = 0;
+            if (const auto it = b.s.find(Lv.id); it != b.s.end())
+                if (const auto jt = it->second.find(a.id); jt != it->second.end()) n = jt->second.n;
+            if (n < least) least = n, retestLever = Lv.id, retestArm = a.id;
+        }
+        if (least >= 3) retestLever.clear();  // tout est assez mesuré : pas de ré-essai
+    }
     LabChoice out;
     for (const auto& Lv : c.leviers) {
+        if (Lv.id == retestLever) {
+            out[Lv.id] = retestArm;
+            continue;
+        }
         double best = -1e9;
         for (const auto& a : Lv.bras) {
             if (allowed && !allowed(Lv.id, a.id)) continue;
@@ -323,7 +358,7 @@ inline std::vector<LabDiscovery> Discoveries(const LabConfig& c, const LabBelief
         for (std::size_t r = 0; r < tried.size(); ++r) {
             const auto& a = L.bras[tried[r].second];
             const auto p = Posterior(c, b, L.id, a.id);
-            if (p.n < 3) continue;
+            if (p.n < 8) continue;  // sur 3 ou 4 vidéos, une virale suffit à faire croire n'importe quoi
             std::vector<std::size_t> others;
             for (std::size_t o = 0; o < tried.size(); ++o)
                 if (o != r) others.push_back(tried[o].second);
@@ -341,6 +376,95 @@ inline std::vector<LabDiscovery> Discoveries(const LabConfig& c, const LabBelief
     }
     std::ranges::sort(out, [](const auto& x, const auto& y) { return std::abs(std::log2(x.gain)) * x.conf > std::abs(std::log2(y.gain)) * y.conf; });
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Comptes : le labo raisonne sur le compte en cours (le public d'un nouveau compte n'est pas celui de l'ancien) ;
+// ce qu'il a appris ailleurs ne revient que comme un petit avantage de départ.
+inline std::string CurrentAccount(const std::vector<Feedback>& fb) {
+    const Feedback* last = nullptr;
+    for (const auto& f : fb)
+        if (f.publie && (!last || f.publieLe > last->publieLe || (f.publieLe == last->publieLe && f.id > last->id))) last = &f;
+    return last ? last->compte : std::string{};
+}
+inline std::vector<Feedback> AccountFeedback(const std::vector<Feedback>& fb, const std::string& compte, bool same = true) {
+    std::vector<Feedback> out;
+    for (const auto& f : fb)
+        if ((f.compte == compte) == same) out.push_back(f);
+    return out;
+}
+// Héritage : l'écart de chaque bras à la moyenne de son levier sur les anciens comptes, divisé par deux, ±0,15.
+inline LabBumps Heritage(const LabConfig& c, const LabBelief& old) {
+    LabBumps out;
+    if (old.videos < 10) return out;
+    for (const auto& L : c.leviers) {
+        std::vector<std::pair<std::string, double>> m;
+        for (const auto& a : L.bras)
+            if (const auto p = Posterior(c, old, L.id, a.id); p.n >= 2) m.push_back({a.id, p.mean});
+        if (m.size() < 2) continue;
+        double avg = 0;
+        for (const auto& [_, x] : m) avg += x / m.size();
+        for (const auto& [a, x] : m) out[L.id][a] = std::clamp(0.5 * (x - avg), -0.15, 0.15);
+    }
+    return out;
+}
+inline LabBumps MergeBumps(LabBumps a, const LabBumps& b) {
+    for (const auto& [l, arms] : b)
+        for (const auto& [x, v] : arms) a[l][x] += v;
+    return a;
+}
+struct AccountVerdict {
+    bool abandon = false;
+    std::string raison;
+    int videos = 0;
+    double recent = 0, avant = 0;  // vues médianes : les `fenetre` dernières, celles d'avant
+};
+inline AccountVerdict JudgeAccount(const LabConfig& c, const std::vector<Feedback>& mine) {
+    AccountVerdict v;
+    std::vector<const Feedback*> pub;
+    for (const auto& f : mine)
+        if (f.publie && f.vues >= 0) pub.push_back(&f);
+    std::ranges::sort(pub, [](auto* a, auto* b) { return a->publieLe != b->publieLe ? a->publieLe < b->publieLe : a->id < b->id; });
+    v.videos = static_cast<int>(pub.size());
+    const auto median = [&](std::size_t from, std::size_t to, double q = 0.5) {
+        std::vector<double> x;
+        for (std::size_t i = from; i < to && i < pub.size(); ++i) x.push_back(pub[i]->vues);
+        if (x.empty()) return 0.0;
+        std::ranges::sort(x);
+        return x[std::min(x.size() - 1, static_cast<std::size_t>(q * (x.size() - 1) + 0.5))];
+    };
+    const std::size_t n = pub.size(), w = static_cast<std::size_t>(c.compte.fenetre);
+    if (n < w) return v;
+    v.recent = median(n - w, n);
+    v.avant = median(n >= 2 * w ? n - 2 * w : 0, n - w);
+    if (static_cast<int>(n) < c.compte.minVideos) return v;
+    const auto fmt = [](double x) { return std::to_string(static_cast<long long>(std::round(x))); };
+    // 1) Ne décolle pas : peu de vues, pas de progrès, et même les meilleures récentes plafonnent.
+    const double top = median(n - w, n, 0.75);
+    if (v.recent < c.compte.vuesMin && v.recent <= 1.2 * std::max(1.0, v.avant) && top < 2 * c.compte.vuesMin) {
+        v.abandon = true;
+        v.raison = "après " + std::to_string(n) + " vidéos, ma vidéo médiane fait " + fmt(v.recent) + " vues (il en faudrait " + fmt(c.compte.vuesMin) +
+                   "), ça ne monte pas (" + fmt(v.avant) + " avant) et même mes meilleures récentes plafonnent à " + fmt(top) + " : ce compte ne décolle pas";
+        return v;
+    }
+    // 2) Effondrement durable par rapport à son meilleur niveau (médiane glissante la plus haute avant la chute) : 85 % des
+    // `chute` dernières vidéos sous le tiers de ce niveau, et la médiane divisée par 4. Un bridage passager plus court que
+    // la fenêtre ne suffit pas (abandonner un compte qui allait revenir coûte cher). Comparer au sommet, pas aux vidéos
+    // juste avant : sinon, après quelques semaines, les vidéos bridées deviennent elles-mêmes la référence.
+    const std::size_t ch = static_cast<std::size_t>(c.compte.chute);
+    if (n >= ch + w) {
+        double ref = 0;
+        for (std::size_t e = w; e <= n - ch; e += 5) ref = std::max(ref, median(e - w, e));
+        const double now = median(n - ch, n);
+        std::size_t low = 0;
+        for (std::size_t i = n - ch; i < n; ++i) low += pub[i]->vues < ref / 3;
+        if (ref > 0 && now < 0.25 * ref && low * 100 >= ch * 85) {
+            v.abandon = true;
+            v.raison = "mes vues se sont effondrées (" + fmt(ref) + " → " + fmt(now) + " en médiane) depuis " + std::to_string(ch) +
+                       " vidéos et ne remontent pas : ce compte a l'air bridé";
+        }
+    }
+    return v;
 }
 
 // Consignes pour le script (leviers d'OMNIS, plus légende et hashtags qu'il écrit aussi) et pour Omnis Diffusion.

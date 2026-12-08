@@ -77,11 +77,17 @@ int main(int argc, char** argv) {
     for (const auto& x : trends["sujets"])
         if (!usedTrends.contains(x.value("sujet", ""))) { freshTrend = x.value("sujet", ""); break; }
     const IdeaCard* probe = PickIdea(t, weights, used, seed);
+    if (!probe && !t.idees.empty()) used = RecycleUsed(t, fb), probe = PickIdea(t, weights, used, seed), out["nouveauTour"] = true;  // comme ContentStudio
     const auto allowed = [&](const std::string& l, const std::string& a) {
         if (l != "source") return true;
         return a == "demande" ? !queue.empty() : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
     };
-    LabBelief belief = BuildBelief(lab, fb);
+    const std::string compte = CurrentAccount(fb);
+    const auto mine = AccountFeedback(fb, compte), others = AccountFeedback(fb, compte, false);
+    LabBelief belief = BuildBelief(lab, mine, others.empty() || std::getenv("OMNIS_HERITAGE") && std::string(std::getenv("OMNIS_HERITAGE")) == "0" ? LabBumps{} : Heritage(lab, BuildBelief(lab, others)));
+    const AccountVerdict verdict = JudgeAccount(lab, mine);
+    const bool mayQuit = !std::getenv("OMNIS_ABANDON") || std::string(std::getenv("OMNIS_ABANDON")) != "0";
+    out["compte"] = {{"id", compte}, {"videos", verdict.videos}, {"mediane", verdict.recent}, {"abandon", mayQuit && verdict.abandon}, {"raison", verdict.raison}};
     LabChoice choice;
     if (learn) choice = ChooseArms(lab, belief, seed, allowed, std::getenv("OMNIS_EXPLORE") ? std::atof(std::getenv("OMNIS_EXPLORE")) : kLabExplore);
     else {
