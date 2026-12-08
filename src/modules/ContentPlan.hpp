@@ -338,6 +338,25 @@ inline std::map<std::string, double> SujetWeights(const TikTokTraining& t, const
     return w;
 }
 
+// Poids de tirage par idée de la banque, pour les tours suivants : une idée qui a cartonné revient plus souvent en remake,
+// une qui a fait un flop revient moins (0,25 au moins : un flop peut venir du moment, pas de l'idée). Une idée jamais
+// publiée garde 1.
+inline std::map<std::string, double> IdeeWeights(const TikTokTraining& t, const std::vector<Feedback>& fb) {
+    std::map<std::string, std::string> byTitle;
+    for (const auto& i : t.idees) byTitle[i.titre] = i.id;
+    const auto [mv, mp] = ChannelAverages(fb);
+    std::map<std::string, std::pair<double, int>> acc;
+    for (const auto& f : fb)
+        if (const auto it = byTitle.find(f.titre); it != byTitle.end())
+            if (const double s = VideoScore(f, mv, mp); s >= 0) acc[it->second].first += s, acc[it->second].second++;
+    std::map<std::string, double> w;
+    for (auto& [id, a] : acc) {
+        const double mean = a.first / a.second, trust = std::min(1.0, a.second / 2.0);
+        w[id] = std::clamp(1.0 + (mean - 1.0) * 2.0 * trust, 0.25, 3.0);
+    }
+    return w;
+}
+
 // Règles tirées des corrections de Claude : les raisons qui reviennent, les plus fréquentes d'abord.
 inline std::vector<std::string> CorrectionRules(const std::vector<Feedback>& fb, std::size_t max = 8) {
     std::map<std::string, int> count;
@@ -390,15 +409,19 @@ inline std::string PerformanceNotes(const std::vector<Feedback>& fb) {
 
 // Idée suivante : tirage pondéré par format, jamais une idée déjà faite, la file de l'utilisateur d'abord (ailleurs).
 inline const IdeaCard* PickIdea(const TikTokTraining& t, const std::map<std::string, double>& weights,
-                                const std::set<std::string>& used, std::uint32_t seed, const std::map<std::string, double>& sujets = {}) {
+                                const std::set<std::string>& used, std::uint32_t seed, const std::map<std::string, double>& sujets = {},
+                                const std::map<std::string, double>& idees = {}) {
     std::vector<const IdeaCard*> cands;
     std::vector<double> w;
     for (const auto& i : t.idees) {
         if (used.contains(i.id)) continue;
+        // une idée qui a fait un flop saute son tour : les bonnes reviennent plus vite (remake)
+        if (const auto ji = idees.find(i.id); ji != idees.end() && ji->second < 0.5) continue;
         cands.push_back(&i);
         const auto it = weights.find(i.format);
         const auto js = sujets.find(i.sujet);
-        w.push_back((it == weights.end() ? 1.0 : it->second) * (js == sujets.end() ? 1.0 : js->second));
+        const auto ji = idees.find(i.id);
+        w.push_back((it == weights.end() ? 1.0 : it->second) * (js == sujets.end() ? 1.0 : js->second) * (ji == idees.end() ? 1.0 : ji->second));
     }
     if (cands.empty()) return nullptr;
     std::mt19937 rng(seed);

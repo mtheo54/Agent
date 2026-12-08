@@ -446,6 +446,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // 3) Quoi faire : ta demande d'abord (toujours), sinon le labo choisit l'expérience et sa source :
     // la banque (pondérée par ce qui marche), un sujet chaud de la veille, ou une demande du public.
     const auto weights = FormatWeights(training, fb), sujetsW = lab.sujets ? SujetWeights(training, fb) : std::map<std::string, double>{};
+    // remakes : ses idées qui ont cartonné reviennent plus souvent aux tours suivants de la banque
+    const auto ideesW = lab.sujets ? IdeeWeights(training, fb) : std::map<std::string, double>{};
     auto used = SplitSet(ctx.db.GetProfile("content.used").value_or(""));
     // Idées demandées en commentaire (relevées par Omnis Diffusion dans pont/demandes.txt) : filtrées, 3 max par séance.
     if (std::string d = ReadAll(bridge / L"demandes.txt"); !d.empty()) {
@@ -468,10 +470,10 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             break;
         }
     const bool publicAsk = !ReadAll(ctx.dataDir / L"demandes_public.txt").empty();
-    const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng(), sujetsW);
+    const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng(), sujetsW, ideesW);
     if (!yours && !probe && !training.idees.empty()) {  // banque épuisée : nouveau tour
         used = RecycleUsed(training, fb);
-        probe = PickIdea(training, weights, used, rng(), sujetsW);
+        probe = PickIdea(training, weights, used, rng(), sujetsW, ideesW);
         log::Info("ContentStudio: banque d'idées épuisée, nouveau tour ({} idées récentes mises de côté)", used.size());
     }
     // « Partie 2 » : une vidéo récente de ce compte qui a cartonné peut avoir une suite (2 au plus).

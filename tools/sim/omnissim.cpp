@@ -69,6 +69,8 @@ int main(int argc, char** argv) {
     const auto weights = FormatWeights(t, fb);
     const bool parSujet = LoadLab(argv[1]).sujets && !(std::getenv("OMNIS_SUJETS") && std::string(std::getenv("OMNIS_SUJETS")) == "0");
     const auto sujetsW = parSujet ? SujetWeights(t, fb) : std::map<std::string, double>{};
+    const bool remakes = parSujet && !(std::getenv("OMNIS_REMAKES") && std::string(std::getenv("OMNIS_REMAKES")) == "0");
+    const auto ideesW = remakes ? IdeeWeights(t, fb) : std::map<std::string, double>{};
     const LabConfig lab = LoadLab(argv[1]);
     const char* mode = std::getenv("OMNIS_LABO");
     const bool learn = !mode || std::string(mode) != "0";
@@ -78,8 +80,8 @@ int main(int argc, char** argv) {
     std::string freshTrend;
     for (const auto& x : trends["sujets"])
         if (!usedTrends.contains(x.value("sujet", ""))) { freshTrend = x.value("sujet", ""); break; }
-    const IdeaCard* probe = PickIdea(t, weights, used, seed, sujetsW);
-    if (!probe && !t.idees.empty()) used = RecycleUsed(t, fb), probe = PickIdea(t, weights, used, seed, sujetsW), out["nouveauTour"] = true;  // comme ContentStudio
+    const IdeaCard* probe = PickIdea(t, weights, used, seed, sujetsW, ideesW);
+    if (!probe && !t.idees.empty()) used = RecycleUsed(t, fb), probe = PickIdea(t, weights, used, seed, sujetsW, ideesW), out["nouveauTour"] = true;  // comme ContentStudio
     const std::string compte = CurrentAccount(fb);
     const auto mine = AccountFeedback(fb, compte), others = AccountFeedback(fb, compte, false);
     // ce qu'il a « lu sur le web » (la simulation peut lui servir de faux conseils)
