@@ -8,7 +8,7 @@ import { bilan, reaction } from './dursim.mjs';
 
 const self = fileURLToPath(import.meta.url), code = fs.readFileSync(self, 'utf8');
 const [dir, trainDir, out, SEED] = process.argv.slice(2);
-const NOM = { labo: 'OMNIS entraîné', ancien: 'OMNIS d\'avant', hasard: 'Au hasard', oracle: 'Oracle' };
+const NOM = { labo: 'OMNIS amélioré', ancien: 'OMNIS d\'avant', hasard: 'Au hasard', oracle: 'Oracle' };
 const meta = input => [{ label: 'dursim_export.mjs', value: code, type: 'code', lang: 'javascript' }, { label: 'Entrée', value: input }, { label: 'Simulateur', value: 'tools/sim/dursim.mjs (OMNIS : omnissim, vrai code C++ ; Omnis Diffusion : adapt.js) ; entraînement : tools/sim/durtrain.mjs' }];
 const write = (name, rows, input) => fs.writeFileSync(path.join(out, name), JSON.stringify({ rows, meta: meta(input) }));
 fs.mkdirSync(out, { recursive: true });

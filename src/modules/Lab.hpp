@@ -372,7 +372,13 @@ inline LabBelief BuildBelief(const LabConfig& c, const std::vector<Feedback>& fb
         std::vector<std::size_t> found(c.leviers.size(), 0);
         for (std::size_t li = 0; li < c.leviers.size(); ++li) {
             const double k = static_cast<double>(c.leviers[li].bras.size());
-            double best = c.ruptures.seuil;
+            // on essaie plusieurs dates de changement : le seuil monte d'autant (correction de Bonferroni), sinon le
+            // meilleur des essais passerait souvent par hasard
+            std::size_t essais = 0;
+            for (std::size_t m = static_cast<std::size_t>(c.ruptures.minApres); m + 10 <= n - from && m <= static_cast<std::size_t>(c.ruptures.fenetreMax);
+                 m += static_cast<std::size_t>(c.ruptures.pas))
+                ++essais;
+            double best = c.ruptures.seuil + std::log10(static_cast<double>(std::max<std::size_t>(1, essais)));
             for (std::size_t m = static_cast<std::size_t>(c.ruptures.minApres); m + 10 <= n - from && m <= static_cast<std::size_t>(c.ruptures.fenetreMax);
                  m += static_cast<std::size_t>(c.ruptures.pas)) {
                 auto sp = split;

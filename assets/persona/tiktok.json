@@ -1863,7 +1863,7 @@
   "retention": 0.02,
   "heritage": 0.5,
   "ruptures": {
-   "_doc": "Changements d'algorithme : à chaque séance, il teste si un levier ne marche plus comme avant (sur les fenetre_max dernières vidéos). Si oui, il réapprend ce levier depuis le changement, sans oublier les autres.",
+   "_doc": "Changements d'algorithme : à chaque séance, il teste si un levier ne marche plus comme avant (sur les fenetre_max dernières vidéos). Si oui, il réapprend ce levier depuis le changement, sans oublier les autres. seuil : 3 = une chance sur 1 000 que ce soit du hasard, corrigé du nombre de dates essayées (prudent : une fausse alerte lui fait réapprendre un levier pour rien).",
    "actif": true,
    "fenetre_max": 200,
    "pas": 10,

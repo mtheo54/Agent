@@ -286,7 +286,7 @@ export function rapport(dir, OUT, trainDir) {
   const talents = fs.readdirSync(dir).filter(d => /^t[\d.]+$/.test(d)).map(d => +d.slice(1)).sort((a, b) => a - b);
   const load = t => fs.readdirSync(path.join(dir, 't' + t)).filter(f => /^(labo|ancien|hasard|oracle)-\d+\.json$/.test(f)).map(f => JSON.parse(fs.readFileSync(path.join(dir, 't' + t, f), 'utf8')));
   const R = Object.fromEntries(talents.map(t => [t, load(t)]));
-  const NOM = { labo: '**OMNIS entraîné**', ancien: 'OMNIS d\'avant', hasard: 'Réglages au hasard', oracle: 'Oracle (connaît les vrais meilleurs réglages)' };
+  const NOM = { labo: '**OMNIS amélioré**', ancien: 'OMNIS d\'avant', hasard: 'Réglages au hasard', oracle: 'Oracle (connaît les vrais meilleurs réglages)' };
   const mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), fr = n => Math.round(n).toLocaleString('fr-FR'), f1 = x => (Math.round(x * 10) / 10).toLocaleString('fr-FR'), pc = x => (Math.round(x * 1000) / 10).toLocaleString('fr-FR') + ' %';
   const by = (t, m) => R[t].filter(r => r.mode === m).sort((a, b) => a.seed - b.seed), B = (t, m) => by(t, m).map(bilan);
   const seeds = [...new Set(R[talents[0]].map(r => r.seed))].sort((a, b) => a - b), modes = ['labo', 'ancien', 'hasard', 'oracle'].filter(m => by(talents[0], m).length);
@@ -330,7 +330,10 @@ export function rapport(dir, OUT, trainDir) {
     L.push('## L\'entraînement', '', `${T.essais} jeux de réglages essayés, chacun joué sur 6 mondes × 2 talents (0 et 1). Les 3 meilleurs et les réglages de départ ont ensuite été rejoués sur 6 mondes jamais vus ; le gagnant est celui qui fait le mieux sur ces mondes-là.`, '');
     L.push('| Réglages | Entraînement : 1 M / 100 000 / meilleur compte | Mondes jamais vus : 1 M / 100 000 / meilleur compte |', '|---|---|---|');
     for (const f of T.finalistes) L.push(`| ${f.p === T.gagnant.p || JSON.stringify(f.p) === JSON.stringify(T.gagnant.p) ? '**gagnant**' : JSON.stringify(f.p) === JSON.stringify(J[0].p) ? 'de départ' : 'finaliste'} | ${f1(f.entrainement.n1M)} / ${f1(f.entrainement.n100k)} / ${f1(f.entrainement.meilleur1M)} | ${f1(f.test.n1M)} / ${f1(f.test.n100k)} / ${f1(f.test.meilleur1M)} |`);
-    L.push('', 'Réglages du gagnant (copiés dans `assets/persona/tiktok.json`, rubrique `labo`) :', '', '```json', JSON.stringify(T.gagnant.p, null, 1), '```', '');
+    L.push('', 'Réglages du gagnant :', '', '```json', JSON.stringify(T.gagnant.p), '```', '');
+    /* choix.md : ce qui a été gardé au bout du compte, et pourquoi (écrit à la main après l'évaluation finale) */
+    const choix = path.join(trainDir, 'choix.md');
+    if (fs.existsSync(choix)) L.push(fs.readFileSync(choix, 'utf8').trim(), '');
   }
   fs.writeFileSync(OUT, L.join('\n') + '\n');
   console.log(`rapport écrit : ${OUT}`);

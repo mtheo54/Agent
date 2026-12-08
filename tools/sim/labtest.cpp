@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
             }
         std::printf("changement d'algorithme : vu %d/20, puis « pov » préféré %d/20 ; autres leviers vus à tort %d ; alertes sans changement %d/20\n", det, pov, wrong,
                     fausses);
-        CHECK(det >= 15 && pov >= 12 && wrong <= 6 && fausses <= 5);
+        CHECK(det >= 10 && pov >= 10 && wrong <= 2 && fausses <= 1);  // prudent : une fausse alerte fait réapprendre un levier pour rien
     }
 
     // Paliers : 1 000 000 de vues rapporte le bonus du plus haut palier, pas la somme.
