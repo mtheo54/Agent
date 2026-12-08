@@ -17,6 +17,7 @@
 #include "audio/DiscordBridge.hpp"
 #include "audio/OmnisAnalyzer.hpp"
 #include "audio/VoiceEngine.hpp"
+#include "audio/TurnModels.hpp"
 #include "audio/WasapiLoopback.hpp"
 #include "core/AgentOrchestrator.hpp"
 #include "core/Config.hpp"
@@ -482,10 +483,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
             // Omnis est resté sur le vieux Whisper sans le dire.
             auto ordered = missing;
             const auto rank = [](const Download& d) {
-                if (d.file.starts_with("Qwen3-ASR-1.7B")) return 0;
-                if (d.file.starts_with("Qwen3-ASR")) return 1;
-                if (d.file == "ggml-large-v3-turbo-q5_0.bin") return 3;
-                return 2;
+                if (d.file == SileroVad::kFile || d.file == SmartTurn::kFile) return 0;  // 11 Mo : fin de phrase intelligente
+                if (d.file.starts_with("Qwen3-ASR-1.7B")) return 1;
+                if (d.file.starts_with("Qwen3-ASR")) return 2;
+                if (d.file == "ggml-large-v3-turbo-q5_0.bin") return 4;
+                return 3;
             };
             std::ranges::stable_sort(ordered, {}, rank);
             const bool asrMissing = std::ranges::any_of(ordered, [](const Download& d) { return d.file.starts_with("Qwen3-ASR"); });
@@ -586,7 +588,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
     vcfg.piperModel = root / L"assets" / L"models" / L"fr_FR-siwis-medium.onnx";
     vcfg.espeakDataDir = root / L"espeak-ng-data";
     vcfg.neural.library = root / L"qwen.dll";
-    vcfg.neural.talker = root / L"assets" / L"models" / L"qwen-talker-0.6b-base-Q8_0.gguf";
+    vcfg.vadModel = root / L"assets" / L"models" / SileroVad::kFile;
+    vcfg.turnModel = root / L"assets" / L"models" / SmartTurn::kFile;
+    {  // grande carte : le talker 1.7B (voix plus juste et plus nuancée), sinon 0.6B ; absent = l'autre en attendant
+        const auto models = root / L"assets" / L"models";
+        const std::filesystem::path big = models / vplan.talkerFile;
+        vcfg.neural.talker = std::filesystem::exists(big) ? big : models / L"qwen-talker-0.6b-base-Q8_0.gguf";
+        if (!std::filesystem::exists(vcfg.neural.talker)) vcfg.neural.talker = big;
+    }
     vcfg.neural.codec = root / L"assets" / L"models" / L"qwen-tokenizer-12hz-Q8_0.gguf";
     vcfg.neural.voiceDir = root / L"assets" / L"voice" / L"omnis";
     // « Prends ma voix » : prises de l'utilisateur (enregistrées par lui, sur ce PC) si actives.

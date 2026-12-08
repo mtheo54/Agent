@@ -133,6 +133,7 @@ VoicePlan ModelPlanner::PlanVoice(const HardwareInfo& hw, bool neuralWanted) {
     // Voix neuronale seulement si elle tient confortablement dans la moitié de la VRAM avec un cerveau
     // correct à côté : cartes de 8 Go et plus. Sinon Piper (CPU) : la VRAM va au cerveau.
     v.neural = neuralWanted && hw.vramGiB >= 7.5;
+    if (hw.vramGiB >= 15.0) v.talkerFile = "qwen-talker-1.7b-base-Q8_0.gguf";
     v.whisperGamingFile = hw.ramGiB < 7.5 ? "ggml-tiny-q5_1.bin" : "ggml-base-q5_1.bin";
     v.whisperFile = v.whisperGamingFile;
     // Vu sur le terrain : avec « base », la moitié des mots étaient faux en français. Carte de 6 Go et plus : Whisper
@@ -259,9 +260,14 @@ std::vector<Download> ModelPlanner::Required(const HardwareInfo& hw, bool neural
                  "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx", 63221984ull});
     d.push_back({"fr_FR-siwis-medium.onnx.json",
                  "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json", 6369ull});
+    // Tours de parole (écoute continue) : Silero VAD + Smart Turn v3, ~11 Mo à eux deux.
+    d.push_back({"silero_vad.onnx", "https://huggingface.co/onnx-community/silero-vad/resolve/main/onnx/model.onnx", 2243022ull});
+    d.push_back({"smart-turn-v3.2-cpu.onnx", "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/smart-turn-v3.2-cpu.onnx",
+                 8679182ull});
     if (v.neural) {
-        d.push_back({"qwen-talker-0.6b-base-Q8_0.gguf",
-                     "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-0.6b-base-Q8_0.gguf", 992615488ull});
+        const bool big = std::string_view(v.talkerFile).find("1.7b") != std::string_view::npos;
+        d.push_back({v.talkerFile, std::string("https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/") + v.talkerFile,
+                     big ? 2079448256ull : 992615488ull});
         d.push_back({"qwen-tokenizer-12hz-Q8_0.gguf",
                      "https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-tokenizer-12hz-Q8_0.gguf", 291150624ull});
     }

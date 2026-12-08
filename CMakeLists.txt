@@ -197,6 +197,7 @@ add_executable(CompanionAI WIN32
     src/audio/VoiceColor.cpp
     src/audio/DiscordBridge.cpp
     src/audio/SpeakerId.cpp
+    src/audio/TurnModels.cpp
     src/core/CallPeople.cpp
     src/core/RageBait.cpp
     src/core/BaitBank.cpp

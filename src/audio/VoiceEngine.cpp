@@ -4,6 +4,8 @@
 #include "audio/Expressivity.hpp"
 #include "audio/VoiceColor.hpp"
 #include "audio/TextNormalizerFr.hpp"
+#include "audio/TurnModels.hpp"
+#include "audio/TurnSegmenter.hpp"
 #include "core/Log.hpp"
 #include "core/LocalBrain.hpp"
 
@@ -51,75 +53,6 @@ namespace {
 constexpr REFERENCE_TIME kBufferDuration = 400'000;  // 40 ms (unités de 100 ns)
 constexpr UINT32 kSttSampleRate = 16000;
 constexpr size_t kMaxRecordingSamples = kSttSampleRate * 30;  // fenêtre Whisper
-
-// ---------------------------------------------------------------------------
-// VAD énergétique à plancher de bruit adaptatif (trames de 20 ms). Coût : quelques
-// opérations par échantillon, aucune dépendance. Whisper ne tourne que sur la parole détectée.
-// ---------------------------------------------------------------------------
-class EnergyVad {
-public:
-    static constexpr size_t kFrame = kSttSampleRate / 50;  // 20 ms
-    static constexpr int kStartFrames = 3;                  // 60 ms au-dessus du seuil
-    static constexpr int kHangoverFrames = 35;              // 700 ms de silence = fin de phrase
-    static constexpr size_t kPreRoll = kFrame * 15;         // 300 ms conservés avant le déclenchement
-
-    // Renvoie un segment complet lorsqu'une phrase se termine.
-    std::optional<std::vector<float>> Feed(std::span<const float> in) {
-        std::optional<std::vector<float>> done;
-        for (float v : in) {
-            frame_.push_back(v);
-            if (frame_.size() == kFrame) {
-                if (auto seg = ProcessFrame()) done = std::move(seg);
-                frame_.clear();
-            }
-        }
-        return done;
-    }
-    void Reset() noexcept {
-        inSpeech_ = false;
-        above_ = below_ = 0;
-        preRoll_.clear();
-        segment_.clear();
-        frame_.clear();
-    }
-    [[nodiscard]] bool InSpeech() const noexcept { return inSpeech_; }
-
-private:
-    std::optional<std::vector<float>> ProcessFrame() {
-        double sum = 0.0;
-        for (float v : frame_) sum += static_cast<double>(v) * v;
-        const float rms = static_cast<float>(std::sqrt(sum / kFrame));
-        const float threshold = std::max(noiseFloor_ * 3.5f, 0.008f);
-
-        if (!inSpeech_) {
-            // Le plancher descend vite et monte lentement : il suit le bruit de fond, pas la voix.
-            noiseFloor_ += (rms - noiseFloor_) * (rms < noiseFloor_ ? 0.1f : 0.002f);
-            preRoll_.insert(preRoll_.end(), frame_.begin(), frame_.end());
-            if (preRoll_.size() > kPreRoll) preRoll_.erase(preRoll_.begin(), preRoll_.end() - kPreRoll);
-            above_ = rms > threshold ? above_ + 1 : 0;
-            if (above_ >= kStartFrames) {
-                inSpeech_ = true;
-                below_ = 0;
-                segment_ = std::move(preRoll_);
-                preRoll_.clear();
-            }
-            return std::nullopt;
-        }
-        segment_.insert(segment_.end(), frame_.begin(), frame_.end());
-        below_ = rms < threshold ? below_ + 1 : 0;
-        if (below_ >= kHangoverFrames || segment_.size() >= kMaxRecordingSamples) {
-            std::vector<float> out = std::move(segment_);
-            Reset();
-            return out;
-        }
-        return std::nullopt;
-    }
-
-    float noiseFloor_ = 0.005f;
-    bool inSpeech_ = false;
-    int above_ = 0, below_ = 0;
-    std::vector<float> frame_, preRoll_, segment_;
-};
 
 // ---------------------------------------------------------------------------
 // File SPSC sans verrou (producteur : worker TTS, consommateur : thread de rendu)
@@ -389,6 +322,29 @@ struct VoiceEngine::Impl {
     std::atomic<size_t> flushMark{kNoFlush};
     std::atomic<bool> rendering{false};
     std::atomic<bool> gaming{false};
+
+    // Tours de parole : chargés une fois, jamais libérés (le thread de capture les lit) ; turnModels++ à chaque ajout.
+    SileroVad silero;
+    SmartTurn smartTurn;
+    std::atomic<int> turnModels{0};
+    std::mutex turnLoadMutex;
+    void LoadTurnModels() {
+        std::scoped_lock lock(turnLoadMutex);
+        bool changed = false;
+        if (!silero.Ready() && !cfg.vadModel.empty()) changed |= silero.Load(cfg.vadModel);
+        if (!smartTurn.Ready() && !cfg.turnModel.empty()) changed |= smartTurn.Load(cfg.turnModel);
+        if (changed) ++turnModels;
+    }
+    void ArmSegmenter(TurnSegmenter& seg) {
+        TurnSegmenter::VadFn vad;
+        TurnSegmenter::TurnFn turn;
+        if (silero.Ready()) vad = [this](std::span<const float> c) { return silero.Prob(c); };
+        if (smartTurn.Ready()) turn = [this](std::vector<float> pcm) { return smartTurn.Complete(pcm); };
+        seg.SetVadReset([this] { silero.Reset(); });
+        seg.SetModels(std::move(vad), std::move(turn));
+        log::Info("VoiceEngine: tours de parole : {} + {}", silero.Ready() ? "Silero VAD" : "énergie",
+                  smartTurn.Ready() ? "Smart Turn (fin de phrase)" : "700 ms de silence");
+    }
 
     // Voix neuronale (chargée sur le thread de synthèse, en premier travail)
     NeuralVoice neural;
@@ -690,7 +646,10 @@ struct VoiceEngine::Impl {
 
     // --- Capture micro : pendant le push-to-talk, ou en continu en mode VAD ---
     void CaptureMain(std::stop_token st, bool vadMode) {
-        EnergyVad vad;
+        TurnSegmenter vad;
+        int armed = -1;
+        bool wasSpeaking = false;
+        float speechProb = 1.f;  // pendant qu'Omnis parle : est-ce une VOIX au micro (pas de la musique) ?
         size_t loudSamples = 0;
         ULONGLONG bargedAt = 0;
         log::SetCurrentThreadName(L"Companion.AudioIn");
@@ -706,6 +665,10 @@ struct VoiceEngine::Impl {
         }
         while (!st.stop_requested()) {
             WaitForSingleObject(event, 100);
+            if (vadMode && armed != turnModels.load()) {  // modèles arrivés (téléchargement) : pris au vol
+                armed = turnModels.load();
+                ArmSegmenter(vad);
+            }
             UINT32 packet = 0;
             while (SUCCEEDED(capture->GetNextPacketSize(&packet)) && packet > 0) {
                 BYTE* data = nullptr;
@@ -724,10 +687,19 @@ struct VoiceEngine::Impl {
                     // Semi-duplex : on ne s'écoute pas parler (pas d'annulation d'écho). Exception : si la
                     // voix au micro est nettement plus forte que la fuite des haut-parleurs pendant 150 ms,
                     // c'est l'utilisateur qui lui coupe la parole -> il se tait et écoute.
+                    // Silero en plus : un son fort qui n'est pas une voix (musique, notification) ne le coupe plus.
+                    if (!wasSpeaking) {
+                        vad.Reset();
+                        wasSpeaking = true;
+                    }
                     double sum = 0;
                     for (UINT32 i = 0; !silent && i < frames; ++i) sum += static_cast<double>(f[i]) * f[i];
                     const float level = frames ? static_cast<float>(std::sqrt(sum / frames)) : 0.f;
-                    loudSamples = bargeIn.load() && level > 0.05f ? loudSamples + frames : 0;
+                    if (silero.Ready() && !silent) {
+                        const float p = vad.Probe(std::span<const float>(f, frames));
+                        if (p >= 0.f) speechProb = p;
+                    }
+                    loudSamples = bargeIn.load() && level > 0.05f && speechProb >= 0.5f ? loudSamples + frames : 0;
                     if (loudSamples >= kSttSampleRate * 15 / 100) {
                         loudSamples = 0;
                         bargedAt = GetTickCount64();
@@ -739,15 +711,21 @@ struct VoiceEngine::Impl {
                         }
                         if (cb) cb();
                         log::Info("VoiceEngine: interrompu par l'utilisateur");
-                    } else {
-                        vad.Reset();
                     }
                 } else {
+                    if (wasSpeaking) {  // il vient de finir de parler : on repart d'une écoute propre
+                        vad.Reset();
+                        wasSpeaking = false;
+                        speechProb = 1.f;
+                    }
                     std::vector<float> zeros;
                     if (silent) zeros.assign(frames, 0.f);
                     auto segment = vad.Feed(silent ? std::span<const float>(zeros) : std::span<const float>(f, frames));
-                    if (segment && segment->size() > kSttSampleRate / 2)  // < 500 ms : bruit
+                    if (segment && segment->size() > kSttSampleRate / 2) {  // < 500 ms : bruit
+                        log::Info("VoiceEngine: fin de tour ({}, {:.1f} s, fin de phrase {:.2f})", vad.LastEnd(),
+                                   segment->size() / double(kSttSampleRate), vad.LastTurnProb());
                         Post([this, pcm = std::move(*segment)]() mutable { Transcribe(std::move(pcm)); });
+                    }
                 }
                 vadInSpeech.store(vad.InSpeech(), std::memory_order_relaxed);
                 capture->ReleaseBuffer(frames);
@@ -1174,6 +1152,8 @@ bool VoiceEngine::Initialize(const VoiceEngineConfig& cfg) {
     log::Info("VoiceEngine: TTS {}", d.tts ? "prêt" : "désactivé");
 #endif
 
+    d.LoadTurnModels();  // ~10 Mo, chargés en quelques dizaines de ms
+
     d.outputRate = NeuralVoice::kSampleRate;  // rendu unique à 24 kHz ; Piper est rééchantillonné
     d.neuralEnabled = cfg.neuralEnabled;
     d.neuralInGame = cfg.neuralInGame;
@@ -1395,6 +1375,7 @@ void VoiceEngine::LoadMissing(bool neuralWanted) {
         d.asrTried = d.asr != nullptr;
         d.asrGameTried = d.asrGame != nullptr;
         d.AsrContext();  // chargé tout de suite : la prochaine phrase est déjà comprise par le nouveau modèle
+        d.LoadTurnModels();
 #if COMPANION_WITH_WHISPER
         if ((!d.whisper || !d.whisperOnGpu) && d.cfg.sttGpu && std::filesystem::exists(d.cfg.whisperModel)) {
             // Le gros modèle vient d'arriver (téléchargé après le démarrage) : il remplace le léger.

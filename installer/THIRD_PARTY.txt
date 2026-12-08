@@ -14,6 +14,8 @@ Téléchargés au premier lancement (pas inclus dans l'installateur), selon ton 
 Qwen3.5 (cerveau, mmproj)     Apache 2.0   https://huggingface.co/unsloth
 Qwen3-TTS (voix neuronale)    Apache 2.0   https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF
 Whisper (reconnaissance)      MIT          https://huggingface.co/ggerganov/whisper.cpp
+Silero VAD (détection de voix) MIT         https://github.com/snakers4/silero-vad (export onnx-community/silero-vad)
+Smart Turn v3 (fin de phrase) BSD-2-Clause https://huggingface.co/pipecat-ai/smart-turn-v3 (Daily / Pipecat)
 Piper fr_FR-siwis-medium      voir la fiche du modèle  https://huggingface.co/rhasspy/piper-voices
 yt-dlp, deno (entraînement vidéo, à la demande, empreinte SHA-256 vérifiée)  Unlicense / MIT
 

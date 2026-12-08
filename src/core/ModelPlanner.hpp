@@ -48,6 +48,8 @@ struct BrainChoice {
 
 struct VoicePlan {
     bool neural = false;  // voix neuronale (≈ 1,5 Go de VRAM) ou Piper (CPU)
+    // Talker Qwen3-TTS : 1.7B sur les cartes de 15 Go et plus (~1 Go de plus, prononciation et nuances meilleures), sinon 0.6B.
+    const char* talkerFile = "qwen-talker-0.6b-base-Q8_0.gguf";
     const char* whisperFile = "ggml-base-q5_1.bin";        // hors jeu
     const char* whisperGamingFile = "ggml-base-q5_1.bin";  // en jeu (processeur) et en secours
     bool whisperGpu = false;                                // le modèle hors jeu tourne sur la carte graphique

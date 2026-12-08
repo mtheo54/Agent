@@ -33,6 +33,8 @@ struct VoiceEngineConfig {
     // Qwen3-ASR (prioritaire sur Whisper s'il est là) : hors jeu sur la carte, en jeu sur le processeur. Contexte = consigne.
     std::filesystem::path asrModel, asrMmproj, asrModelGaming, asrMmprojGaming;
     bool asrGpu = false;
+    // Tours de parole (écoute continue) : Silero VAD + Smart Turn v3. Absents = détection à l'énergie, 700 ms de silence.
+    std::filesystem::path vadModel, turnModel;
     std::filesystem::path piperModel = L"assets/models/fr_FR-siwis-medium.onnx";  // + .onnx.json
     std::filesystem::path espeakDataDir = L"espeak-ng-data";
     std::string language = "fr";
