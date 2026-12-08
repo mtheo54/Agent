@@ -613,6 +613,27 @@ node tools/sim/grandsim.mjs rapport resultats tools/sim/grandsim_rapport.md
 node tools/sim/grandsim_export.mjs resultats donnees 11
 ```
 
+**Quand l'algorithme change.** À chaque séance, son labo teste levier par levier si l'effet d'un choix a changé (rubrique `labo.ruptures`). Si oui, il réapprend ce levier depuis le changement, sans oublier les autres. Le test est prudent : son seuil tient compte du nombre de dates de changement essayées, parce qu'une fausse alerte lui fait jeter ce qu'il savait. Sur une chaîne d'essai propre, il repère un changement 12 fois sur 20, sans fausse alerte. Le Bilan d'Omnis Diffusion affiche « L'algorithme a changé, il réapprend : … ».
+
+**Récompense des cartons.** Une vidéo à 100 000 vues rapporte un bonus de 0,4, une à 1 million un bonus de 1 (`labo.paliers`). Seul le plus haut palier compte, et rien si la vidéo a attiré du toxique. Une vidéo qui cartonne (4 fois la médiane et au moins 20 000 vues) peut avoir jusqu'à 2 « parties 2 » (`labo.suite`). Les sujets de sa banque d'idées sont aussi pondérés par ce qu'ils ont rapporté (`labo.sujets`). Quand il change de compte, ce qu'il a appris sur les autres comptes compte à moitié (`labo.heritage`).
+
+**Test dur : objectif 1 million.** Le faux TikTok est calibré sur 508 000 vrais posts : un créateur qui règle tout au hasard fait 1 vidéo sur 365 au-dessus de 100 000 vues. Ce monde ajoute des changements d'algorithme sans prévenir, de la lassitude, des comptes mort-nés, des bridages, des raids avec signalements en masse jusqu'au bannissement et de faux conseils du web. Sur 8 mondes jamais vus, 1000 vidéos chacun :
+
+| Qualité du contenu (talent) | Vidéos à 1 M | Vidéos à 100 000 | Mondes avec un compte à 20 vidéos à 1 M |
+|---|---|---|---|
+| créateur moyen (0) | 2,1 (0,2 %) | 20,6 | 0 sur 8 |
+| 1 | 12,8 (1,3 %) | 91 | 1 sur 8 |
+| 1,5 | 26,3 (2,6 %) | 131 | 1 sur 8 |
+| 2 | 60,1 (6 %) | 230 | 5 sur 8 |
+
+Les réglages seuls ne suffisent pas à faire 1 vidéo sur 20 à 1 million : même un oracle qui connaît les vrais meilleurs réglages fait 0,2 % avec un contenu moyen. Les objectifs ne sont atteints qu'avec un contenu nettement au-dessus de la moyenne (talent 2). L'entraînement (28 jeux de réglages) n'a rien trouvé de mieux que les réglages de départ. Rapport : `tools/sim/dursim_rapport.md`. Pour le relancer :
+
+```
+node tools/sim/durtrain.mjs train ./omnissim entrainement 27 21:0,21:1,22:0,22:1 31:0,31:1,32:0,32:1
+DURSIM_TALENT=2 node tools/sim/durtrain.mjs eval ./omnissim final/t2 labo,ancien,hasard,oracle 41,42,43,44
+node tools/sim/dursim.mjs rapport final tools/sim/dursim_rapport.md entrainement
+```
+
 | Phrase | Ce qui se passe |
 |---|---|
 | « Fais un TikTok sur le wave management » | Le sujet passe en premier à la prochaine séance |
