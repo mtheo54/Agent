@@ -91,11 +91,12 @@ inline Bilan12 JugerA12h(const BilanConfig& c, const Feedback& f, const std::vec
         b.verdict = "inconnu";
         return b;
     }
-    std::vector<double> hv, hp, hl, hs, hc;
+    std::vector<double> hv, hp, hl, hs, hc, hd;
     for (const auto& x : avant) {
         if (x.a12h.vues < 0 || x.id == f.id) continue;
         hv.push_back(x.a12h.vues);
         if (x.a12h.pctVu >= 0) hp.push_back(x.a12h.pctVu);
+        if (x.duree > 0) hd.push_back(x.duree);
         if (const double t = Taux(x.a12h.likes, x.a12h.vues); t >= 0) hl.push_back(t);
         if (const double t = Taux(x.a12h.partages, x.a12h.vues); t >= 0) hs.push_back(t);
         if (const double t = Taux(x.a12h.commentaires, x.a12h.vues); t >= 0) hc.push_back(t);
@@ -133,8 +134,10 @@ inline Bilan12 JugerA12h(const BilanConfig& c, const Feedback& f, const std::vec
     };
     const double rv = r("vues"), rp = r("regardé"), rl = r("j'aime"), rs = r("partages");
     const double react = rl < 0 && rs < 0 ? -1 : rl < 0 ? rs : rs < 0 ? rl : std::sqrt(rl * rs);
+    // Plus longue que d'habitude (≥ 15 %) : si les gens décrochent, la durée est le premier suspect, avant l'accroche.
+    const bool plusLongue = f.duree > 0 && static_cast<int>(hd.size()) >= 3 && f.duree >= 1.15 * Median(hd);
     if (rp >= 0 && rp < 0.8) {
-        if (a.pctVu < 35 || rp < 0.6) {
+        if (!plusLongue && (a.pctVu < 35 || rp < 0.6)) {
             b.cause = "accroche";
             b.pourquoi = "les gens partent tout de suite : " + Nb(a.pctVu) + " % regardés en moyenne, contre " + Nb(rep(hp, c.pctVu)) +
                          " % d'habitude. Les 2 premières secondes ne retiennent pas.";
@@ -161,6 +164,13 @@ inline Bilan12 JugerA12h(const BilanConfig& c, const Feedback& f, const std::vec
             b.action = "refaire";
             b.regle = "Chute : finir sur un résultat surprenant, une vanne ou une question qui donne envie de répondre, pas sur un résumé.";
         }
+    } else if (rv >= 0 && rv < 0.7 && rp < 0 && plusLongue) {
+        // sans « % regardé » (TikTok) : peu montrée mais aimée, et plus longue que d'habitude -> le décrochage la freine
+        b.cause = "longueur";
+        b.pourquoi = "peu montrée alors que ceux qui l'ont vue ont aimé, et elle dure " + Nb(f.duree) + " s contre " + Nb(Median(hd)) +
+                     " s d'habitude : ils décrochent avant la fin, et TikTok arrête de la pousser.";
+        b.action = "regle";
+        b.regle = "Plus court : une idée par phrase, coupe tout ce qui ne sert pas la chute, vise 20 % de durée en moins.";
     } else if (rv >= 0 && rv < 0.7) {
         b.cause = "diffusion";
         b.pourquoi = "ceux qui l'ont vue ont aimé, mais TikTok l'a peu montrée (" + Nb(a.vues) + " vues contre " + Nb(Median(hv)) +
