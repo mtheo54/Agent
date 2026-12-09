@@ -11,7 +11,7 @@ import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
 import * as AD from './adapt.js';
-import { PLAN_SCHEMA, planPrompt, verifierPlan, zoomsClics, passage, AUTORISES } from './tournage.js';
+import { PLAN_SCHEMA, planPrompt, verifierPlan, zoomsClics, ecranClic, passage, AUTORISES } from './tournage.js';
 import { tourner } from './tournage-run.js';
 import { coupes, bruitages, cibles, sfxWav, SFX, SFX_DUREE } from './montage.js';
 
@@ -186,7 +186,7 @@ Réponds en JSON :
     if (rush && ouv === 'resultat') { const l0 = Math.min(1.2, T); add({ k: 'video', tr: 'v', s: 0, l: fr(l0), i: Math.max(0, rush.dur - l0 - .2), m: rush.id, rate: 1, zoom: 'punch', vol: 0 }); }
     const v0 = rush && ouv === 'resultat' ? Math.min(1.2, T) : 0;
     /* plans (pour les bruitages), clics filmés et textes posés, en temps du montage */
-    const plans = [], clicsAbs = [], textesAbs = [], g0 = graineDe(p.id);
+    const plans = [], clicsAbs = [], textesAbs = [], clicsEcran = [], g0 = graineDe(p.id);
     const tg = rush && rush.tournage && rush.tournage.marques && rush.tournage.marques.length ? rush.tournage : null;
     if (tg) {
       /* tournage : chaque ligne montre SON passage filmé (accéléré s'il est plus long que la voix), zooms sur les clics */
@@ -194,18 +194,20 @@ Réponds en JSON :
       seg.forEach((x, k) => {
         const s0 = k === 0 ? v0 : x.s, l = (k + 1 < seg.length ? seg[k + 1].s : T) - s0; if (l <= .05) return;
         const ps = passage(tg.marques, x.i, l) || { i: Math.min(rush.dur - .5, dernier.i + l * dernier.rate), rate: 1 };
-        const i = Math.max(0, Math.min(rush.dur - .2, ps.i)), c = add({ k: 'video', tr: 'v', s: fr(s0), l: fr(l), i, m: rush.id, rate: ps.rate, zoom: 'aucun', tin: k && x.s - (seg[k - 1].s + seg[k - 1].l) > .1 ? 'glisse' : undefined, tinD: .25, vol: tg.son && ps.action === 'midi' && ps.rate === 1 ? .8 : 0 });
+        const i = Math.max(0, Math.min(rush.dur - .2, ps.i)), c = add({ k: 'video', tr: 'v', s: fr(s0), l: fr(l), i, m: rush.id, rate: ps.rate, zoom: 'aucun', tin: k % 3 === 2 ? 'glisse' : undefined, tinD: .25, vol: tg.son && ps.action === 'midi' && ps.rate === 1 ? .8 : 0 });
         const z = zoomsClics(tg, i, l, { rate: ps.rate, source: [tg.w, tg.h] }); if (z) c.kf = z; else if (ps.rate === 1) c.zoom = 'lent';
-        const cb = cibles(tg, i, l, ps.rate); if (cb.length) { c.cibles = cb; cb.forEach(q => clicsAbs.push(s0 + q.t)); }
+        const cb = cibles(tg, i, l, ps.rate); if (cb.length) { c.cibles = cb; cb.forEach(q => { clicsAbs.push(s0 + q.t); if (z) clicsEcran.push({ k, y: ecranClic(q, { source: [tg.w, tg.h] }).y }); }); }
         plans.push({ s: s0, l });
         dernier = { i: i + l * ps.rate, rate: ps.rate };
       });
     } else if (rush) {
       /* capture : les coupes tombent sur les phrases (une ligne longue fait 2 ou 3 plans inégaux), la capture avance dans l'ordre ;
-         transitions variées mais rares (un flash blanc à chaque coupe, c'est la signature d'un montage automatique) */
+         coupes franches, une transition sur trois changements de phrase (une transition à chaque coupe, c'est la signature d'un montage automatique) */
+      let nPh = 0;
       coupes(seg, T, { debut: v0, max: Math.max(1.6, cut), graine: g0 }).forEach((x, k) => {
         const i = Math.max(0, Math.min(rush.dur - x.l - .1, (x.s / T) * Math.max(0, rush.dur - x.l)));
-        const tin = !k ? undefined : seg.some(y => Math.abs(y.s - x.s) < .02) ? (k % 4 === 3 ? 'zoom' : 'glisse') : undefined;
+        const phrase = k && seg.some(y => Math.abs(y.s - x.s) < .02); if (phrase) nPh++;
+        const tin = phrase && nPh % 3 === 2 ? (nPh % 2 ? 'zoom' : 'glisse') : undefined;
         add({ k: 'video', tr: 'v', s: fr(x.s), l: fr(x.l), i, m: rush.id, rate: 1, zoom: k % 3 === 1 ? 'punch' : 'lent', tin, tinD: .22, vol: 0 }); plans.push(x);
       });
     } else {
@@ -219,12 +221,16 @@ Réponds en JSON :
       if (x.ecran) { const w = words(x.ecran), hl = [...w].sort((a, b) => b.length - a.length)[0] || '';
         /* ouverture : la promesse en gros dès l'image 0 ; « résultat » ou « OMNIS » : le texte arrive juste après */
         const d0 = k === 0 && ouv !== 'promesse' ? Math.min(.8, x.l / 2) : 0;
-        add({ k: 'text', tr: 't', s: fr(x.s + d0), l: fr(Math.max(1.2, x.l - d0)), txt: x.ecran.slice(0, 60), hl, style: k === 0 ? 'accroche' : 'encadre', anim: 'pop', size: k === 0 ? st.accroche : 62, y: k === 0 ? 22 : 30, color: ACCENT }); textesAbs.push(x.s + d0); }
+        /* le texte ne doit pas cacher le clic montré pendant la même phrase : s'il tomberait dessus, il passe sous les sous-titres */
+        const y0 = k === 0 ? 22 : 30, cache = clicsEcran.some(q => q.k === k && Math.abs(q.y - y0) < 12), y = cache ? 82 : y0;
+        add({ k: 'text', tr: 't', s: fr(x.s + d0), l: fr(Math.max(1.2, x.l - d0)), txt: x.ecran.slice(0, 60), hl, style: k === 0 ? 'accroche' : 'encadre', anim: 'pop', size: k === 0 ? st.accroche : 62, y, color: ACCENT }); textesAbs.push(x.s + d0); }
       const ws = words(x.voix), n = Math.max(1, Math.ceil(ws.length / nw));
       for (let j = 0; j < n; j++) { const part = ws.slice(j * nw, j * nw + nw).join(' '); if (!part) continue; const a = x.s + x.l * j / n, b = x.s + x.l * (j + 1) / n;
         add({ k: 'text', tr: 't', s: fr(a), l: fr(Math.max(.3, b - a)), txt: part, hl: '', style: 'sous-titre', anim: 'mot', size: st.sousTitre, y: 66, color: ACCENT }); }
-      if (k && st.fx > 0) add({ k: 'fx', tr: 'x', fxk: 'aberration', s: fr(Math.max(0, x.s - .05)), l: .3, amt: st.fx, react: 50 });
     });
+    /* effet fort (aberration) : 2 fois au plus, sur les moments forts (un texte qui entre, sinon la 2e phrase), jamais à chaque phrase */
+    if (st.fx > 0) { const forts = seg.filter((x, k) => k && x.ecran), choix = (forts.length ? forts : seg.slice(1, 2)).filter((x, j, a) => j === 0 || j === a.length - 1).slice(0, 2);
+      choix.forEach(x => add({ k: 'fx', tr: 'x', fxk: 'aberration', s: fr(Math.max(0, x.s - .05)), l: .3, amt: st.fx, react: 50 })); }
     add({ k: 'fx', tr: 'x', fxk: 'grain', s: 0, l: T, amt: 18, react: 30 });
     /* bruitages : souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés ; très bas, sous la voix */
     if (sfx) bruitages({ coupes: plans, textes: textesAbs, clics: clicsAbs, T, graine: g0 }).forEach(b => { const m = sfx[b.kind]; if (m) add({ k: 'audio', tr: 'm', s: fr(b.t), l: fr(SFX_DUREE[b.kind] + .02), i: 0, m: m.id, vol: b.vol, fade: 0 }); });

@@ -55,6 +55,16 @@ let fails = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'ÉCHEC ') +
   const attendu = -(.25 * 1920 * (1920 / 1080) / 1080 * 100) * 2;
   check(Math.abs(xs.v - attendu) < .1 && z.y[kc].v === 0, 'le point cliqué revient au centre de l\'image');
   check(T.zoomsClics(log, 6, 3) === null, 'pas de clic dans le passage : pas de zoom');
+  /* clic tout près d'un bord : le zoom ne doit jamais laisser voir le bord de la capture (bande noire) */
+  { const W = 1080, H = 1920, sw = 960, sh = 540, z = 1.8, fit = Math.max(W / sw, H / sh), bord = { w: sw, h: sh, clics: [{ t: 2, x: .97, y: .03 }, { t: 4, x: .5, y: .5 }] };
+    const k = T.zoomsClics(bord, 0, 6, { z, source: [sw, sh] }), mx = (sw * fit * z - W) / 2 / W * 100, my = (sh * fit * z - H) / 2 / H * 100;
+    const at = (kf, t) => kf.find(q => Math.abs(q.t - t) < .01).v;
+    check(k.x.every(q => Math.abs(q.v) <= mx + .01) && k.y.every(q => Math.abs(q.v) <= my + .01), 'clic au bord : l\'image zoomée couvre toujours le cadre');
+    check(at(k.x, 2) < 0 && Math.abs(at(k.x, 2)) > mx * .9, 'clic au bord : l\'image glisse quand même vers lui, jusqu\'au bord');
+    check(Math.abs(at(k.x, 4)) < .01 && Math.abs(at(k.y, 4)) < .01, 'clic au centre : toujours centré'); }
+  { const e1 = T.ecranClic({ x: .5, y: .5 }, { source: [960, 540] }), e2 = T.ecranClic({ x: .97, y: .03 }, { source: [960, 540] }), e3 = T.ecranClic({ x: .6, y: .45 }, { source: [960, 540] });
+    check(Math.abs(e1.x - 50) < .01 && Math.abs(e1.y - 50) < .01 && Math.abs(e3.x - 50) < .01, 'à l\'écran, un clic loin des bords arrive au centre');
+    check(e2.x > 80 && e2.y < 45 && e2.y > 0, 'un clic au bord reste à l\'écran, décalé vers son bord'); }
   check(z.scale.every((k, i) => i === 0 || z.scale[i - 1].t < k.t), 'images clés dans l\'ordre');
 
   /* passage de la capture pour une ligne : accéléré si la capture est plus longue que la voix */

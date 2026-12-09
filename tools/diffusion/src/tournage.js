@@ -109,6 +109,14 @@ export function verifierPlan(plan, p) {
 /* log : { w, h, souris: [{t,x,y}], clics: [{t,x,y}] } (x, y de 0 à 1 dans la fenêtre filmée), temps de l'enregistrement.
    Renvoie les images clés (temps LOCAUX au clip qui montre [i0, i0 + len/rate]) pour scale, x, y d'un clip vidéo :
    zoom ×z centré sur le clic, qui commence 0,35 s avant, tenu, et ressort quand il n'y a plus de clic proche. */
+/* où un clic arrive à l'écran une fois zoomé (en % du cadre, 0 à 100) : au centre, sauf près d'un bord de la capture */
+export function ecranClic(c, { z = 1.8, cadre = [1080, 1920], source = [1920, 1080] } = {}) {
+  const [W, H] = cadre, [sw, sh] = source, fit = Math.max(W / sw, H / sh);
+  const mx = Math.max(0, (sw * fit * z - W) / 2) / W * 100, my = Math.max(0, (sh * fit * z - H) / 2) / H * 100, borne = (v, m) => Math.max(-m, Math.min(m, v));
+  const rx = (c.x - .5) * sw * fit / W * 100 * z, ry = (c.y - .5) * sh * fit / H * 100 * z;
+  return { x: 50 + rx - borne(rx, mx), y: 50 + ry - borne(ry, my) };
+}
+
 export function zoomsClics(log, i0, len, { rate = 1, z = 1.8, avant = .35, tenue = 1.4, cadre = [1080, 1920], source = null } = {}) {
   const clics = ((log && log.clics) || []).filter(c => c.t >= i0 && c.t <= i0 + len * rate).sort((a, b) => a.t - b.t);
   if (!clics.length) return null;
@@ -117,7 +125,11 @@ export function zoomsClics(log, i0, len, { rate = 1, z = 1.8, avant = .35, tenue
   for (const c of clics) { const g = groupes[groupes.length - 1]; if (g && c.t - g[g.length - 1].t < tenue + avant) g.push(c); else groupes.push([c]); }
   const [W, H] = cadre, sw = source ? source[0] : (log.w || W), sh = source ? source[1] : (log.h || H);
   /* la capture est posée en « cover » dans le cadre : décalage d'un point (0..1) par rapport au centre, en % du cadre */
-  const fit = Math.max(W / sw, H / sh), dx = c => (c.x - .5) * sw * fit / W * 100, dy = c => (c.y - .5) * sh * fit / H * 100;
+  const fit = Math.max(W / sw, H / sh);
+  /* décalage borné : l'image zoomée doit toujours couvrir le cadre (sinon une bande noire apparaît près des bords) ;
+     près d'un bord, le clic reste visible mais n'est plus pile au centre */
+  const mx = Math.max(0, (sw * fit * z - W) / 2) / W * 100, my = Math.max(0, (sh * fit * z - H) / 2) / H * 100, borne = (v, m) => Math.max(-m, Math.min(m, v));
+  const dx = c => borne((c.x - .5) * sw * fit / W * 100 * z, mx) / z, dy = c => borne((c.y - .5) * sh * fit / H * 100 * z, my) / z;
   const S = [], X = [], Y = [], L = t => Math.max(0, Math.min(len, (t - i0) / rate)), push = (k, t, v, e) => { const tt = +L(t).toFixed(3); if (!k.length || tt > k[k.length - 1].t + .01) k.push({ t: tt, v: +v.toFixed(2), e }); };
   push(S, i0, 100, 'ease'); push(X, i0, 0, 'ease'); push(Y, i0, 0, 'ease');
   for (const g of groupes) {
