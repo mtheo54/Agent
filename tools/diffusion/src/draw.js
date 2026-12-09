@@ -46,6 +46,10 @@ function cover(ctx, c, m, local, w, h, fetch) {
     if (!iw) { ctx.filter = 'none'; ctx.fillStyle = '#111'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore(); return; }
     const fit = c.fit === 'contain' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih); dw = iw * fit; dh = ih * fit;
     ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+    /* anneau qui s'ouvre sur chaque clic filmé (taille constante à l'écran, quel que soit le zoom) */
+    if (c.cibles) for (const q of c.cibles) { const d = local - q.t; if (d < 0 || d > .55) continue; const k = d / .55, R = (u * .025 + u * .06 * EASE.out(k)) / sc;
+      ctx.save(); ctx.filter = 'none'; ctx.globalAlpha *= (1 - k) * .9; ctx.lineWidth = u * .008 / sc; ctx.strokeStyle = c.cibleCol || '#fff'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = u * .01;
+      ctx.beginPath(); ctx.arc(-dw / 2 + q.x * dw, -dh / 2 + q.y * dh, R, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
   }
   ctx.filter = 'none';
   if (g[3]) { ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = Math.abs(g[3]) / 100 * .55 * tr.a; ctx.fillStyle = g[3] > 0 ? '#ff8a2a' : '#2a7dff'; ctx.fillRect(-dw / 2, -dh / 2, dw, dh); }

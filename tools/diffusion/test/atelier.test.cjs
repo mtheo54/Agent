@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-')), base = PONT.init
 let fails = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'ÉCHEC ') + m); if (!c) fails++; };
 
 const ID = '20261208-tuto-logiciel-0001', now = Math.floor(Date.now() / 1000);
-fs.writeFileSync(path.join(base, 'propositions', ID + '.json'), JSON.stringify({ schema: 'omnis-pont/1', id: ID, auteur: 'OMNIS', plateforme: 'tiktok', cree: now, version: 1, format: 'tuto-logiciel', sujet: 'FL Studio',
+fs.writeFileSync(path.join(base, 'propositions', ID + '.json'), JSON.stringify({ schema: 'omnis-pont/1', id: ID, auteur: 'OMNIS', plateforme: 'tiktok', cree: now, version: 1, format: 'tuto-logiciel', sujet: 'FL Studio', besoin: 'Filmer le piano roll de FL Studio pendant Ctrl + B.',
   titre: 'Le raccourci FL Studio que personne ne connaît', accroche: 'Tu perds 10 minutes par jour dans FL Studio.', lignes: [
     { voix: 'Tu perds 10 minutes par jour dans FL Studio.', ecran: '10 min perdues', t0: 0, t1: 2.2 }, { voix: 'Appuie sur Ctrl et B pour dupliquer ta sélection.', ecran: 'Ctrl + B', t0: 2.5, t1: 4.6 },
     { voix: 'Bon voilà, c\'est tout.', ecran: '', t0: 4.9, t1: 6 }, { voix: 'Teste maintenant et dis-moi en commentaire.', ecran: 'à toi', t0: 6.3, t1: 8.2 }],
@@ -37,7 +37,7 @@ const JUGES = [
 
 (async () => {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const page = await b.newPage({ viewport: { width: 1300, height: 900 } }), errs = [], calls = [];
+  const page = await b.newPage({ viewport: { width: 1300, height: 900 } }), errs = [], calls = [], plans = [];
   page.on('pageerror', e => errs.push(e.message));
   await page.exposeFunction('__pont', (fn, a) => {
     if (fn === 'planche') return PONT.planche(a.id, Buffer.from(a.b64, 'base64'));
@@ -46,6 +46,8 @@ const JUGES = [
     return PONT[fn]();
   });
   await page.exposeFunction('__claude', req => {
+    /* plan de tournage (tuto logiciel : OMNIS veut filmer le PC) */
+    if (req.schema.properties.plans) { plans.push(req.prompt); return { plan: { faisable: true, logiciel: 'FL Studio', avant: 'Ouvre un projet vide.', plans: [{ ligne: 0, action: 'filmer', quoi: 'le piano roll', notes: '', tempo: 90, touches: '', duree: 4 }, { ligne: 1, action: 'raccourci', quoi: 'dupliquer', notes: '', tempo: 90, touches: 'ctrl+b', duree: 3 }, { ligne: 2, action: 'raccourci', quoi: 'fermer', notes: '', tempo: 90, touches: 'alt+f4', duree: 3 }], son: true, pourquoi: 'montrer le vrai raccourci' } }; }
     const etape = req.schema.properties.notes.required.includes('rythme') ? 'montage' : 'script', j = JUGES[calls.length];
     calls.push({ etape, images: req.images.length, web: !!req.web, prompt: req.prompt });
     if (!j || j.etape !== etape) return { error: `jugement inattendu : ${etape} (appel ${calls.length})` };
@@ -91,10 +93,28 @@ const JUGES = [
   omnis('conteste');
   if (process.env.SHOT) { await page.evaluate(() => window.ODM.renderOmnis()); await page.waitForTimeout(400); await page.locator('#omBox').scrollIntoViewIfNeeded(); await page.locator('#omBox').screenshot({ path: process.env.SHOT }); }
   check(prop().version === 2 && prop().lignes.length === 3 && prop().legende === 'Tu connaissais Ctrl + B ?' && prop().lignes[2].voix.startsWith('Teste maintenant'), 'OMNIS : coupe et légende acceptées, chute gardée (version 2)');
-  /* tour 2 : Claude lit l'objection, le script est parfait -> montage jugé dans la foulée */
+  /* tour 2 : Claude lit l'objection, le script est parfait ; c'est un tuto logiciel : OMNIS demande d'abord un tournage */
+  await run();
+  const tg = await page.evaluate(id => window.ODM.OM.tournage(id), ID);
+  check(plans.length === 1 && plans[0].includes('FL Studio') && calls.length === 2 && tg && tg.etat === 'attente', 'tuto logiciel : plan de tournage demandé, le montage attend le créateur');
+  check(tg && tg.plan.plans[1].action === 'raccourci' && tg.plan.plans[2].action === 'filmer' && tg.plan.problemes.some(x => x.includes('alt+f4')), 'plan vérifié : Alt+F4 refusé, Ctrl+B gardé');
+  await run(); check(calls.length === 2 && plans.length === 1, 'tant que le créateur n\'a pas tourné, rien ne bouge');
+  await page.evaluate(id => window.ODM.OM.sansTournage(id), ID);
+  /* « Sans tournage » : montage jugé dans la foulée */
   await run();
   check(calls[1].prompt.includes('ça trahit ma chute') && calls[1].prompt.includes('la chute doit rester la mienne'), 'tour 2 : Claude lit le refus et l\'objection d\'OMNIS');
   check(calls[2] && calls[2].etape === 'montage' && calls[2].images === 6, 'tour 3 : montage rendu et jugé sur 6 images clés');
+  /* le rendu remet ensuite ta propre timeline : on rejoue le montage avec les bruitages importés pour le regarder */
+  const sfx = await page.evaluate(() => {
+    const S = window.ODM.state, med = k => S.media.find(m => m.name === `omnis-${k}.wav`), fx = { whoosh: med('whoosh'), pop: med('pop'), clic: med('clic') };
+    if (!fx.whoosh || !fx.pop || !fx.clic) return { importes: false };
+    const bak = S.clips, lignes = [{ voix: 'Tu connais Ctrl B dans FL Studio ?' }, { voix: 'Sélectionne tes notes, Ctrl B, et elles sont dupliquées juste après, au bon endroit, sans rien caler.' }, { voix: 'Teste maintenant.' }];
+    window.ODM.OM.build({ id: 'x', titre: 't', lignes }, { ecran: ['CTRL + B', 'DUPLIQUE', ''], voix: lignes.map(l => l.voix), couper: [] }, null, null, null, undefined, fx);
+    const ids = new Set(Object.values(fx).map(m => m.id)), c = S.clips.filter(x => x.k === 'audio' && ids.has(x.m));
+    const r = { importes: true, n: c.length, vmax: Math.max(0, ...c.map(x => x.vol)), plans: S.clips.filter(x => x.tr === 'v').length, plasma: S.clips.filter(x => x.k === 'gen' && x.mode === 'plasma').length };
+    S.clips = bak; return r;
+  });
+  check(sfx.importes && sfx.n >= 2 && sfx.vmax <= .35 && !sfx.plasma && sfx.plans >= 3, `bruitages synthétisés importés et posés bas (${sfx.n}), ${sfx.plans} plans calés sur les phrases, pas de fond plasma`);
   const ppm = fs.readFileSync(path.join(base, 'atelier', ID + '.ppm')), head = ppm.subarray(0, 20).toString('latin1').split('\n');
   check(head[0] === 'P6' && ppm.length === head.slice(0, 3).join('\n').length + 1 + head[1].split(' ').reduce((a, x) => a * +x, 3), `planche PPM pour OMNIS (${head[1]})`);
   check(at().etat === 'omnis' && at().etape === 'montage', 'montage renvoyé à OMNIS');

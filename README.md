@@ -625,6 +625,21 @@ lancer seul pendant son entraînement (processus bridé, arrêté en fin de séa
 elle date de plus de 3 jours. Testée sur un faux TikTok local (`tools/veille/test/test_veille.py`) ; les sélecteurs
 du vrai TikTok peuvent changer.
 
+**Pour ne pas faire « vidéo d'IA jetable ».** `assets/persona/tiktok.json` lui donne un savoir de départ, tiré de
+recherches (rubriques `humain`, `tournage`, `montage`) : pas de voix plate, pas d'images de banque sans rapport, pas de
+structure récitée ; un vrai écran qui montre une vraie chose (une gamme dans FL Studio, un réglage dans un jeu). Claude
+note 6 au plus un script ou un montage qui sonne comme ça. Il peut **filmer ton PC** : il écrit un plan de tournage,
+Omnis Diffusion te le montre, et quand tu cliques « Tourner maintenant », il filme **une seule fenêtre** d'un logiciel
+autorisé (jamais le bureau ni ton fond d'écran, jamais une messagerie ni l'explorateur), joue ses notes en MIDI par
+loopMIDI, tape ses raccourcis seulement dans cette fenêtre, et Échap arrête tout. Au montage : zoom et anneau sur
+chaque clic, passages longs accélérés, coupes sur les phrases, petits bruitages (détails dans
+`tools/diffusion/README.md`).
+
+Diagnostic sur plusieurs vidéos ratées (`bilan.prudent`, désactivé par défaut) : la leçon n'est tirée que si la cause
+revient, et elle est retirée si les vidéos suivantes ne s'améliorent pas. En simulation, ça ne fait pas mieux que le
+bilan vidéo par vidéo (`tools/sim/bilansim_rapport.md`) : ce qui manque, c'est de l'information, pas la méthode. Claude
+reçoit donc les 5 derniers ratés pour chercher lui-même ce qu'ils ont en commun.
+
 Il ne publie jamais lui-même. Il fait 2 propositions par jour au plus, et pas plus de 4 en attente.
 
 Ce qu'il apprend de l'extérieur passe par ses lignes rouges :

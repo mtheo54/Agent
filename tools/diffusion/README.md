@@ -122,6 +122,24 @@ Tout élément déjà utilisé (modèle 3D, HDRI, calque 3D, texte, habillage, e
 ## Montage automatique
 Réglages → dossier surveillé + « Monter automatiquement ». Chaque nouvelle capture vidéo déposée dans ce dossier est montée par Claude, exportée dans `Montages`, placée sur le prochain créneau de la conduite et, si l'option est cochée, envoyée sur YouTube et programmée à l'heure du créneau.
 
+## Tournage sur ton PC
+Quand une vidéo gagne à montrer un vrai écran (une gamme dans FL Studio, un réglage dans un jeu, un logiciel), OMNIS écrit un **plan de tournage** : quel logiciel ouvrir, puis, ligne par ligne du script, quoi filmer, quelles notes jouer, quels raccourcis taper. Le plan s'affiche dans la fiche de la vidéo. Rien ne se passe sans toi : tu ouvres le logiciel, tu coupes tes notifications, puis tu cliques **Tourner maintenant** (3 s de décompte). Sans réponse au bout de 24 h, la vidéo est montée sans tournage ; tu peux aussi cliquer **Sans tournage**.
+
+- **Une seule fenêtre est filmée**, jamais l'écran entier : ni le bureau, ni ton fond d'écran. Seuls les logiciels de la liste des Réglages (« Logiciels qu'il peut filmer ») sont acceptés. Le bureau, l'explorateur et les messageries (Discord, WhatsApp, Telegram, Messenger, Slack, Teams, Signal…) sont refusés même si tu les ajoutes.
+- **Échap arrête tout** à n'importe quel moment : rien n'est enregistré.
+- **Notes MIDI** : installe [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), crée un port, et choisis-le comme entrée MIDI dans FL Studio (ou ton logiciel). Mets son nom dans les Réglages (vide = le premier port virtuel trouvé). Les notes sont jouées avec un léger décalage et des vélocités qui varient, comme à la main.
+- **Raccourcis** : tapés seulement si la fenêtre filmée est au premier plan ; Alt+F4, Ctrl+W, Ctrl+Q, la touche Windows et Ctrl+Alt+Suppr sont refusés.
+- La vidéo et son journal (souris, clics, passages) vont dans `Tournages`, à côté des montages.
+- Au montage, chaque ligne du script montre son passage filmé, **accéléré** (×1,5 à ×4) s'il est plus long que la voix ; l'image **zoome sur chaque clic** et un **anneau** s'ouvre dessus ; le son du logiciel est gardé sur les notes jouées.
+
+Ces parties-là (capture de fenêtre, curseur, MIDI) n'ont pas pu être essayées sur un vrai Windows pendant le développement : seule la logique (choix de fenêtre, notes, raccourcis, zooms, passages) est testée (`node test/tournage.test.cjs`). Fais un premier essai court.
+
+## Montage « motion design »
+Pour que le montage n'ait pas l'air sorti d'un générateur : les coupes tombent sur les phrases (une phrase longue fait 2 ou 3 plans inégaux), la capture avance dans l'ordre, les transitions sont rares et variées (plus de flash blanc à chaque coupe), de petits **bruitages** synthétisés (souffle, pop, clic) passent très bas sous la voix, au plus 1,5 par seconde. Sans capture, le fond est calme (ondes, grille). Tests : `node test/montage.test.cjs`.
+
+## Claude et ce qu'il coûte
+Omnis Diffusion appelle l'**API** Claude, payée à l'usage avec ta clé : c'est à part de l'abonnement Claude Pro ou Max, qui ne donne pas d'accès à l'API (et qu'il n'est pas utile de prendre pour ça). Dans les Réglages, tu choisis le modèle : **Opus 5.5** (le meilleur juge, 4 $ / 20 $ par million de jetons en entrée / sortie) ou **Sonnet 5.5** (deux fois moins cher). Le coût estimé du mois s'affiche dessous ; les recherches web sont comptées à part car facturées en plus. Vérifie les prix sur la page d'Anthropic : ils peuvent changer.
+
 ## Développer
 ```
 npm ci
