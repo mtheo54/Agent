@@ -85,6 +85,53 @@ int main(int argc, char** argv) {
         CHECK(JugerA3j(f, "bonne", 2.5).verdict.empty());
     }
 
+    // --- plusieurs vidéos ratées : une seule ne suffit pas, une cause qui revient devient une leçon
+    {
+        std::vector<Feedback> hh;
+        for (int i = 0; i < 12; ++i) {
+            Feedback x = V("p" + std::to_string(i), 1000 + 50 * i, 50, 50, 4, 3);
+            x.duree = 30;
+            hh.push_back(x);
+        }
+        // une 1re vidéo sans réactions : cause « interet », mais à confirmer
+        Feedback a = V("ia", 1000, 50, 10, 0, 0);
+        a.duree = 30;
+        const Bilan12 b1 = JugerA12hPlusieurs(c, a, hh);
+        CHECK(b1.verdict == "mauvaise" && b1.cause == "interet" && !b1.confirmee && b1.action == "observer" && b1.regle.empty());
+        CHECK(b1.pourquoi.find("à confirmer") != std::string::npos);
+        hh.push_back(a);
+        for (int i = 0; i < 3; ++i) {
+            Feedback x = V("q" + std::to_string(i), 1100, 50, 55, 4, 3);
+            x.duree = 30;
+            hh.push_back(x);
+        }
+        // une 2e du même genre : la cause revient, la leçon est apprise
+        Feedback b = V("ib", 1000, 51, 9, 0, 0);
+        b.duree = 30;
+        const Bilan12 b2 = JugerA12hPlusieurs(c, b, hh);
+        CHECK(b2.confirmee && b2.cause == "interet" && b2.action == "refaire" && !b2.regle.empty());
+        const Recurrence rc = CauseRecurrente(c, [&] { auto v = hh; v.push_back(b); return v; }());
+        CHECK(rc.ratees == 2 && rc.cause == "interet");
+        // un sujet n'est mis de côté qu'à sa 2e vidéo ratée
+        Feedback s1 = V("s1", 300, 48, 3, 0, 0);
+        s1.sujet = "piano";
+        const Bilan12 bs = JugerA12hPlusieurs(c, s1, hh);
+        CHECK(bs.causeVideo == "sujet" && !bs.confirmee && bs.action == "observer");
+        hh.push_back(s1);
+        Feedback s2 = V("s2", 280, 48, 3, 0, 0);
+        s2.sujet = "piano";
+        CHECK(JugerA12hPlusieurs(c, s2, hh).action == "sujet");
+    }
+
+    // --- leçon à l'essai : gardée si le chiffre visé monte plus que le témoin, sinon retirée
+    {
+        std::vector<Feedback> hh;
+        for (int i = 0; i < 10; ++i) hh.push_back(V("e" + std::to_string(i), 1000, 50, 20 + (i >= 5 ? 30 : 0), 2 + (i >= 5 ? 3 : 0), 1));
+        CHECK(EvaluerLecon("interet", hh, 5).verdict == "gardee");  // réactions en hausse, % regardé stable
+        CHECK(EvaluerLecon("accroche", hh, 5).verdict == "retiree");  // % regardé stable, réactions en hausse : rien à voir
+        CHECK(EvaluerLecon("interet", hh, 8).verdict == "attente");
+    }
+
     // --- lecture des retours : chiffres complets à 12 h et 3 jours
     {
         const Feedback f = ParseFeedback(R"({"schema":"omnis-pont/1","id":"r","publication":{"publie":true},"montage":{"duree":31.5},

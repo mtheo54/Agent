@@ -46,10 +46,10 @@ export function makeOmnis(h) {
   async function bilansNotes(p) {
     if (!NAT || !NAT.pontBilans) return ''; const r = await NAT.pontBilans().catch(() => null), all = r && r.ok; if (!all) return '';
     const vids = Object.entries(all).filter(([k, v]) => k !== '_regles' && v && v.a12h).sort((a, b) => (b[1].a12h.le || 0) - (a[1].a12h.le || 0));
-    const rates = vids.filter(([, v]) => v.a12h.verdict === 'mauvaise' && v.a12h.cause !== 'debut').slice(0, 4), bons = vids.filter(([, v]) => v.a3j && v.a3j.verdict === 'confirmee').slice(0, 3);
+    const rates = vids.filter(([, v]) => v.a12h.verdict === 'mauvaise' && v.a12h.cause !== 'debut').slice(0, 5), bons = vids.filter(([, v]) => v.a3j && v.a3j.verdict === 'confirmee').slice(0, 3);
     let s = '';
     if (p.refait && all[p.refait] && all[p.refait].a12h) { const a = all[p.refait].a12h; s += `CETTE VIDÉO RETENTE « ${a.titre} », qui a raté à 12 h. Cause trouvée par OMNIS : ${a.pourquoi}${a.analyse ? ' ' + a.analyse : ''} Vérifie que la nouvelle version corrige vraiment ça, sinon c'est ton premier point.\n`; }
-    if (rates.length) s += `Vidéos d'OMNIS ratées à 12 h et pourquoi :\n${rates.map(([, v]) => `- « ${v.a12h.titre} » : ${v.a12h.pourquoi}`).join('\n')}\n`;
+    if (rates.length) s += `Vidéos d'OMNIS ratées à 12 h, avec la cause qu'OMNIS a déduite des chiffres :\n${rates.map(([, v]) => `- « ${v.a12h.titre} » (sujet ${v.a12h.sujet || '?'}) : ${v.a12h.pourquoi}${v.a12h.analyse ? ' Son analyse : ' + v.a12h.analyse : ''}`).join('\n')}\nAttention : une cause déduite des chiffres d'UNE vidéo est souvent fausse (en simulation, à peine 1 fois sur 3 juste : quelques centaines de vues, c'est surtout du hasard). Ne la recopie pas : compare ces vidéos ratées entre elles et au script que tu juges, cherche ce qu'elles ont VRAIMENT en commun (accroche, longueur, chute, sujet, légende) et dis-le si tu le retrouves ici.\n`;
     if (bons.length) s += `Confirmées à 3 jours (à prendre en modèle) :\n${bons.map(([, v]) => `- « ${v.a12h.titre} » : ${v.a3j.texte}`).join('\n')}\n`;
     return s;
   }

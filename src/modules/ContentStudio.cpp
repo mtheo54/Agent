@@ -453,16 +453,47 @@ std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const 
         if (!t.empty()) report += (report.empty() ? "" : " ") + t;
     };
     bool changed = false;
+    // mode prudent : les leçons à l'essai sont jugées sur les vidéos faites depuis ; celles qui n'aident pas sont retirées
+    if (cfg.prudent && all.contains("_essais") && all["_essais"].is_array()) {
+        std::vector<Feedback> hist;
+        for (const Feedback* f : ordre) hist.push_back(*f);
+        nlohmann::json garde = nlohmann::json::array();
+        for (const auto& es : all["_essais"]) {
+            const std::string regle = es.value("regle", std::string{}), cause = es.value("cause", std::string{});
+            std::size_t depuis = hist.size() + 1;
+            for (std::size_t i = 0; i < hist.size(); ++i)
+                if (hist[i].id == es.value("apres", std::string{})) depuis = i + 1;
+            const EssaiLecon r = depuis <= hist.size() ? EvaluerLecon(cause, hist, depuis) : EssaiLecon{"attente"};
+            if (r.verdict == "attente") {
+                garde.push_back(es);
+                continue;
+            }
+            if (r.verdict == "retiree") {
+                auto& rg = all["_regles"];
+                if (rg.is_array())
+                    for (auto it = rg.begin(); it != rg.end(); ++it)
+                        if (it->is_string() && it->get<std::string>() == regle) {
+                            rg.erase(it);
+                            break;
+                        }
+                dire("Leçon retirée, elle n'a rien amélioré (" + r.chiffre + " comparé à " + r.temoin + ") : « " + regle + " »");
+                ctx.db.AddLesson("tiktok bilan", "leçon retirée", "Essayée sur 5 vidéos sans effet : " + regle);
+            } else
+                ctx.db.AddLesson("tiktok bilan", "leçon gardée", "Essayée sur 5 vidéos, elle a aidé : " + regle);
+            changed = true;
+        }
+        all["_essais"] = garde;
+    }
     for (std::size_t k = 0; k < ordre.size() && !stop.stop_requested(); ++k) {
         const Feedback& f = *ordre[k];
         // --- 12 h
         if (f.a12h.vues >= 0 && !fait12.contains(f.id)) {
             std::vector<Feedback> avant;
             for (std::size_t i = 0; i < k; ++i) avant.push_back(*ordre[i]);
-            const Bilan12 b = JugerA12h(cfg, f, avant);
+            const Bilan12 b = cfg.prudent ? JugerA12hPlusieurs(cfg, f, avant) : JugerA12h(cfg, f, avant);
             if (b.verdict == "inconnu") continue;
             std::string llm;
-            if (b.verdict == "mauvaise" && b.cause != "debut") {
+            if (b.verdict == "mauvaise" && b.cause != "debut" && b.action != "observer") {
                 // Je relis mon script avec les chiffres : la cause chiffrée, puis ce que J'Y vois.
                 const nlohmann::json prop = ReadJson(bridge / L"propositions" / (f.id + ".json"));
                 std::string script;
@@ -487,6 +518,7 @@ std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const 
             }
             auto& e = all[f.id];
             e["a12h"] = {{"verdict", b.verdict}, {"score", std::round(b.score * 100) / 100}, {"debut", b.debut}, {"cause", b.cause}, {"pourquoi", b.pourquoi},
+                         {"confirmee", b.confirmee || !cfg.prudent},
                          {"analyse", llm}, {"action", b.action}, {"regle", b.regle}, {"titre", f.titre}, {"sujet", f.sujet}, {"le", now}};
             nlohmann::json mes = nlohmann::json::array();
             for (const auto& m : b.mesures) mes.push_back({{"nom", m.nom}, {"valeur", m.valeur}, {"repere", m.repere}, {"rapport", std::round(m.rapport * 100) / 100}});
@@ -516,7 +548,14 @@ std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const 
                     if (!r.is_array()) r = nlohmann::json::array();
                     bool dup = false;
                     for (const auto& x : r) dup |= x.is_string() && x.get<std::string>() == b.regle;
-                    if (!dup) r.push_back(b.regle);
+                    if (!dup) {
+                        r.push_back(b.regle);
+                        if (cfg.prudent) {  // à l'essai à partir de la vidéo suivante
+                            nlohmann::json& es = all["_essais"];
+                            if (!es.is_array()) es = nlohmann::json::array();
+                            es.push_back({{"regle", b.regle}, {"cause", b.cause}, {"apres", f.id}});
+                        }
+                    }
                     while (r.size() > 6) r.erase(r.begin());
                 }
             }

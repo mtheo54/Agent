@@ -72,3 +72,75 @@ le point 3.
 - **Juger les causes sur plusieurs vidéos ratées** plutôt qu'une seule, ce qui réduirait le bruit.
 - **Sur TikTok, récupérer le % regardé** à la main depuis TikTok Studio : c'est ce qui manque le plus au diagnostic.
 - **Ne pas écarter un sujet sur une seule vidéo.**
+
+---
+
+# Suite : diagnostic sur plusieurs vidéos ratées, et leçons à l'essai
+
+## Monde plus réaliste
+
+Ce qui a changé dans le monde simulé :
+
+- **Chaque compte a ses forces et ses faiblesses de départ** (accroche, chute, mot-clé, longueur), au lieu du même
+  départ pour tous.
+- **La « vraie cause » se définit de deux façons**, testées toutes les deux :
+  - *absolue* : le plus grand défaut face à un bon créateur, qu'il soit permanent ou accidentel ;
+  - *relative* : seulement ce qui a rendu la vidéo pire que d'habitude.
+- **Une fausse leçon peut coûter.** On corrige le mauvais défaut et on néglige le vrai. Le coût est réglable : 0, 3 % ou
+  8 % du vrai défaut aggravé à chaque fausse leçon.
+
+## Stratégies ajoutées
+
+| Stratégie | Ce qu'elle fait |
+|---|---|
+| plusieurs | **Diagnostic sur plusieurs vidéos** (`JugerA12hPlusieurs`). Il compare les ratées des 20 dernières vidéos aux autres. Une leçon n'est apprise que si la cause revient. Un sujet n'est écarté qu'à sa 2e vidéo ratée. |
+| essai | **Leçon à l'essai** (`EvaluerLecon`). Après 5 vidéos, il regarde si le chiffre visé a monté plus qu'un chiffre témoin que la leçon ne touche pas (sinon la progression générale fausse tout). Non : la leçon est retirée et défaite. |
+| pl+essai | Les deux à la fois. |
+
+## Résultats
+
+Médiane des vues à 3 jours des 30 dernières vidéos, moyenne de 3 graines, vérité absolue. Le diagnostic juste est
+entre parenthèses.
+
+| Coût d'une fausse leçon | | sans | hasard | bilan | plusieurs | essai | pl+essai | oracle |
+|---|---|---|---|---|---|---|---|---|
+| 0 | YouTube | 9 800 | 14 600 | **15 500** (36 %) | 12 600 (31 %) | 13 500 | 11 200 | 22 300 |
+| 0 | TikTok | 9 800 | **14 900** | 12 400 (27 %) | 11 500 (27 %) | 11 300 | 10 500 | 23 400 |
+| 3 % | YouTube | 9 800 | 10 800 | **11 900** | 10 600 | 11 200 | 10 100 | 22 300 |
+| 3 % | TikTok | **9 800** | 10 500 | 7 900 | 8 300 | 8 400 | 8 900 | 23 400 |
+| 8 % | YouTube | **9 800** | 5 800 | 6 500 | 7 500 | 7 700 | 8 100 | 22 300 |
+| 8 % | TikTok | **9 800** | 5 300 | 3 000 | 4 100 | 4 300 | 6 100 | 23 400 |
+
+Avec la vérité relative et sans coût, on trouve les mêmes écarts (YouTube : bilan 15 100, plusieurs 12 500 ;
+TikTok : bilan 12 400, plusieurs 11 200).
+
+## Ce que ça veut dire, honnêtement
+
+1. **Le diagnostic sur plusieurs vidéos n'est pas plus juste.**
+   - Il trouve la bonne cause dans 27 à 31 % des cas, contre 27 à 36 % pour le bilan d'une seule vidéo.
+   - Il apprend deux fois moins de leçons. Quand une leçon ne coûte rien, il perd donc des vues.
+   - J'ai essayé trois façons de faire : moyenner les ratées, compter les causes qui reviennent, comparer les ratées
+     aux réussies. Aucune ne fait mieux.
+2. **La mise à l'essai ne sait pas trier.** Les leçons gardées sont justes dans 38 % des cas, les retirées dans 39 %.
+   Sur 5 vidéos, l'effet d'une bonne leçon (quelques %) est noyé dans le hasard des vues.
+3. **Le vrai danger, ce sont les fausses leçons.** Dès qu'une fausse leçon coûte un peu, le bilan automatique fait
+   **moins bien que rien sur TikTok**. Les versions prudentes limitent les dégâts, mais restent sous « sans ».
+4. **Ce qui manque, c'est l'information, pas la méthode.** L'oracle, qui connaît la vraie cause, fait +80 à +140 %.
+   Les chiffres d'un compte à quelques centaines de vues ne disent presque pas pourquoi une vidéo rate.
+
+## Ce qui a été fait dans OMNIS
+
+- **Par défaut, rien ne change.** C'est le bilan d'une vidéo, qui gagne quand les leçons ne coûtent rien.
+- **Le mode prudent est en option** : `"prudent": true` dans le bloc `bilan` de `assets/persona/tiktok.json`. Il ne
+  garde une leçon que si la cause revient, puis la met à l'essai et la retire si elle n'aide pas. Il vaut le coup si tu
+  vois OMNIS s'enfermer dans de mauvaises règles.
+- **Claude a la vraie charge du diagnostic sur plusieurs vidéos.**
+  - Dans l'atelier, il voit les 5 dernières vidéos ratées : la cause chiffrée, l'analyse d'OMNIS et le sujet.
+  - Il a pour consigne de ne pas recopier les causes chiffrées. Il cherche ce que ces vidéos ont vraiment en commun, en
+    les comparant au script qu'il juge.
+  - Lui voit le script et les images, ce que les chiffres ne montrent pas.
+  - Son exactitude ne peut pas être simulée ici.
+- **La meilleure amélioration possible est de donner plus d'information à OMNIS.**
+  - Le % regardé et la courbe de rétention, à relever dans TikTok Studio.
+  - Les commentaires.
+  - Le regard de Claude sur la vidéo ratée elle-même.
