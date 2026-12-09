@@ -49,6 +49,8 @@ struct TikTokTraining {
     std::vector<IdeaCard> idees;
     std::vector<std::string> web, videos, tutos;  // recherches
     std::vector<std::string> tendances, savoir;   // veille : sujets du moment, fonctionnement de l'algorithme
+    // ne pas faire « IA jetable » : à éviter, à faire, voix ; tournage sur le PC (règles) ; montage (règles de métier)
+    std::vector<std::string> humainEviter, humainFaire, voix, tournage, montage;
 
     [[nodiscard]] const FormatSpec* Format(const std::string& id) const {
         for (const auto& f : formats)
@@ -136,6 +138,12 @@ inline TikTokTraining ParseTraining(const std::string& text) {
         t.tendances = content_detail::Strings(r.value("tendances", nlohmann::json::array()));
         t.savoir = content_detail::Strings(r.value("savoir", nlohmann::json::array()));
         t.tutos = content_detail::Strings(r.value("tutos", nlohmann::json::array()));
+        const auto& hu = j.value("humain", nlohmann::json::object());
+        t.humainEviter = content_detail::Strings(hu.value("a_eviter", nlohmann::json::array()));
+        t.humainFaire = content_detail::Strings(hu.value("a_faire", nlohmann::json::array()));
+        t.voix = content_detail::Strings(hu.value("voix", nlohmann::json::array()));
+        t.tournage = content_detail::Strings(j.value("tournage", nlohmann::json::object()).value("regles", nlohmann::json::array()));
+        t.montage = content_detail::Strings(j.value("montage", nlohmann::json::object()).value("regles", nlohmann::json::array()));
     } catch (const std::exception&) {
         return {};
     }
@@ -642,6 +650,23 @@ inline std::string ScriptSystem(const TikTokTraining& t, const FormatSpec& f) {
     s += "Format « " + f.nom + " » : " + std::to_string(f.minSeconds) + " à " + std::to_string(f.maxSeconds) + " secondes. Structure :";
     for (const auto& x : f.structure) s += " → " + x;
     s += "\nVisuel conseillé : " + f.visuel + ". À vérifier : " + f.verif + ".\n";
+    if (!t.humainEviter.empty() || !t.humainFaire.empty()) {
+        s += "Tu es une IA et tu le dis, mais tu ne fais pas de la vidéo d'IA jetable. Ce qui fait fuir :";
+        for (const auto& x : t.humainEviter) s += " ; " + x;
+        s += ".\nCe qui fait vrai :";
+        for (const auto& x : t.humainFaire) s += " ; " + x;
+        s += ".\n";
+    }
+    if (!t.voix.empty()) {
+        s += "Ta voix (le script est lu à voix haute) :";
+        for (const auto& x : t.voix) s += " ; " + x;
+        s += ".\n";
+    }
+    if (!t.tournage.empty())
+        s += "Tu peux FILMER le PC de ton créateur (une fenêtre de logiciel, jamais le bureau) : jouer des notes MIDI dans FL Studio, "
+             "envoyer un raccourci, filmer pendant qu'il fait une étape. Préfère toujours une vraie capture à un fond animé. Dans « besoin », "
+             "écris alors le plan de tournage : logiciel, ce qu'on voit à chaque ligne, et les notes à jouer (ex. « FL Studio, piano roll : "
+             "A3 B3 C4 D4 E4 F4 G4 A4 puis la même en majeur »).\n";
     s += "Réponds en JSON : titre (court, pour toi), accroche (la phrase des 2 premières secondes), lignes (chaque ligne : voix = "
          "ce que tu dis, ecran = 3 à 6 mots écrits à l'écran, vide si rien), legende (mot clé + question, 150 caractères au plus), "
          "hashtags (3 à 5, minuscules, sans accents), visuel (ce qu'on voit : capture de partie, capture d'écran du logiciel, "

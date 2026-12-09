@@ -21,6 +21,18 @@ static int fails = 0;
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const TikTokTraining t = LoadTraining(argv[1]);
+    // savoir de départ : ne pas faire « IA jetable », tournage sur le PC, montage
+    if (t.humainEviter.size() < 5 || t.humainFaire.size() < 5 || t.voix.empty() || t.tournage.empty() || t.montage.size() < 5) {
+        std::printf("ÉCHEC : blocs humain / tournage / montage absents\n");
+        return 1;
+    }
+    if (const FormatSpec* f = t.Format("tuto-logiciel")) {
+        const std::string sys = ScriptSystem(t, *f);
+        if (sys.find("IA jetable") == std::string::npos || sys.find("FILMER") == std::string::npos || sys.find("plasma") == std::string::npos) {
+            std::printf("ÉCHEC : le savoir humain/tournage n'arrive pas dans le prompt du script\n");
+            return 1;
+        }
+    }
     std::printf("entraînement : %zu formats, %zu idées, %zu règles, %zu accroches\n", t.formats.size(), t.idees.size(), t.methode.size(),
                 t.accroches.size());
     CHECK(t.formats.size() >= 6);

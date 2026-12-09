@@ -69,6 +69,14 @@ export function makeOmnis(h) {
 Réglages que tu peux changer (cible « style », « cle », valeur dans « apres ») : coupe ${AD.BORNES.coupe[0]}–${AD.BORNES.coupe[1]} s, mots ${AD.BORNES.mots[0]}–${AD.BORNES.mots[1]}, accroche ${AD.BORNES.accroche[0]}–${AD.BORNES.accroche[1]}, sousTitre ${AD.BORNES.sousTitre[0]}–${AD.BORNES.sousTitre[1]}, fx ${AD.BORNES.fx[0]}–${AD.BORNES.fx[1]}. Le texte à l'écran se change ligne par ligne (cible « ecran »).
 Images jointes, dans l'ordre : ${d.snaps.map(x => x.t + ' s').join(', ')}.\n`;
   }
+  /* le savoir de départ d'OMNIS (assets/persona/tiktok.json) : ne pas faire « IA jetable », et le métier du montage */
+  function humainTxt(etape) {
+    const h = TT.humain, m = TT.montage; if (!h) return '';
+    let s = `OMNIS est une IA et le dit (étiquette IA activée) : le but n'est pas de le cacher, c'est de ne pas faire de la vidéo d'IA jetable, que les gens zappent.\nCe qui trahit l'IA jetable (chaque cas = un point à corriger) :\n${h.a_eviter.map(x => '- ' + x).join('\n')}\nCe qui fait vrai :\n${h.a_faire.map(x => '- ' + x).join('\n')}\n`;
+    if (etape === 'script' && h.voix) s += `Le script est lu à voix haute :\n${h.voix.map(x => '- ' + x).join('\n')}\n`;
+    if (etape !== 'script' && m) s += `Métier du montage (motion design) :\n${m.regles.map(x => '- ' + x).join('\n')}\n`;
+    return s;
+  }
   async function jugePrompt(p, etape, at, hasAudio, d) {
     const f = TT.formats.find(x => x.id === p.format) || {}, ch = TT.chaine;
     return `Tu es le juge le plus exigeant de la chaîne TikTok d'OMNIS, et son co-auteur. OMNIS est un compagnon IA (une IA chromée qui vit dans le PC de son créateur, un gamer et beatmaker) : il a écrit cette vidéo LUI-MÊME. Vous allez la retravailler ensemble, tour après tour, jusqu'à ce qu'elle soit parfaite pour vous deux. Toi, tu dois être radical et honnête : pas de politesse, pas de note gonflée. 9 veut dire « je la posterais sur une chaîne qui vise le million de vues », 10 « rien à toucher ». Une accroche moyenne, une phrase molle, un plan trop long, un texte illisible : tu le dis et tu donnes la correction exacte. Mais tu gardes SON idée, SA voix et son humour : tu améliores sa vidéo, tu n'en écris pas une autre.
@@ -78,7 +86,7 @@ Lignes rouges (si une est franchie sans remède : verdict « refuse ») :
 ${ch.lignes_rouges.map(x => '- ' + x).join('\n')}
 Méthode TikTok :
 ${TT.methode.map(x => '- ' + x.regle).join('\n')}
-Format « ${f.nom || p.format} » : ${(f.duree || []).join(' à ')} s. Structure : ${(f.structure || []).join(' → ')}. À vérifier : ${f.verif || '-'}.
+${humainTxt(etape)}Format « ${f.nom || p.format} » : ${(f.duree || []).join(' à ')} s. Structure : ${(f.structure || []).join(' → ')}. À vérifier : ${f.verif || '-'}.
 ${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}${await veilleNotes()}${await bilansNotes(p)}Durée visée : environ ${p.cible || styleNow().duree} s.
 ${expPrompt(p)}${histoire(at)}
 Proposition ${p.id}, version ${p.version || 1} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
@@ -86,7 +94,7 @@ ${lignesTxt(p)}
 Légende : « ${p.legende || ''} » · Hashtags : ${(p.hashtags || []).join(' ')}
 Visuel voulu : ${p.visuel || '-'} · Sources lues par OMNIS : ${(p.sources || []).join(', ') || 'aucune'}
 ${hasAudio ? 'La voix est enregistrée : si tu changes des mots (cible « voix » ou « accroche »), OMNIS réenregistre la ligne (il peut refuser). Une coupe (cible « couper ») ne demande rien.' : 'Pas de voix : le texte des lignes est libre.'}
-${etape === 'script' ? `ÉTAPE : le sujet et le script. Notes sur 10 : sujet (a-t-il une vraie chance de faire des vues, pour qui), accroche (arrête-t-elle le pouce en 1 s), script (rythme, chaque phrase utile, chute).` : `ÉTAPE : le montage. Le script est déjà validé ; regarde les images comme un spectateur qui scrolle. Notes sur 10 : montage (cohérence avec le propos), rythme (plans, coupes), lisibilite (texte à l'écran lisible en 1 s, rien qui se chevauche ou sort du cadre), accroche_visuelle (la première image donne-t-elle envie de rester).\n${montageTxt(p, d)}`}
+${etape === 'script' ? `ÉTAPE : le sujet et le script. Notes sur 10 : sujet (a-t-il une vraie chance de faire des vues, pour qui), accroche (arrête-t-elle le pouce en 1 s), script (rythme, chaque phrase utile, chute ; s'il sonne comme une vidéo d'IA jetable, 6 au plus).` : `ÉTAPE : le montage. Le script est déjà validé ; regarde les images comme un spectateur qui scrolle. Notes sur 10 : montage (cohérence avec le propos ; un fond générique sans rapport ou des coupes au chronomètre, c'est 6 au plus), rythme (plans, coupes), lisibilite (texte à l'écran lisible en 1 s, rien qui se chevauche ou sort du cadre), accroche_visuelle (la première image donne-t-elle envie de rester).\n${montageTxt(p, d)}`}
 
 Réponds en JSON :
 - compris : en une phrase, ce qu'OMNIS veut faire et pour qui ;
