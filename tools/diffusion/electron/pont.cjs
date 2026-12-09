@@ -57,6 +57,8 @@ function atelier(id, data) {
 function planche(id, data) { id = safeId(id); if (!id) throw new Error('identifiant invalide'); const f = path.join(sub('atelier'), id + '.ppm'), tmp = f + '.tmp'; fs.writeFileSync(tmp, Buffer.from(data)); fs.renameSync(tmp, f); return true; }
 /* ce que la veille TikTok a vu (écrit par le programme Python, pas par OMNIS : pas de champ schema) */
 function veille() { try { const j = JSON.parse(fs.readFileSync(path.join(sub('veille'), 'resume.json'), 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } }
+/* le bilan d'OMNIS sur ses vidéos publiées (à 12 h, à 3 jours ; écrit par OMNIS, pas de champ schema) */
+function bilans() { try { const j = JSON.parse(fs.readFileSync(path.join(base, 'bilans.json'), 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } }
 /* ce que le labo d'OMNIS a mesuré (pont/labo.json, écrit par OMNIS) : leviers, meilleurs choix, découvertes */
 function labo() { return readJson(path.join(base, 'labo.json')); }
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
@@ -74,4 +76,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, atelier, planche, veille, watch };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, atelier, planche, veille, bilans, watch };

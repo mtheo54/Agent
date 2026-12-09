@@ -31,6 +31,8 @@ const JUGES = [
   { etape: 'montage', notes: { montage: 9, rythme: 9, lisibilite: 9, accroche_visuelle: 9 }, points: [] },
   /* 2e vidéo : sujet trop faible, Claude ne voit rien à corriger -> elle ne sort pas */
   { etape: 'script', notes: { sujet: 4, accroche: 5, script: 6 }, points: [], avis: 'Personne ne cherche ça.' },
+  /* 3e vidéo : elle retente un sujet raté à 12 h */
+  { etape: 'script', notes: { sujet: 8, accroche: 7, script: 8 }, points: [P('accroche', -1, 'Ctrl + B. Ta boucle, doublée.', 'promesse trop lente')] },
 ];
 
 (async () => {
@@ -60,6 +62,7 @@ const JUGES = [
       pontAtelier: async o => ({ ok: await window.__pont('atelier', o) }),
       pontPlanche: async o => ({ ok: await window.__pont('planche', { id: o.id, b64: ab(o.data) }) }),
       pontVeille: async () => ({ ok: await window.__pont('veille') }),
+      pontBilans: async () => ({ ok: await window.__pont('bilans') }),
       pontRetour: async o => { window.__ret.push(o); return { ok: await window.__pont('retour', o) }; },
       claude: req => window.__claude(req),
       saveExport: async ({ name, data }) => '/x/' + name,
@@ -123,6 +126,19 @@ const JUGES = [
   await run();
   const r2 = JSON.parse(fs.readFileSync(path.join(base, 'retours', ID2 + '.json'), 'utf8')), a2 = JSON.parse(fs.readFileSync(path.join(base, 'atelier', ID2 + '.json'), 'utf8'));
   check(r2.verdict === 'refuse' && !r2.publication.publie && a2.etat === 'abandon' && /sous 9/.test(r2.raison) && r2.raison.includes('Personne ne cherche'), `notes basses sans correction possible : pas publiée (« ${r2.raison} »)`);
+  /* le bilan d'OMNIS (écrit par lui dans bilans.json) : Claude sait ce qui a raté, le panneau le montre */
+  fs.writeFileSync(path.join(base, 'bilans.json'), JSON.stringify({
+    [ID]: { a12h: { verdict: 'mauvaise', debut: false, cause: 'accroche', pourquoi: 'les gens partent tout de suite : 22 % regardés en moyenne, contre 48 % d\'habitude.', analyse: 'Ma première phrase annonce un problème sans le montrer.', action: 'refaire', titre: 'Le raccourci FL Studio que personne ne connaît', le: now } },
+    _regles: ['Accroche : la promesse ou le résultat dans la première seconde.'] }));
+  const ID3 = '20261209-tuto-logiciel-0003';
+  fs.writeFileSync(path.join(base, 'propositions', ID3 + '.json'), JSON.stringify({ ...prop(), id: ID3, version: 1, montage: undefined, refait: ID, cree: now + 10 }));
+  await run();
+  const c3 = calls.at(-1);
+  check(c3.prompt.includes('CETTE VIDÉO RETENTE') && c3.prompt.includes('22 % regardés') && c3.prompt.includes('Ma première phrase'), 'nouvelle version d\'une vidéo ratée : Claude lit la cause trouvée par OMNIS');
+  await page.evaluate(() => window.ODM.renderOmnis()); await page.waitForTimeout(400);
+  const txt = await page.locator('#omList').innerText();
+  check(txt.includes('Bilan d\'OMNIS à 12 h : ratée') && txt.includes('Il retente le sujet autrement'), 'le panneau montre le bilan à 12 h et ce qu\'OMNIS en fait');
+  if (process.env.SHOT2) { await page.locator('#omBox').scrollIntoViewIfNeeded(); await page.locator('#omBox').screenshot({ path: process.env.SHOT2 }); }
   const e = errs.filter(x => !/woff|font/i.test(x)); check(!e.length, 'aucune erreur dans la page' + (e.length ? ' : ' + e.join(' | ') : ''));
   await b.close(); fs.rmSync(tmp, { recursive: true, force: true });
   console.log(fails ? `atelier : ${fails} ÉCHEC(S)` : 'atelier : tout est bon'); process.exit(fails ? 1 : 0);

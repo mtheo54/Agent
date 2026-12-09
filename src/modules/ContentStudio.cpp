@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
 #include "modules/Atelier.hpp"
+#include "modules/Bilan.hpp"
 #include "modules/ContentPlan.hpp"
 #include "modules/Lab.hpp"
 #include "modules/VideoStudy.hpp"
@@ -427,6 +428,136 @@ VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, cons
     return v;
 }
 
+// Le bilan de mes vidéos publiées : à 12 h je juge (bonne, moyenne, mauvaise) ; mauvaise, je cherche pourquoi et je
+// change (règle pour mes scripts, sujet retenté autrement, sujet mis de côté) ; bonne ou moyenne, je la revois à
+// 3 jours pour voir si elle a continué de monter. Tout est écrit dans pont/bilans.json (Omnis Diffusion et Claude le lisent).
+inline constexpr const char* kPourquoiGrammar = R"(root ::= "{" ws "\"pourquoi\":" ws str "," ws "\"prochaine_fois\":" ws str ws "}"
+str ::= "\"" ([^"\\\n] | "\\" ["\\/nt])* "\""
+ws ::= [ \n]*
+)";
+
+std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const std::vector<Feedback>& fb, const std::vector<Feedback>& mine,
+                      long long now, std::stop_token stop) {
+    const BilanConfig cfg = LoadBilan(ctx.assetsDir / L"persona" / L"tiktok.json");
+    const fs::path file = bridge / L"bilans.json";
+    nlohmann::json all = ReadJson(file);
+    if (!all.is_object()) all = nlohmann::json::object();
+    auto fait12 = SplitSet(ctx.db.GetProfile("content.bilan12").value_or("")), fait3 = SplitSet(ctx.db.GetProfile("content.bilan3").value_or(""));
+    const auto refaits = SplitSet(ctx.db.GetProfile("content.refaits").value_or(""));
+    std::vector<const Feedback*> ordre;
+    for (const auto& f : mine)
+        if (f.publie) ordre.push_back(&f);
+    std::ranges::sort(ordre, [](const Feedback* a, const Feedback* b) { return a->publieLe != b->publieLe ? a->publieLe < b->publieLe : a->id < b->id; });
+    std::string report;
+    const auto dire = [&](const std::string& t) {
+        if (!t.empty()) report += (report.empty() ? "" : " ") + t;
+    };
+    bool changed = false;
+    for (std::size_t k = 0; k < ordre.size() && !stop.stop_requested(); ++k) {
+        const Feedback& f = *ordre[k];
+        // --- 12 h
+        if (f.a12h.vues >= 0 && !fait12.contains(f.id)) {
+            std::vector<Feedback> avant;
+            for (std::size_t i = 0; i < k; ++i) avant.push_back(*ordre[i]);
+            const Bilan12 b = JugerA12h(cfg, f, avant);
+            if (b.verdict == "inconnu") continue;
+            std::string llm;
+            if (b.verdict == "mauvaise" && b.cause != "debut") {
+                // Je relis mon script avec les chiffres : la cause chiffrée, puis ce que J'Y vois.
+                const nlohmann::json prop = ReadJson(bridge / L"propositions" / (f.id + ".json"));
+                std::string script;
+                for (const auto& l : prop.value("lignes", nlohmann::json::array())) script += "- " + l.value("voix", std::string{}) + "\n";
+                if (!script.empty()) {
+                    GenerateOptions o;
+                    o.maxTokens = 220, o.temperature = 0.3f, o.grammar = kPourquoiGrammar, o.stop = stop;
+                    const auto out = ctx.brain.Generate(
+                        {{"system", "Tu es OMNIS. Tu analyses honnêtement pourquoi une de tes vidéos TikTok a raté, sans te chercher d'excuse."},
+                         {"user", "Ta vidéo « " + f.titre + " » (" + f.format + ", sujet " + f.sujet + ") :\n" + script + "Chiffres à 12 h : " +
+                                      Bilan12Texte(f, b) + "\nDiagnostic chiffré : " + b.pourquoi +
+                                      "\nRelis ton script : qu'est-ce qui, dans CE script, explique ça (une ou deux phrases précises) ? Et que feras-tu "
+                                      "autrement la prochaine fois (une phrase) ? JSON : pourquoi, prochaine_fois."}},
+                        o);
+                    try {
+                        const auto j = nlohmann::json::parse(out.value_or("{}"));
+                        const std::string a = j.value("pourquoi", std::string{}), n = j.value("prochaine_fois", std::string{});
+                        if (!a.empty() && CrossesLine(a + " " + n, {}).empty()) llm = a + (n.empty() ? "" : " La prochaine fois : " + n);
+                    } catch (...) {
+                    }
+                }
+            }
+            auto& e = all[f.id];
+            e["a12h"] = {{"verdict", b.verdict}, {"score", std::round(b.score * 100) / 100}, {"debut", b.debut}, {"cause", b.cause}, {"pourquoi", b.pourquoi},
+                         {"analyse", llm}, {"action", b.action}, {"regle", b.regle}, {"titre", f.titre}, {"sujet", f.sujet}, {"le", now}};
+            nlohmann::json mes = nlohmann::json::array();
+            for (const auto& m : b.mesures) mes.push_back({{"nom", m.nom}, {"valeur", m.valeur}, {"repere", m.repere}, {"rapport", std::round(m.rapport * 100) / 100}});
+            e["a12h"]["mesures"] = mes;
+            const std::string texte = Bilan12Texte(f, b);
+            ctx.db.AddLesson("tiktok bilan", f.titre + " à 12 h", texte + (llm.empty() ? "" : " " + llm));
+            std::string suite;
+            if (b.verdict == "mauvaise") {
+                if (b.action == "refaire" && !refaits.contains(f.id)) {
+                    // Je retente le même sujet autrement (une fois, jamais une vidéo déjà refaite).
+                    nlohmann::json q = ReadJson(ctx.dataDir / L"a_refaire.json");
+                    if (!q.is_array()) q = nlohmann::json::array();
+                    bool dup = false;
+                    for (const auto& x : q) dup |= x.value("id", std::string{}) == f.id;
+                    if (!dup && q.size() < 6) {
+                        q.push_back({{"id", f.id}, {"titre", f.titre}, {"sujet", f.sujet}, {"format", f.format}, {"cause", b.cause},
+                                     {"consigne", b.regle + (llm.empty() ? "" : " " + llm)}});
+                        WriteAtomic(ctx.dataDir / L"a_refaire.json", q.dump(1));
+                        suite = " Je retente ce sujet autrement.";
+                    }
+                } else if (b.action == "sujet") {
+                    ctx.db.SetProfile("content.sujetFaible." + f.sujet, std::to_string(now));
+                    suite = " Je mets ce sujet de côté un moment.";
+                }
+                if (!b.regle.empty()) {
+                    nlohmann::json& r = all["_regles"];
+                    if (!r.is_array()) r = nlohmann::json::array();
+                    bool dup = false;
+                    for (const auto& x : r) dup |= x.is_string() && x.get<std::string>() == b.regle;
+                    if (!dup) r.push_back(b.regle);
+                    while (r.size() > 6) r.erase(r.begin());
+                }
+            }
+            dire(texte + suite);
+            fait12.insert(f.id);
+            changed = true;
+        }
+        // --- 3 jours : seulement celles déjà jugées à 12 h
+        if (f.a3j.vues >= 0 && fait12.contains(f.id) && !fait3.contains(f.id) && all.contains(f.id) && all[f.id].contains("a12h")) {
+            std::vector<Feedback> autres;
+            for (const auto& x : fb)
+                if (x.id != f.id) autres.push_back(x);
+            const Bilan3 b = JugerA3j(f, all[f.id]["a12h"].value("verdict", std::string{}), RatioTroisJours(autres));
+            if (!b.verdict.empty()) {
+                all[f.id]["a3j"] = {{"verdict", b.verdict}, {"croissance", std::round(b.croissance * 10) / 10}, {"attendu", std::round(b.attendu * 10) / 10},
+                                    {"texte", b.texte}, {"le", now}};
+                ctx.db.AddLesson("tiktok bilan", f.titre + " à 3 jours", b.texte);
+                if (b.verdict != "normale") dire("« " + f.titre + " » : " + b.texte);
+            }
+            fait3.insert(f.id);
+            changed = true;
+        }
+    }
+    if (changed) {
+        WriteAtomic(file, all.dump(1));
+        ctx.db.SetProfile("content.bilan12", JoinSet(fait12));
+        ctx.db.SetProfile("content.bilan3", JoinSet(fait3));
+    }
+    return report;
+}
+
+// Les règles tirées de mes vidéos ratées, pour mes prochains scripts.
+std::string BilanRegles(const fs::path& bridge) {
+    const nlohmann::json all = ReadJson(bridge / L"bilans.json");
+    std::string s;
+    if (all.is_object() && all.contains("_regles") && all["_regles"].is_array())
+        for (const auto& r : all["_regles"])
+            if (r.is_string()) s += "- " + r.get<std::string>() + "\n";
+    return s.empty() ? s : "Ce que mes vidéos ratées m'ont appris (chiffres à 12 h) :\n" + s;
+}
+
 }  // namespace
 
 fs::path ContentBridgeDir(const CompanionConfig& cfg) {
@@ -543,6 +674,9 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         WriteAtomic(bridge / L"labo.json", rep.dump(1));
     }
 
+    // 1b bis) Le bilan de mes vidéos publiées : 12 h, puis 3 jours.
+    if (std::string bl = RunBilans(ctx, bridge, fb, mine, now, stop); !bl.empty()) report += (report.empty() ? "" : " ") + bl;
+
     // 1c) L'atelier passe avant tout : finir les vidéos en cours compte plus que d'en commencer d'autres.
     if (std::string at = RunAtelier(ctx, bridge, stop); !at.empty()) report += (report.empty() ? "" : " ") + at;
     if (stop.stop_requested()) return report;
@@ -603,7 +737,12 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
 
     // 3) Quoi faire : ta demande d'abord (toujours), sinon le labo choisit l'expérience et sa source :
     // la banque (pondérée par ce qui marche), un sujet chaud de la veille, ou une demande du public.
-    const auto weights = FormatWeights(training, fb), sujetsW = lab.sujets ? SujetWeights(training, fb) : std::map<std::string, double>{};
+    const auto weights = FormatWeights(training, fb);
+    auto sujetsW = lab.sujets ? SujetWeights(training, fb) : std::map<std::string, double>{};
+    // Un sujet qui n'a pas intéressé (bilan à 12 h) sort 3 fois moins pendant 10 jours.
+    for (const auto& i : training.idees)
+        if (const long long t = std::atoll(ctx.db.GetProfile("content.sujetFaible." + i.sujet).value_or("0").c_str()); t > 0 && now - t < 10 * 86400)
+            sujetsW[i.sujet] = (sujetsW.contains(i.sujet) ? sujetsW[i.sujet] : 1.0) / 3;
     // remakes : ses idées qui ont cartonné reviennent plus souvent aux tours suivants de la banque
     const auto ideesW = lab.sujets ? IdeeWeights(training, fb) : std::map<std::string, double>{};
     auto used = SplitSet(ctx.db.GetProfile("content.used").value_or(""));
@@ -646,10 +785,22 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         return a == "demande" ? publicAsk : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
     };
     LabChoice choice = lab.Empty() ? LabChoice{} : ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed);
-    const std::string source = yours ? "toi" : choice.contains("source") ? choice["source"] : "banque";
+    // Une vidéo ratée à retenter (bilan à 12 h) passe une fois sur deux avant le reste (jamais avant ta demande).
+    nlohmann::json aRefaire = ReadJson(ctx.dataDir / L"a_refaire.json");
+    nlohmann::json refait;
+    if (!yours && aRefaire.is_array() && !aRefaire.empty() && (rng() % 2 == 0 || !probe)) {
+        refait = aRefaire[0];
+        aRefaire.erase(aRefaire.begin());
+        choice.erase("source");  // ce n'est pas une expérience du labo sur la source
+    }
+    const std::string source = yours ? "toi" : !refait.is_null() ? "refaire" : choice.contains("source") ? choice["source"] : "banque";
     const IdeaCard* idea = nullptr;
     std::string format;
-    if (source == "suite" && carton) {
+    if (source == "refaire") {
+        freeTopic = "nouvelle version de ma vidéo « " + refait.value("titre", std::string{}) + " » (" + refait.value("sujet", std::string{}) +
+                    "), qui a raté à 12 h. Même sujet, autre approche. " + refait.value("consigne", std::string{});
+        format = refait.value("format", std::string{});
+    } else if (source == "suite" && carton) {
         freeTopic = std::format("partie 2 de ma vidéo « {} » ({}), qui a fait {} vues : rappelle la partie 1 en une phrase, puis va plus loin "
                                 "(ne refais pas la même vidéo)",
                                 carton->titre, carton->sujet, static_cast<long long>(carton->vues));
@@ -688,7 +839,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // 5) Script : écrit, contrôlé, réécrit (3 essais), le meilleur gardé. Durée visée : ce que le public regarde le mieux.
     const double target = lab.Empty() || !choice.contains("duree") ? TargetSeconds(*spec, fb) : LabTargetSeconds(choice, *spec);
     const std::string system = ScriptSystem(training, *spec);
-    const std::string prompt = ScriptPrompt(idea, freeTopic, research, CorrectionRules(fb), PerformanceNotes(fb), hooks.Sample(4, rng()),
+    const std::string prompt = ScriptPrompt(idea, freeTopic, research, CorrectionRules(fb), PerformanceNotes(fb) + BilanRegles(bridge), hooks.Sample(4, rng()),
                                             [&] {
                                                 auto a = training.accroches;
                                                 std::ranges::shuffle(a, rng);
@@ -766,7 +917,15 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                 if (const LabArm* a = L->Arm(choice[l])) dif[l] = {{"bras", a->id}, {"consigne", a->consigne}};
         j["diffusion"] = dif;
     }
+    if (!refait.is_null()) j["refait"] = refait.value("id", std::string{});
     if (!WriteAtomic(props / (id + ".json"), j.dump(1))) return report;
+    if (!refait.is_null()) {
+        // La nouvelle version et l'originale ne seront plus retentées.
+        auto rf = SplitSet(ctx.db.GetProfile("content.refaits").value_or(""));
+        rf.insert(id), rf.insert(refait.value("id", std::string{}));
+        ctx.db.SetProfile("content.refaits", JoinSet(rf));
+        WriteAtomic(ctx.dataDir / L"a_refaire.json", aRefaire.dump(1));
+    }
     if (idea) used.insert(idea->id);
     ctx.db.SetProfile("content.used", JoinSet(used));
     if (source == "suite" && carton) {

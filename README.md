@@ -586,9 +586,31 @@ OMNIS regarde le montage final avec sa vision (s'il l'a) et c'est lui qui valide
 ne sort pas. Les points qu'il a acceptés deviennent des leçons (logique : `src/modules/Atelier.hpp`, tests :
 `tools/sim/ateliertest.cpp` et `tools/diffusion/test/atelier.test.cjs`).
 
-**Les stats prouvent.** Une vidéo est jugée sur ses vues à 3 jours. Avant, ses 12 premières heures sont projetées à
-3 jours avec le rapport réel de sa chaîne, pour que les vidéos suivantes changent sans attendre. Avant 12 h, rien ne
-compte.
+**Son bilan : 12 h, puis 3 jours** (`src/modules/Bilan.hpp`, test `tools/sim/bilantest.cpp`). Avant 12 h, il ne
+regarde rien. À 12 h, il juge la vidéo **bonne, moyenne ou mauvaise** en la comparant à ses vidéos précédentes du même
+compte : vues, part regardée, j'aime, partages et commentaires par vue. Pendant ses **10 premières vidéos**, il ne
+compte pas les vues, parce qu'un compte qui démarre en fait peu et que ce n'est pas la faute de la vidéo. Il juge
+alors ce que les gens en ont fait (ils partent tout de suite, ils regardent sans réagir…), avec des repères par
+défaut.
+- **Mauvaise** : il cherche pourquoi. Il part de la cause chiffrée, puis relit son script pour dire ce qui, dedans,
+  l'explique. Ensuite il change :
+  - **accroche** (les gens partent tout de suite) : règle pour ses prochaines accroches, et le sujet est retenté
+    avec une autre accroche ;
+  - **longueur** (ils décrochent avant la fin) : règle pour faire plus court ;
+  - **intérêt** (ils regardent mais ne réagissent pas) : règle sur la chute, et le sujet est retenté ;
+  - **sujet** (peu de vues et personne ne réagit) : le sujet sort trois fois moins pendant 10 jours ;
+  - **diffusion** (ceux qui l'ont vue ont aimé, mais TikTok l'a peu montrée) : règle sur la légende et le mot-clé, et
+    le sujet est retenté.
+
+  Une vidéo n'est retentée qu'une fois, et Claude sait, quand il juge la nouvelle version, ce qui avait raté.
+- **Bonne ou moyenne** : il la revoit **à 3 jours**. Elle est **confirmée** si elle a continué de monter comme ses
+  autres vidéos (rapport vues 3 j / vues 12 h de sa chaîne). Elle est **calée** si elle s'est arrêtée : TikTok l'a
+  testée puis ne l'a plus poussée. Une mauvaise qui décolle tard est notée aussi (**réveil**) : une vidéo ne se juge
+  pas définitivement à 12 h.
+
+Tout s'écrit dans `bilans.json` dans le pont. Omnis Diffusion le montre (page Bilan) et Claude le lit. Le labo, lui,
+compte les vues à 3 jours ; avant, il utilise les 12 premières heures projetées à 3 jours, pour que les vidéos
+suivantes changent sans attendre.
 
 **Sa veille TikTok** (`tools/veille`, double-clic sur `veille.bat`) : Chrome s'ouvre **sans son**, toi tu n'entends
 rien, mais lui entend les vidéos (le son est capté dans la page avant la sortie, puis transcrit si faster-whisper est

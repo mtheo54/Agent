@@ -185,6 +185,7 @@ app.whenReady().then(() => {
   ipcMain.handle('pontAtelier', wrap(async o => PONT.atelier(o.id, o.data)));
   ipcMain.handle('pontPlanche', wrap(async o => PONT.planche(o.id, o.data)));
   ipcMain.handle('pontVeille', wrap(async () => PONT.veille()));
+  ipcMain.handle('pontBilans', wrap(async () => PONT.bilans()));
   ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
   ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
   ipcMain.handle('listCaptures', () => listCaptures());

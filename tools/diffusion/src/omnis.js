@@ -42,6 +42,17 @@ export function makeOmnis(h) {
     const T = v.top, B = v.reste, f = x => x == null ? '?' : x;
     return `Ce que la veille d'OMNIS a vu sur TikTok (${v.videos} vidéos regardées, ${v.mesurees || 0} avec leurs chiffres) :\n${(v.lecons || []).map(x => '- ' + x).join('\n')}${T && B ? `\n- Vidéos qui marchent le mieux : ${f(T.coupes_par_10s)} coupes par 10 s, 1re coupe à ${f(T.premiere_coupe)} s, ${f(T.duree)} s ; les autres : ${f(B.coupes_par_10s)} coupes par 10 s, ${f(B.duree)} s.` : ''}\nC'est une observation, pas une loi : juge d'abord la vidéo elle-même.\n`;
   }
+  /* ce qu'OMNIS a conclu de ses vidéos publiées : les ratées et pourquoi, les confirmées à 3 jours */
+  async function bilansNotes(p) {
+    if (!NAT || !NAT.pontBilans) return ''; const r = await NAT.pontBilans().catch(() => null), all = r && r.ok; if (!all) return '';
+    const vids = Object.entries(all).filter(([k, v]) => k !== '_regles' && v && v.a12h).sort((a, b) => (b[1].a12h.le || 0) - (a[1].a12h.le || 0));
+    const rates = vids.filter(([, v]) => v.a12h.verdict === 'mauvaise' && v.a12h.cause !== 'debut').slice(0, 4), bons = vids.filter(([, v]) => v.a3j && v.a3j.verdict === 'confirmee').slice(0, 3);
+    let s = '';
+    if (p.refait && all[p.refait] && all[p.refait].a12h) { const a = all[p.refait].a12h; s += `CETTE VIDÉO RETENTE « ${a.titre} », qui a raté à 12 h. Cause trouvée par OMNIS : ${a.pourquoi}${a.analyse ? ' ' + a.analyse : ''} Vérifie que la nouvelle version corrige vraiment ça, sinon c'est ton premier point.\n`; }
+    if (rates.length) s += `Vidéos d'OMNIS ratées à 12 h et pourquoi :\n${rates.map(([, v]) => `- « ${v.a12h.titre} » : ${v.a12h.pourquoi}`).join('\n')}\n`;
+    if (bons.length) s += `Confirmées à 3 jours (à prendre en modèle) :\n${bons.map(([, v]) => `- « ${v.a12h.titre} » : ${v.a3j.texte}`).join('\n')}\n`;
+    return s;
+  }
   const lignesTxt = p => p.lignes.map((l, i) => `${i}. [${(+l.t0 || 0).toFixed(1)}–${(+l.t1 || 0).toFixed(1)} s] voix : « ${l.voix} » | écran : « ${l.ecran || ''} »`).join('\n');
   /* l'historique de l'atelier : ce que Claude a déjà demandé, ce qu'OMNIS a accepté ou contesté (et pourquoi) */
   function histoire(at) {
@@ -68,7 +79,7 @@ ${ch.lignes_rouges.map(x => '- ' + x).join('\n')}
 Méthode TikTok :
 ${TT.methode.map(x => '- ' + x.regle).join('\n')}
 Format « ${f.nom || p.format} » : ${(f.duree || []).join(' à ')} s. Structure : ${(f.structure || []).join(' → ')}. À vérifier : ${f.verif || '-'}.
-${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}${await veilleNotes()}Durée visée : environ ${p.cible || styleNow().duree} s.
+${OD().lessons('omnis') ? `Leçons tirées des chiffres et des commentaires de la chaîne :\n${OD().lessons('omnis')}\n` : ''}${await veilleNotes()}${await bilansNotes(p)}Durée visée : environ ${p.cible || styleNow().duree} s.
 ${expPrompt(p)}${histoire(at)}
 Proposition ${p.id}, version ${p.version || 1} (${p.format}, sujet : ${p.sujet || '-'}) — titre « ${p.titre} », accroche « ${p.accroche} »
 ${lignesTxt(p)}

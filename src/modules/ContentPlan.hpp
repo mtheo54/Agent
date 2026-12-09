@@ -175,6 +175,11 @@ struct Feedback {
     // sur ses 12 premières heures, projetées (voir MesureFinale). mesure : « 3j », « 12h » ou vide (chiffre brut).
     double vues12h = -1, vues3j = -1;
     std::string mesure;
+    // Les chiffres complets à 12 h et à 3 jours (-1 = absent) : OMNIS juge la vidéo dessus (Bilan.hpp).
+    struct Instant {
+        double vues = -1, likes = -1, partages = -1, commentaires = -1, pctVu = -1;
+    } a12h, a3j;
+    double duree = -1;  // durée réelle de la vidéo montée (s)
 };
 
 // Un sujet venu de l'extérieur (ta demande, un commentaire relayé) : vide = acceptable, sinon la raison du refus.
@@ -234,9 +239,14 @@ inline Feedback ParseFeedback(const std::string& text) {
             f.abonnes = num("abonnes");
             f.toxique = std::clamp(num("toxique"), 0.0, 1.0);
         }
-        for (const auto& [k, dst] : {std::pair<const char*, double*>{"stats12h", &f.vues12h}, {"stats3j", &f.vues3j}})
-            if (const auto& s = j.value(k, nlohmann::json::object()); s.is_object() && s.contains("vues") && s["vues"].is_number())
-                *dst = s["vues"].get<double>();
+        for (const auto& [k, dst] : {std::pair<const char*, Feedback::Instant*>{"stats12h", &f.a12h}, {"stats3j", &f.a3j}})
+            if (const auto& s = j.value(k, nlohmann::json::object()); s.is_object()) {
+                const auto num = [&](const char* n) { return s.contains(n) && s[n].is_number() ? s[n].get<double>() : -1.0; };
+                *dst = {num("vues"), num("likes"), num("partages"), num("commentaires"), num("pctVu")};
+            }
+        f.vues12h = f.a12h.vues, f.vues3j = f.a3j.vues;
+        if (const auto& m = j.value("montage", nlohmann::json::object()); m.is_object() && m.contains("duree") && m["duree"].is_number())
+            f.duree = m["duree"].get<double>();
         f.conseils = content_detail::Strings(j.value("conseils", nlohmann::json::array()));
         if (j.contains("dureeVisee") && j["dureeVisee"].is_number()) f.dureeVisee = j["dureeVisee"].get<double>();
         if (const auto& x = j.value("experience", nlohmann::json::object()); x.is_object())
