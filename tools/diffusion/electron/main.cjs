@@ -10,9 +10,21 @@ const WEB = path.join(__dirname, '..', 'web');
 const SET = () => path.join(app.getPath('userData'), 'reglages.json');
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i;
 const MODEL = 'claude-opus-5-5';
+/* prix par million de jetons (entrée, sortie), pour estimer ce que coûte Claude ; à revérifier sur la page des prix d'Anthropic */
+const PRIX = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] };
+const modele = () => { const m = readSet().modele; return PRIX[m] ? m : MODEL; };
+/* coût estimé du mois en cours (les recherches web sont comptées à part : elles sont facturées en plus des jetons) */
+function compter(m, u) {
+  if (!u) return; const s = readSet(), mois = new Date().toISOString().slice(0, 7), [pi, po] = PRIX[m] || PRIX[MODEL];
+  const c = s.cout && s.cout.mois === mois ? s.cout : { mois, usd: 0, appels: 0, recherches: 0 };
+  const entree = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.05;
+  c.usd += (entree * pi + (u.output_tokens || 0) * po) / 1e6; c.appels++; c.recherches += (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
+  s.cout = c; writeSet(s);
+}
 const YT = require('./youtube.cjs');
 const TT = require('./tiktok.cjs');
 const PONT = require('./pont.cjs');
+const TOURNAGE = require('./tournage.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
@@ -40,7 +52,8 @@ function client() {
 async function research(c, prompt) {
   const messages = [{ role: 'user', content: prompt }];
   for (let i = 0; i < 4; i++) {
-    const msg = await c.messages.stream({ model: MODEL, max_tokens: 6000, messages, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }], output_config: { effort: 'medium' } }).finalMessage();
+    const m = modele(), msg = await c.messages.stream({ model: m, max_tokens: 6000, messages, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }], output_config: { effort: 'medium' } }).finalMessage();
+    compter(m, msg.usage);
     if (msg.stop_reason !== 'pause_turn') return msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
     messages.push({ role: 'assistant', content: msg.content }); /* la recherche a été mise en pause : on la laisse reprendre */
   }
@@ -51,9 +64,10 @@ async function askClaude({ prompt, images = [], schema = null, web = null }) {
   const content = [...images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: prompt }];
   try {
     if (web) { const notes = await research(c, web).catch(e => { console.warn('recherche web', e.message); return ''; }); content[content.length - 1].text += `\n\n[Vérifications faites sur le web]\n${notes || 'aucune (recherche indisponible) : signale ce qui n\'a pas pu être vérifié.'}`; }
-    const params = { model: MODEL, max_tokens: 16000, messages: [{ role: 'user', content }], output_config: { effort: 'medium' } };
+    const params = { model: modele(), max_tokens: 16000, messages: [{ role: 'user', content }], output_config: { effort: 'medium' } };
     if (schema) params.output_config.format = { type: 'json_schema', schema };
     const msg = await c.messages.stream(params).finalMessage();
+    compter(params.model, msg.usage);
     if (msg.stop_reason === 'refusal') return { error: 'Claude a refusé cette demande', code: 'refusal' };
     const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
     if (!schema) return { text };
@@ -138,9 +152,11 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir() }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login }) => {
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' } }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage }) => {
     const s = migrateYt(readSet());
+    if (mo !== undefined && PRIX[mo]) s.modele = mo;
+    if (tournage) { s.tournageApps = (tournage.apps || []).map(String).filter(Boolean).slice(0, 30); s.midiPort = String(tournage.midi || '').slice(0, 60); }
     if (prep !== undefined) s.prep = !!prep; if (ahead !== undefined) s.ahead = Math.max(2, Math.min(14, +ahead || 2));
     if (login !== undefined) app.setLoginItemSettings({ openAtLogin: !!login });
     if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
@@ -189,6 +205,9 @@ app.whenReady().then(() => {
   ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
   ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
   ipcMain.handle('listCaptures', () => listCaptures());
+  /* tournage d'OMNIS sur le PC : une fenêtre de logiciel autorisé, jamais le bureau (voir electron/tournage.cjs) */
+  TOURNAGE.setup({ win, ipcMain, readSet, tournageDir: () => { const s = readSet(); return path.join(s.watch || path.join(app.getPath('videos'), 'Omnis Diffusion'), 'Tournages'); } });
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });
+app.on('will-quit', () => { try { require('electron').globalShortcut.unregisterAll(); } catch { } });
 app.on('window-all-closed', () => app.quit());

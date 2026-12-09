@@ -129,6 +129,13 @@
 <label class="chk"><input type="checkbox" id="setPrep"> Préparer tout seul les vidéos des comptes ABRASION et OMNIS (vérifié à l'ouverture puis toutes les heures)</label>
 <label class="fl">Avance minimale (jours)<input type="number" id="setAhead" min="2" max="14" step="1"></label>
 <label class="chk"><input type="checkbox" id="setLogin"> Ouvrir Omnis Diffusion au démarrage de Windows, pour que la préparation et le bilan quotidien tournent sans y penser</label>
+<h4>Claude (et ce qu'il coûte)</h4>
+<label class="fl">Modèle<select id="setModele"><option value="claude-opus-5-5">Claude Opus 5.5 : le meilleur juge (4 $ / 20 $ par million de jetons)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 : deux fois moins cher (2 $ / 10 $)</option></select></label>
+<p class="note" id="setCout">L'API Claude se paie à l'usage, à part de l'abonnement Claude Pro ou Max (un abonnement ne donne pas d'accès à l'API).</p>
+<h4>Tournage sur ton PC</h4>
+<p class="note">OMNIS ne filme qu'une fenêtre d'un logiciel de cette liste, jamais le bureau ni ton fond d'écran, et jamais une messagerie (Discord, WhatsApp…) ni l'explorateur, même si tu les ajoutes. Échap arrête tout.</p>
+<label class="fl">Logiciels qu'il peut filmer (séparés par des virgules ; vide = la liste par défaut)<input id="setApps" placeholder="FL Studio, Ableton, After Effects, Blender…"></label>
+<label class="fl">Port MIDI pour jouer des notes (ex. « loopMIDI Port » ; vide = le premier port virtuel trouvé)<input id="setMidi" placeholder="loopMIDI Port"></label>
 <div class="acts"><button class="nb pri" id="setOk">Enregistrer</button><button class="nb" id="setClose">Fermer</button></div></div></div>
 </div></section>
 

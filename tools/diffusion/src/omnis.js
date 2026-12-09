@@ -11,6 +11,8 @@ import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
 import * as AD from './adapt.js';
+import { PLAN_SCHEMA, planPrompt, verifierPlan, zoomsClics, passage, AUTORISES } from './tournage.js';
+import { tourner } from './tournage-run.js';
 
 const FACTS = new Set(['tech-lol', 'tuto-logiciel', 'top', 'mythe-vrai', 'serie']);
 /* atelier : seuil de « parfait » (chaque note), tours au plus avant d'abandonner, images clés montrées */
@@ -65,7 +67,7 @@ export function makeOmnis(h) {
   }
   function montageTxt(p, d) {
     const st = d.style;
-    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.rush ? `capture « ${d.rush} » découpée en plans de ${st.coupe} s, zooms alternés` : `fond génératif qui change toutes les ${st.coupe} s`}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; flash d'aberration ${st.fx} % à chaque ligne ; grain léger.
+    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » découpée en plans de ${st.coupe} s, zooms alternés` : `fond génératif qui change toutes les ${st.coupe} s`}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; flash d'aberration ${st.fx} % à chaque ligne ; grain léger.
 Réglages que tu peux changer (cible « style », « cle », valeur dans « apres ») : coupe ${AD.BORNES.coupe[0]}–${AD.BORNES.coupe[1]} s, mots ${AD.BORNES.mots[0]}–${AD.BORNES.mots[1]}, accroche ${AD.BORNES.accroche[0]}–${AD.BORNES.accroche[1]}, sousTitre ${AD.BORNES.sousTitre[0]}–${AD.BORNES.sousTitre[1]}, fx ${AD.BORNES.fx[0]}–${AD.BORNES.fx[1]}. Le texte à l'écran se change ligne par ligne (cible « ecran »).
 Images jointes, dans l'ordre : ${d.snaps.map(x => x.t + ' s').join(', ')}.\n`;
   }
@@ -142,6 +144,11 @@ Réponds en JSON :
 
   /* ---------- 2. montage ---------- */
   async function pickVisual(p) {
+    /* d'abord le tournage fait pour CETTE vidéo (avec où la souris a cliqué et quand chaque ligne est montrée) */
+    if (NAT && NAT.listTournages) {
+      const t = (await NAT.listTournages().catch(() => [])).find(x => x.name.startsWith(p.id + ' '));
+      if (t) { const have = S.media.find(m => m.path === t.path) || await doImport(new File([await NAT.readFile(t.path)], t.name, { type: 'video/webm' }), t.path); if (have) have.tournage = t.log || null; return have; }
+    }
     if (!NAT || !NAT.listCaptures) return null;
     const caps = await NAT.listCaptures().catch(() => []); if (!caps.length) return null;
     const keys = [p.sujet, ...(p.hashtags || [])].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 2);
@@ -170,7 +177,18 @@ Réponds en JSON :
     /* ouverture « résultat » : la première seconde montre la fin de la capture (le résultat), puis la démonstration */
     if (rush && ouv === 'resultat') { const l0 = Math.min(1.2, T); add({ k: 'video', tr: 'v', s: 0, l: fr(l0), i: Math.max(0, rush.dur - l0 - .2), m: rush.id, rate: 1, zoom: 'punch', vol: 0 }); }
     const v0 = rush && ouv === 'resultat' ? Math.min(1.2, T) : 0;
-    if (rush) { for (let t = v0, k = 0; t < T - .05; t += cut, k++) add({ k: 'video', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), i: (k * cut) % Math.max(cut, rush.dur - cut), m: rush.id, rate: 1, zoom: k % 2 ? 'lent' : 'punch', tin: k ? 'flash' : undefined, tinD: .2, vol: 0 }); }
+    const tg = rush && rush.tournage && rush.tournage.marques && rush.tournage.marques.length ? rush.tournage : null;
+    if (tg) {
+      /* tournage : chaque ligne montre SON passage filmé (accéléré s'il est plus long que la voix), zooms sur les clics */
+      let dernier = { i: 0, rate: 1 };
+      seg.forEach((x, k) => {
+        const s0 = k === 0 ? v0 : x.s, l = (k + 1 < seg.length ? seg[k + 1].s : T) - s0; if (l <= .05) return;
+        const ps = passage(tg.marques, x.i, l) || { i: Math.min(rush.dur - .5, dernier.i + l * dernier.rate), rate: 1 };
+        const i = Math.max(0, Math.min(rush.dur - .2, ps.i)), c = add({ k: 'video', tr: 'v', s: fr(s0), l: fr(l), i, m: rush.id, rate: ps.rate, zoom: 'aucun', tin: k && x.s - (seg[k - 1].s + seg[k - 1].l) > .1 ? 'glisse' : undefined, tinD: .25, vol: tg.son && ps.action === 'midi' && ps.rate === 1 ? .8 : 0 });
+        const z = zoomsClics(tg, i, l, { rate: ps.rate, source: [tg.w, tg.h] }); if (z) c.kf = z; else if (ps.rate === 1) c.zoom = 'lent';
+        dernier = { i: i + l * ps.rate, rate: ps.rate };
+      });
+    } else if (rush) { for (let t = v0, k = 0; t < T - .05; t += cut, k++) add({ k: 'video', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), i: (k * cut) % Math.max(cut, rush.dur - cut), m: rush.id, rate: 1, zoom: k % 2 ? 'lent' : 'punch', tin: k ? 'flash' : undefined, tinD: .2, vol: 0 }); }
     else { const modes = ['plasma', 'ondes', 'grille']; for (let t = 0, k = 0; t < T - .05; t += cut, k++) add({ k: 'gen', tr: 'v', s: fr(t), l: fr(Math.min(cut, T - t)), mode: modes[k % 3], speed: 1 + (k % 2) * .4, react: 70, p: OD().PROD[0].id }); }
     if (model) add({ k: 'd3', tr: 'd', k3: 'modele', m: model.id, s: 0, l: fr(Math.min(3.2, T)), mat: 'origine', anim: 'flottement', scale: ouv === 'omnis' ? 150 : 90, x: 0, y: ouv === 'omnis' ? 0 : 8, shadow: true, react: 30, speed3: 1, anim3: 0 });
     /* texte à l'écran : l'accroche en gros, puis un bandeau par ligne ; sous-titres de toute la voix, 3 mots à la fois */
@@ -277,7 +295,7 @@ Réponds en JSON :
     const T = build(p, vOf(p, at), voice, rush, model, style); renderAll();
     const times = snaps ? [0.3, ...Array.from({ length: Math.max(1, AT.images - 2) }, (_, k) => (k + 1) * T / (AT.images - 1)), Math.max(0.3, T - 0.6)] : [];
     const out = await runExport({ snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
-    return { out, T, d: { T, style, rush: rush && rush.name, model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
+    return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
   }
   /* un pas d'atelier pour une proposition : 'attente' (au tour d'OMNIS), 'tour' (Claude a jugé), 'publie', 'abandon', 'creneau' (pas de créneau libre) */
   async function process(item) {
@@ -300,6 +318,7 @@ Réponds en JSON :
         if (!j.parfait) { await tour(p, at, 'script', j); msg(`Script d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`); return 'tour'; }
         at.etape = 'montage'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
       }
+      if (await tournageAttend(p)) return 'tournage';
       msg(`Claude juge le montage d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
       const { d } = await render(p, at, voice, true);
       if (d.planche && NAT.pontPlanche) await NAT.pontPlanche({ id: p.id, data: d.planche });  /* pour qu'OMNIS voie son montage */
@@ -311,6 +330,41 @@ Réponds en JSON :
       return 'tour';
     } finally { Object.assign(S, { clips: bak.clips, name: bak.name, ratio: bak.ratio, selId: bak.sel }); setRatio(); renderAll(); save(); }
   }
+  /* ---------- tournage sur le PC ---------- */
+  /* Avant le premier montage : si la vidéo gagnerait à montrer le vrai logiciel, Claude prépare un plan de tournage et
+     OMNIS attend que son créateur lance le tournage (un clic, il peut refuser). Sans réponse en 24 h : montage sans. */
+  const tgDe = id => (mem()[id] || {}).tournage || null;
+  const voudraitFilmer = p => !!(TT.tournage && (String(p.besoin || '').trim() || /capture|écran|ecran|logiciel|fl studio|piano|daw|mix/i.test(p.visuel || '')));
+  async function aDejaTournage(p) { if (!NAT || !NAT.listTournages) return false; return (await NAT.listTournages().catch(() => [])).some(x => x.name.startsWith(p.id + ' ')); }
+  async function tournageAttend(p) {
+    if (!NAT || !NAT.tournageFenetres || !voudraitFilmer(p) || await aDejaTournage(p)) return false;
+    let tg = tgDe(p.id);
+    if (!tg) {
+      msg(`OMNIS prépare le tournage de « ${p.titre} »…`);
+      const r = await NAT.claude({ prompt: planPrompt(p, await autorisesNow()), schema: PLAN_SCHEMA });
+      if (r.error) return false; /* pas de plan : on monte sans, on réessaiera au prochain montage */
+      const plan = verifierPlan(r.plan, p);
+      tg = plan.faisable && plan.plans.length ? { etat: 'attente', plan, depuis: Date.now() } : { etat: 'sans', pourquoi: plan.pourquoi || 'pas filmable sur le PC' };
+      setMem(p.id, { tournage: tg });
+      if (tg.etat === 'attente') NAT.notify({ title: 'OMNIS veut filmer ton PC', body: `Pour « ${p.titre} » : ${plan.logiciel}. ${plan.avant} Ouvre Omnis Diffusion, onglet Bilan, « Tourner ».` });
+    }
+    if (tg.etat !== 'attente') return false;
+    if (Date.now() - tg.depuis > 24 * 3600e3) { setMem(p.id, { tournage: { ...tg, etat: 'sans', pourquoi: 'pas de tournage en 24 h' } }); return false; }
+    return true;
+  }
+  async function autorisesNow() { const s = NAT && NAT.getSettings ? await NAT.getSettings().catch(() => ({})) : {}; return (s.tournage && s.tournage.apps && s.tournage.apps.length) ? s.tournage.apps : AUTORISES; }
+  /* lancé par le créateur (bouton « Tourner ») */
+  async function tournerMaintenant(id, onEtape) {
+    const tg = tgDe(id); if (!tg || !tg.plan) throw new Error('pas de plan de tournage pour cette vidéo');
+    const it = (await list()).find(x => x.prop.id === id); if (!it) throw new Error('vidéo introuvable');
+    const s = NAT.getSettings ? await NAT.getSettings().catch(() => ({})) : {};
+    const r = await tourner({ NAT, p: it.prop, plan: tg.plan, autorises: await autorisesNow(), midiNom: (s.tournage && s.tournage.midi) || '', onEtape });
+    if (r.arrete) return r;
+    setMem(id, { tournage: { ...tg, etat: 'fait', fichier: r.fichier, problemes: r.log.problemes } });
+    return r;
+  }
+  const sansTournage = id => setMem(id, { tournage: { ...(tgDe(id) || {}), etat: 'sans', pourquoi: 'refusé par le créateur' } });
+
   /* validée par les deux : montage final, export, créneau, publication */
   async function publishValidated(p, at, voice) {
     const slot = slotFor(p);
@@ -352,5 +406,5 @@ Réponds en JSON :
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy };
+  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage };
 }

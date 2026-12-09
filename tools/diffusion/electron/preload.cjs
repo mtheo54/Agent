@@ -40,5 +40,12 @@ contextBridge.exposeInMainWorld('odNative', {
   notify: n => ipcRenderer.invoke('notify', n),
   pathOf: f => { try { return webUtils.getPathForFile(f) || null; } catch { return null; } },
   onMenu: cb => ipcRenderer.on('menu', (_e, a) => cb(a)),
-  onCapture: cb => ipcRenderer.on('capture', (_e, c) => cb(c))
+  onCapture: cb => ipcRenderer.on('capture', (_e, c) => cb(c)),
+  tournageFenetres: () => ipcRenderer.invoke('tournageFenetres'),
+  tournagePrepare: o => ipcRenderer.invoke('tournagePrepare', o),
+  tournageTouches: k => ipcRenderer.invoke('tournageTouches', k),
+  tournageFin: () => ipcRenderer.invoke('tournageFin'),
+  tournageSave: o => ipcRenderer.invoke('tournageSave', o),
+  listTournages: () => ipcRenderer.invoke('listTournages'),
+  onTournageStop: cb => ipcRenderer.on('tournageStop', () => cb())
 });
