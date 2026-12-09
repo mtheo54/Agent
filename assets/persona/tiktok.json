@@ -2115,6 +2115,26 @@
     ]
    },
    {
+    "id": "bruitages",
+    "nom": "bruitages",
+    "qui": "diffusion",
+    "_doc": "Personne ne sait si les bruitages retiennent ou agacent : les blogs disent qu'ils retiennent (sans chiffres), la recherche sur l'apprentissage par vidéo dit que les sons ajoutés gênent la compréhension (Moreno & Mayer 2000). Le public simulé (tools/sim/publicsim_rapport.md) en fait la réaction la plus incertaine. Donc aucun a priori : le labo le découvre sur la chaîne. Deux bras seulement : un bras « clics seuls » ne jouait rien sans tournage et faisait apprendre le labo deux fois moins vite (tools/sim/labsim_bruitages.md).",
+    "bras": [
+     {
+      "id": "aucun",
+      "nom": "aucun",
+      "consigne": "Aucun bruitage : seulement la voix (et le son du logiciel sur les notes jouées).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "complet",
+      "nom": "complet",
+      "consigne": "Souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés, très bas sous la voix.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
     "id": "source",
     "nom": "origine du sujet",
     "qui": "omnis",

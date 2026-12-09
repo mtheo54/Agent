@@ -74,6 +74,7 @@ Chaque proposition d'OMNIS porte son expérience (`experience`, `cible`, `diffus
 - **accroche et fin** : Claude les garde telles qu'OMNIS les a voulues (il corrige un fait faux ou une ligne rouge, jamais le type testé) ;
 - **première image** : promesse en gros dès l'image 0, ou fin de la capture (le résultat) d'abord, ou le modèle 3D d'OMNIS en gros plan ;
 - **durée** : coupe visée = `cible`.
+- **bruitages** : aucun, ou complet (souffle, pop, clic très bas). Claude ne les juge pas à la relecture, et le retour porte le bras vraiment joué (« aucun » si les sons manquent). Simulation : `tools/sim/labsim_bruitages.md`.
 
 Quand OMNIS fixe la durée, Omnis Diffusion ne la touche plus de son côté. Sinon, les deux se contredisent et la durée fait le yo-yo. Les commentaires « trop lent » font couper plus court les plans ; « trop long » fait raccourcir la vidéo.
 

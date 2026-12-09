@@ -66,9 +66,12 @@ export function makeOmnis(h) {
       return `Tour ${t.tour} (${t.etape}) : notes ${Object.entries(t.claude.notes || {}).map(([k, v]) => `${k} ${v}`).join(', ')}${pts ? '\n' + pts : ''}${o.objections ? `\n  Objection d'OMNIS : ${o.objections}` : ''}`;
     }).join('\n') + '\nNe redemande pas un point refusé sans argument nouveau : soit tu le lâches, soit tu expliques mieux pourquoi. Si OMNIS a raison, dis-le.\n';
   }
+  /* levier « bruitages » du labo : ce que chaque bras met dans le montage */
+  const brArm = p => { const b = dif(p, 'bruitages'); return b && ['aucun', 'complet'].includes(b.bras) ? b.bras : 'complet'; };
+  const BRUIT = { aucun: 'aucun bruitage (expérience du labo)', complet: 'bruitages très bas sous la voix : souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés' };
   function montageTxt(p, d) {
     const st = d.style;
-    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » découpée en plans de ${st.coupe} s, zooms alternés` : `fond génératif qui change toutes les ${st.coupe} s`}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; flash d'aberration ${st.fx} % à chaque ligne ; grain léger.
+    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » coupée sur les phrases (une phrase longue fait 2 ou 3 plans inégaux, ${st.coupe} s au plus), zooms alternés` : `fond génératif calme, coupé sur les phrases`}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; coupes franches, une transition sur trois changements de phrase ; aberration ${st.fx} % deux fois au plus ; grain léger ; ${BRUIT[d.bruit] || BRUIT.complet}.
 Réglages que tu peux changer (cible « style », « cle », valeur dans « apres ») : coupe ${AD.BORNES.coupe[0]}–${AD.BORNES.coupe[1]} s, mots ${AD.BORNES.mots[0]}–${AD.BORNES.mots[1]}, accroche ${AD.BORNES.accroche[0]}–${AD.BORNES.accroche[1]}, sousTitre ${AD.BORNES.sousTitre[0]}–${AD.BORNES.sousTitre[1]}, fx ${AD.BORNES.fx[0]}–${AD.BORNES.fx[1]}. Le texte à l'écran se change ligne par ligne (cible « ecran »).
 Images jointes, dans l'ordre : ${d.snaps.map(x => x.t + ' s').join(', ')}.\n`;
   }
@@ -115,7 +118,7 @@ Réponds en JSON :
     const L = (TT.labo && TT.labo.leviers) || [], nom = (l, a) => { const x = L.find(y => y.id === l), b = x && x.bras.find(y => y.id === a); return b ? `${x.nom} « ${b.nom} »` : `${l} « ${a} »`; };
     const keep = ['accroche', 'fin'].filter(l => e[l]).map(l => nom(l, e[l]));
     const regles = ['legende', 'hashtags'].filter(l => dif(p, l)).map(l => `${l} : ${dif(p, l).consigne}`);
-    return `Expérience du labo d'OMNIS sur cette vidéo : ${Object.entries(e).map(([l, a]) => nom(l, a)).join(', ')}. Il mesure ce qui fait des vues sur SA chaîne : ${keep.length ? `garde ${keep.join(' et ')} tels qu'il les a voulus (améliore-les sans en changer le type)` : 'respecte ses choix'}${regles.length ? ` ; ${regles.join(' ; ')}` : ''}${dif(p, 'ouverture') ? ' ; l\'ouverture du montage est testée, ne la change pas' : ''}.\n`;
+    return `Expérience du labo d'OMNIS sur cette vidéo : ${Object.entries(e).map(([l, a]) => nom(l, a)).join(', ')}. Il mesure ce qui fait des vues sur SA chaîne : ${keep.length ? `garde ${keep.join(' et ')} tels qu'il les a voulus (améliore-les sans en changer le type)` : 'respecte ses choix'}${regles.length ? ` ; ${regles.join(' ; ')}` : ''}${dif(p, 'ouverture') ? ' ; l\'ouverture du montage est testée, ne la change pas' : ''}${dif(p, 'bruitages') ? ` ; les bruitages sont testés (« ${brArm(p)} ») : ne les juge pas, ne demande ni d'en ajouter ni d'en retirer` : ''}.\n`;
   }
   function webPrompt(p) {
     return `Vérifie les faits techniques de ce script de vidéo TikTok écrit par une IA, pour la version ACTUELLE des logiciels et du jeu (nous sommes le ${new Date().toLocaleDateString('fr-FR')}). Pour chaque affirmation vérifiable (raccourci clavier, nom de menu ou d'option, chiffre, règle de jeu, mécanique du patch), dis si elle est juste, fausse ou invérifiable, avec la source. Sois bref.\nSujet : ${p.sujet || '-'} · Format : ${p.format}\n${p.lignes.map((l, i) => `${i}. ${l.voix}${l.ecran ? ` (écran : ${l.ecran})` : ''}`).join('\n')}`;
@@ -169,6 +172,7 @@ Réponds en JSON :
     return o;
   }
   const graineDe = id => { let h = 2166136261; for (const ch of String(id || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) || 1; };
+  let bruitJoue = 'aucun';
   function build(p, v, voice, rush, model, style = styleNow(), sfx = null) {
     const st = { ...AD.STYLE0, ...style }, cut = st.coupe, nw = st.mots, ouv = (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse';
     snap(); S.clips = []; S.ratio = '9:16'; setRatio();
@@ -233,7 +237,11 @@ Réponds en JSON :
       choix.forEach(x => add({ k: 'fx', tr: 'x', fxk: 'aberration', s: fr(Math.max(0, x.s - .05)), l: .3, amt: st.fx, react: 50 })); }
     add({ k: 'fx', tr: 'x', fxk: 'grain', s: 0, l: T, amt: 18, react: 30 });
     /* bruitages : souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés ; très bas, sous la voix */
-    if (sfx) bruitages({ coupes: plans, textes: textesAbs, clics: clicsAbs, T, graine: g0 }).forEach(b => { const m = sfx[b.kind]; if (m) add({ k: 'audio', tr: 'm', s: fr(b.t), l: fr(SFX_DUREE[b.kind] + .02), i: 0, m: m.id, vol: b.vol, fade: 0 }); });
+    /* le bras du labo décide : aucun ou complet (un bras « clics seuls » apprenait deux fois moins vite : tools/sim/labsim_bruitages.md) */
+    const br = brArm(p);
+    /* ce qui est VRAIMENT joué, pour le labo : sans bruitage disponible, c'est « aucun » */
+    bruitJoue = !sfx || br === 'aucun' ? 'aucun' : br; /* son coupé : rien n'a joué, le labo doit le savoir */
+    if (sfx && br !== 'aucun') bruitages({ coupes: br === 'complet' ? plans : [], textes: br === 'complet' ? textesAbs : [], clics: clicsAbs, T, graine: g0 }).forEach(b => { const m = sfx[b.kind]; if (m) add({ k: 'audio', tr: 'm', s: fr(b.t), l: fr(SFX_DUREE[b.kind] + .02), i: 0, m: m.id, vol: b.vol, fade: 0 }); });
     S.name = String(p.titre || 'OMNIS').slice(0, 90); S.selId = null; S.t = 0; clearHist();
     return T;
   }
@@ -326,7 +334,7 @@ Réponds en JSON :
     const T = build(p, vOf(p, at), voice, rush, model, style, sfx); renderAll();
     const times = snaps ? [0.3, ...Array.from({ length: Math.max(1, AT.images - 2) }, (_, k) => (k + 1) * T / (AT.images - 1)), Math.max(0.3, T - 0.6)] : [];
     const out = await runExport({ snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
-    return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
+    return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), bruit: brArm(p), bruitJoue, model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
   }
   /* un pas d'atelier pour une proposition : 'attente' (au tour d'OMNIS), 'tour' (Claude a jugé), 'publie', 'abandon', 'creneau' (pas de créneau libre) */
   async function process(item) {
@@ -409,10 +417,12 @@ Réponds en JSON :
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
     try {
       OD().setSlot(slot.id, { st: 'prep', err: null, prop: p.id, t: p.titre, at: slot.at });
-      const { out, T } = await render(p, at, voice, false), v = vOf(p, at);
+      const { out, T, d } = await render(p, at, voice, false), v = vOf(p, at);
+      /* le labo apprend de ce qui a été joué, pas de ce qui était demandé */
+      if (base.experience && base.experience.bruitages && d.bruitJoue !== base.experience.bruitages) base.experience = { ...base.experience, bruitages: d.bruitJoue };
       const file = await NAT.saveExport({ name: `OMNIS ${slot.at.slice(0, 10)} ${slot.pf === 'yt' ? 'YouTube' : 'TikTok'} - ${p.titre.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60)}.mp4`, data: await out.blob.arrayBuffer() });
       REC.use(S.clips, () => 'OMNIS').catch(() => { });
-      await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf } } });
+      await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf, bruitages: d.bruitJoue } } });
       const pub = await publish(p, v, out.blob, slot);
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
       setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleOf(p), labo: !!p.cible });

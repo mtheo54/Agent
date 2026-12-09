@@ -660,7 +660,9 @@ inline std::string LabConsignes(const LabConfig& c, const LabChoice& ch, bool fo
     for (const auto& L : c.leviers) {
         const auto it = ch.find(L.id);
         if (it == ch.end()) continue;
-        if (forScript && (L.id == "heure" || L.id == "ouverture" || L.id == "source" || L.id == "duree")) continue;
+        // le script ne reçoit que ce qu'OMNIS écrit : pas la source ni la durée (déjà appliquées), ni ce que fait Omnis
+        // Diffusion (heure, ouverture, bruitages…), sauf la légende et les hashtags qu'il écrit lui-même
+        if (forScript && (L.id == "source" || L.id == "duree" || (L.qui == "diffusion" && L.id != "legende" && L.id != "hashtags"))) continue;
         if (const LabArm* a = L.Arm(it->second)) s += "- " + L.nom + " (" + a->nom + ") : " + a->consigne + "\n";
     }
     return s;

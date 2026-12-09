@@ -946,14 +946,14 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     nlohmann::json j = ProposalJson(info, best);
     j["aVerifier"] = bestProblems;
     if (!choice.empty()) {
-        // L'expérience voyage avec la vidéo : Omnis Diffusion applique sa part (heure, légende, hashtags, ouverture)
-        // et la recopie dans le retour, pour que je sache quoi a donné quoi.
+        // L'expérience voyage avec la vidéo : Omnis Diffusion applique sa part (les leviers « diffusion » du JSON :
+        // heure, légende, hashtags, ouverture, bruitages…) et la recopie dans le retour, pour que je sache quoi a donné quoi.
         j["experience"] = choice;
         j["cible"] = std::round(target);
         nlohmann::json dif = {{"source", source}};
-        for (const char* l : {"heure", "legende", "hashtags", "ouverture"})
-            if (const LabLever* L = lab.Lever(l); L && choice.contains(l))
-                if (const LabArm* a = L->Arm(choice[l])) dif[l] = {{"bras", a->id}, {"consigne", a->consigne}};
+        for (const auto& L : lab.leviers)
+            if (L.qui == "diffusion" && choice.contains(L.id))
+                if (const LabArm* a = L.Arm(choice[L.id])) dif[L.id] = {{"bras", a->id}, {"consigne", a->consigne}};
         j["diffusion"] = dif;
     }
     if (!refait.is_null()) j["refait"] = refait.value("id", std::string{});

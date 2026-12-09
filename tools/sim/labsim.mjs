@@ -26,8 +26,15 @@ const EFFET = {
   legende: { mots_cles: .25, question: .1, courte: 0 },
   hashtags: { niche3: .1, mix5: 0 },
   ouverture: { promesse: .15, resultat: .25, omnis: 0 },
-  source: { banque: 0, tendance: 0, demande: .3 } /* tendance : selon sa fraîcheur, plus bas */
+  source: { banque: 0, tendance: 0, demande: .3 }, /* tendance : selon sa fraîcheur, plus bas */
+  /* bruitages : personne ne sait (publicsim_rapport.md) ; LABSIM_BRUIT=aide|nuit|rien, tailles tirées du public simulé
+     (moyenne tournages / captures : de -0,2 à +0,27 doublement avec un tournage, ±0,1 sans) */
+  bruitages: { aide: { aucun: 0, clics: .08, complet: .18 }, nuit: { aucun: 0, clics: -.08, complet: -.14 }, rien: { aucun: 0, clics: 0, complet: 0 } }[process.env.LABSIM_BRUIT || 'rien']
 };
+/* bruitages, au détail (public simulé, extrêmes de la fourchette) : plus fort sur un tuto filmé (clics à l'écran) ;
+   sans tournage, « clics » ne joue rien. LABSIM_JOUE=0 : Omnis Diffusion renvoie le bras demandé au lieu du bras joué ; LABSIM_JOUE=retire : il ne renvoie rien */
+const BRUIT = { aide: { tournage: { clics: .15, complet: .27 }, autre: { clics: 0, complet: .1 } }, nuit: { tournage: { clics: -.13, complet: -.19 }, autre: { clics: 0, complet: -.08 } }, rien: null }[process.env.LABSIM_BRUIT || 'rien'];
+const JOUE = process.env.LABSIM_JOUE || '1'; /* 1 : bras joué ; 0 : bras demandé ; retire : rien appris quand le bras demandé n'a pas pu jouer */
 const SHIFT = process.env.LABSIM_SHIFT === '1';
 const EFFET2 = { ...EFFET, accroche: { ...EFFET.accroche, chiffre: .05, erreur: .4 }, fin: { ...EFFET.fin, boucle: .05, question: .35 }, heure: { ...EFFET.heure, 19: 0, 12: .3 } };
 const GOUT = { 'tuto-logiciel': 1.3, 'tech-lol': 1.25, 'reponse-commentaire': 1.1, 'mythe-vrai': 1.1, top: 1, serie: 1, pov: .9, troll: .85, histoire: .75 };
@@ -47,16 +54,22 @@ function simulate(mode, seed0) {
     if (k % 4 === 2) fs.appendFileSync(path.join(bridge, 'demandes.txt'), DEMANDES[Math.floor(rnd() * DEMANDES.length)] + '\n');
     const o = JSON.parse(execFileSync(bin, [training, bridge, state, String(1796630400 + k * 43200), String(seed0 * 1000 + k)], { env }).toString());
     if (!o.id) continue;
-    const ex = o.experience || {}, prop = JSON.parse(fs.readFileSync(path.join(bridge, 'propositions', o.id + '.json'), 'utf8'));
+    const ex = o.experience || {}, exD = { ...ex }, prop = JSON.parse(fs.readFileSync(path.join(bridge, 'propositions', o.id + '.json'), 'utf8'));
     const T = SHIFT && k >= 60 ? EFFET2 : EFFET; /* changement d'algorithme en cours de route (LABSIM_SHIFT=1) */
-    let e = 0; for (const [l, a] of Object.entries(ex)) e += (T[l] && T[l][a]) || 0;
+    let e = 0; for (const [l, a] of Object.entries(ex)) if (l !== 'bruitages' || !BRUIT) e += (T[l] && T[l][a]) || 0;
+    if (BRUIT && ex.bruitages) {
+      const tg = o.format === 'tuto-logiciel', joue = ex.bruitages === 'clics' && !tg ? 'aucun' : ex.bruitages;
+      e += (BRUIT[tg ? 'tournage' : 'autre'][joue]) || 0;
+      if (JOUE === 'retire' && joue !== ex.bruitages) delete ex.bruitages;
+      else if (JOUE === '1') ex.bruitages = joue; /* ce que le labo lira dans le retour */
+    }
     if (ex.source === 'tendance') { const age = k - (trendAge[o.sujet] ?? -99); e += age <= 4 ? .7 : .1; }
     const pct = Math.max(10, Math.min(90, 52 + 10 * e + 5 * gauss()));
     const vues = Math.round(600 * (GOUT[o.format] || 1) * (1 + .5 * Math.log2(1 + abonnes / 2000)) * 2 ** (e + .65 * gauss()));
     const partages = Math.round(vues * Math.max(0, .004 + .01 * e + .002 * gauss()));
     abonnes += vues * .004 * 2 ** (e / 2); /* la croissance sature : les abonnés aident, sans effet boule de neige infini */
     fs.writeFileSync(path.join(bridge, 'retours', o.id + '.json'), JSON.stringify({ schema: 'omnis-pont/1', id: o.id, format: o.format, sujet: o.sujet, titre: prop.titre, verdict: 'ok', publication: { publie: true, le: 1796630400 + k * 43200 }, stats: { vues, pctVu: Math.round(pct * 10) / 10, partages }, experience: ex }));
-    rows.push({ k, vues, e, ex, format: o.format, source: o.source }); last = o;
+    rows.push({ k, vues, e, ex: exD, format: o.format, source: o.source }); last = o; /* ex : ce que le labo a demandé */
   }
   fs.rmSync(work, { recursive: true, force: true });
   return { rows, decouvertes: (last && last.decouvertes) || [], abonnes: Math.round(abonnes) };
@@ -88,4 +101,5 @@ const juste = d => { const t = truth(d.levier, d.bras); return t == null ? null 
 for (const d of R.labo[0].decouvertes) { const j = juste(d); L.push(`- ${d.texte}${j == null ? '' : j ? ' — **juste**' : ' — **faux**'}`); }
 const allD = R.labo.flatMap(r => r.decouvertes).map(d => juste(d)).filter(x => x != null);
 L.push('', `Toutes graines : ${allD.length} découvertes vérifiables, ${allD.filter(Boolean).length} justes.`, '');
+if (process.env.LABSIM_JSON) fs.writeFileSync(process.env.LABSIM_JSON, JSON.stringify(Object.fromEntries(modes.map(m => [m, R[m].map(x => x.rows.map(y => ({ k: y.k, vues: y.vues, br: y.ex.bruitages, format: y.format })))]))));
 const md = L.join('\n') + '\n'; if (OUT) fs.writeFileSync(OUT, md); console.log(md);

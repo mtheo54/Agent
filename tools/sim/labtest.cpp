@@ -208,6 +208,15 @@ int main(int argc, char** argv) {
         CHECK(borne);
     }
 
+    // levier « bruitages » : appliqué par Omnis Diffusion (leviers « diffusion » lus dans le JSON), jamais dans le script
+    {
+        const LabLever* B = lab.Lever("bruitages");
+        CHECK(B && B->qui == "diffusion" && B->Arm("aucun") && B->Arm("complet") && B->bras.size() == 2);
+        const LabChoice ch{{"bruitages", "aucun"}, {"legende", "question"}, {"ouverture", "promesse"}};
+        const std::string script = LabConsignes(lab, ch, true), diff = LabConsignes(lab, ch, false);
+        CHECK(script.find("bruitages") == std::string::npos && script.find("légende") != std::string::npos && script.find("première image") == std::string::npos);
+        CHECK(diff.find("bruitages (aucun)") != std::string::npos);
+    }
     std::printf(fails ? "%d échec(s)\n" : "labtest : tout est bon\n", fails);
     return fails ? 1 : 0;
 }
