@@ -2,6 +2,7 @@
 import { S } from './state.js';
 import { clamp } from './util.js';
 import * as G from './gl.js';
+import { analyse, tempsTimeline, pulsation } from './beat.js';
 
 export const OD = () => window.OD;
 export const prod = c => OD().prodBy(c && c.p);
@@ -132,7 +133,24 @@ async function peaks(m) {
   const d = buf.getChannelData(0), n = Math.ceil(buf.duration * 50), bs = Math.floor(buf.sampleRate / 50), p = new Float32Array(n); let mx = 1e-6;
   for (let i = 0; i < n; i++) { let s = 0; for (let j = i * bs; j < Math.min(d.length, (i + 1) * bs); j += 4) s += d[j] * d[j]; p[i] = Math.sqrt(s / (bs / 4)); mx = Math.max(mx, p[i]); }
   m.peaks = p.map(v => v / mx);
+  /* une musique : son tempo et ses temps, calculés ici (rien n'est envoyé) */
+  if (m.type === 'audio') { try { m.beat = analyse(buf.getChannelData(0), buf.sampleRate); } catch (e) { m.beat = null; } }
 }
+/* la musique du montage (premier clip de la piste Musique dont on connaît le beat) et ses temps sur la timeline */
+let beatCache = { k: '', v: null };
+export function musique() {
+  const c = S.clips.filter(x => x.tr === 'm' && x.k === 'audio').sort((a, b) => a.s - b.s).find(x => { const m = S.media.find(y => y.id === x.m); return m && m.beat; });
+  if (!c) return null;
+  const m = S.media.find(y => y.id === c.m), k = [c.id, c.s, c.l, c.i, c.rate || 1, m.beat.bpm, m.beat.x2 ? 2 : 1].join('|');
+  if (beatCache.k !== k) {
+    let temps = tempsTimeline(m.beat, c);
+    if (m.beat.x2) temps = temps.flatMap((x, i) => i + 1 < temps.length ? [x, { t: (x.t + temps[i + 1].t) / 2, f: x.f * .6, m: false }] : [x]);
+    beatCache = { k, v: { clip: c, media: m, bpm: m.beat.bpm * (m.beat.x2 ? 2 : 1), temps } };
+  }
+  return beatCache.v;
+}
+/* 0..1 : le coup du temps de la musique à l'instant t (pulsation, flash « sur le beat ») */
+export const coupBeat = t => { const b = musique(); return b ? pulsation(b.temps, t) : 0; };
 /* niveau sonore au temps t (pilote la 3D et les effets qui « réagissent au son ») */
 export function level(t) {
   let L = 0;

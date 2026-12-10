@@ -152,6 +152,14 @@ Ces parties-là (capture de fenêtre, curseur, MIDI) n'ont pas pu être essayée
 ## Montage « motion design »
 Pour que le montage n'ait pas l'air sorti d'un générateur : les coupes tombent sur les phrases (une phrase longue fait 2 ou 3 plans inégaux), la capture avance dans l'ordre, les transitions sont rares et variées (plus de flash blanc à chaque coupe), de petits **bruitages** synthétisés (souffle, pop, clic) passent très bas sous la voix, au plus 1,5 par seconde. Sans capture, le fond est calme (ondes, grille). Au plus 2 effets forts par vidéo, une transition sur trois changements de phrase ; le zoom sur un clic ne montre jamais le bord de la capture, et le texte à l'écran se déplace s'il cacherait le clic. Tests : `node test/montage.test.cjs`. Banc d'essai ancien contre nouveau montage, rendu pour de vrai sur un faux tournage : `test/montagesim.cjs`, résultats dans `tools/sim/montagesim_rapport.md` (il vérifie les règles de montage, il ne prédit pas les vues).
 
+## Calé sur le beat
+Quand tu importes une musique, son tempo et la position de chaque temps sont calculés sur ton PC (rien n'est envoyé ; `src/beat.js`). Avec la musique sur la piste Musique :
+- **« ♪ Beat »** dans la barre de la timeline (touche **B**) : chaque coupe de la piste Vidéo tombe sur le temps le plus proche, les plans restent collés, aucun plan ne dure moins d'un temps. Ctrl+Z pour revenir.
+- Inspecteur du clip musique : le tempo, **« Prendre le meilleur passage »** (le passage le plus fort de la durée du clip, qui commence sur une mesure : souvent le drop ou le refrain), **« Tempo × 2 »** quand le tempo trouvé est la moitié du vrai (morceaux rapides, 170 BPM et plus).
+- Inspecteur d'un plan : **« Sur le beat »** : poussée de zoom, flash, ou les deux, sur chaque temps (plus fort sur le premier temps de la mesure).
+
+Tests : `node test/beat.test.cjs` (tempo de 90 à 174 BPM, temps à moins de 10 ms près, meilleur passage, calage) et `node test/beatpage.test.cjs` (dans la vraie page). Le tempo est cherché entre 70 et 180 BPM : un morceau à 174 BPM est lu à 87, d'où le bouton × 2.
+
 ## Images Nano Banana (Gemini)
 Pour les vidéos qui gagnent à montrer une image précise (un schéma, une scène, OMNIS en petite IA chromée), l'atelier a une étape **images** entre le script et le montage :
 1. Claude propose au plus 4 images, chacune liée à une ligne du script, avec son prompt (en anglais).

@@ -1,7 +1,7 @@
 /* Compositeur : dessine l'image du montage à l'instant t (aperçu et export utilisent exactement le même code). */
 import { S, mBy, val } from './state.js';
 import { clamp, EASE } from './util.js';
-import { demoDraw, prod, level } from './media.js';
+import { demoDraw, prod, level, coupBeat } from './media.js';
 import * as G from './gl.js';
 
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
@@ -31,6 +31,8 @@ function trans(c, local) {
 }
 function cover(ctx, c, m, local, w, h, fetch) {
   const V = p => val(c, p, local), u = Math.min(w, h), tr = trans(c, local);
+  /* sur le beat de la musique : petite poussée de zoom et/ou flash sur chaque temps */
+  if (c.surBeat) { const b = coupBeat(c.s + local); if (c.surBeat !== 'flash') tr.sc *= 1 + .06 * b; if (c.surBeat !== 'pulse') tr.flash = Math.max(tr.flash, .28 * b); }
   let sc = V('scale') / 100 * tr.sc; if (c.zoom === 'punch') sc *= 1 + .12 * (1 - EASE.out(clamp(local / .35, 0, 1))); if (c.zoom === 'lent') sc *= 1 + .08 * local / c.l;
   const g = c.look && LOOKS[c.look] ? LOOKS[c.look] : [c.gExp ?? 100, c.gCon ?? 100, c.gSat ?? 100, c.gTemp ?? 0, c.gVig ?? 0];
   const f = [];

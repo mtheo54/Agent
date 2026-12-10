@@ -1,7 +1,8 @@
 /* Omnis Diffusion — suite de montage. Point d'entrée : interface, timeline, inspecteur à images clés, viewport, export, Claude. */
 import { $, esc, clamp, FPS, fr, tcode, short, icon, EASE_N } from './util.js';
 import { S, TRACKS, KTR, CLS, KN, animOf, mBy, cBy, dur, add, val, setProp, toggleKey, hasKeyAt, keyTimes, DIM, PRESETS, applyPreset, snap, undo, redo, clearHist } from './state.js';
-import { OD, prod, peakAt, addDemo, importFile, kindOf } from './media.js';
+import { OD, prod, peakAt, addDemo, importFile, kindOf, musique } from './media.js';
+import { caler, meilleurPassage } from './beat.js';
 import { render, D3N, TRANS } from './draw.js';
 import * as G from './gl.js';
 import { exportVideo } from './export.js';
@@ -284,10 +285,11 @@ function renderIns() {
   <div class="sec"><b>Temps</b><div class="f2"><label>Début (s)<input type="number" data-f="s" step="0.033" min="0" value="${(+c.s).toFixed(2)}"></label><label>Durée (s)<input type="number" data-f="l" step="0.033" min="0.1" value="${(+c.l).toFixed(2)}"></label></div></div>`;
   if (anims.length) h += `<div class="sec" id="animSec"><b>Transformation · images clés</b><div id="animRows">${animRows(c)}</div>${keyNav(c)}</div>`;
   if (c.k === 'video' || c.k === 'image' && c.tr === 'v') {
-    h += `<div class="sec"><b>Image</b>${sel('zoom', 'Mouvement', [['aucun', 'Aucun'], ['punch', 'Zoom punch à l\'entrée'], ['lent', 'Zoom lent']], c.zoom || 'aucun')}${sel('fit', 'Cadrage', [['cover', 'Remplir'], ['contain', 'Image entière']], c.fit || 'cover')}${c.k === 'video' ? sel('rate', 'Vitesse', [[.25, '× 0,25 (ralenti)'], [.5, '× 0,5'], [.75, '× 0,75'], [1, 'Normale'], [1.5, '× 1,5'], [2, '× 2'], [3, '× 3']], c.rate || 1) : ''}</div>
+    h += `<div class="sec"><b>Image</b>${sel('zoom', 'Mouvement', [['aucun', 'Aucun'], ['punch', 'Zoom punch à l\'entrée'], ['lent', 'Zoom lent']], c.zoom || 'aucun')}${sel('fit', 'Cadrage', [['cover', 'Remplir'], ['contain', 'Image entière']], c.fit || 'cover')}${sel('surBeat', 'Sur le beat', [['', 'Rien'], ['pulse', 'Poussée de zoom'], ['flash', 'Flash'], ['les2', 'Zoom et flash']], c.surBeat || '')}${c.k === 'video' ? sel('rate', 'Vitesse', [[.25, '× 0,25 (ralenti)'], [.5, '× 0,5'], [.75, '× 0,75'], [1, 'Normale'], [1.5, '× 1,5'], [2, '× 2'], [3, '× 3']], c.rate || 1) : ''}</div>
     <div class="sec"><b>Transitions</b>${sel('tin', 'Entrée', TRANS, c.tin || '')}${rng('tinD', 'Durée', .1, 1.5, .05, c.tinD || .35, ' s')}${sel('tout', 'Sortie', TRANS, c.tout || '')}${rng('toutD', 'Durée', .1, 1.5, .05, c.toutD || .35, ' s')}</div>
     <div class="sec"><b>Couleur</b>${sel('look', 'Look', [['', 'Réglages manuels'], ['chaud', 'Chaud'], ['froid', 'Froid'], ['punchy', 'Punchy'], ['film', 'Film'], ['nb', 'Noir et blanc'], ['nuit', 'Nuit']], c.look || '')}${c.look ? '' : rng('gExp', 'Lumière', 40, 180, 1, c.gExp ?? 100, ' %') + rng('gCon', 'Contraste', 40, 180, 1, c.gCon ?? 100, ' %') + rng('gSat', 'Saturation', 0, 220, 1, c.gSat ?? 100, ' %') + rng('gTemp', 'Température', -100, 100, 1, c.gTemp ?? 0) + rng('gVig', 'Vignette', 0, 100, 1, c.gVig ?? 0, ' %')}<div class="f2"><button data-grade="all">Appliquer à tous les plans</button><button data-grade="reset">Réinitialiser</button></div></div>`;
   }
+  if (c.k === 'audio' && m) h += m.beat ? `<div class="sec"><b>Beat</b><p class="note">${Math.round(m.beat.bpm * (m.beat.x2 ? 2 : 1))} BPM · ${m.beat.beats.length * (m.beat.x2 ? 2 : 1)} temps</p><div class="bar"><button class="sm" data-beat="passage">Prendre le meilleur passage</button><button class="sm" data-beat="x2">${m.beat.x2 ? 'Tempo ÷ 2' : 'Tempo × 2'}</button><button class="sm" data-beat="caler">Caler les coupes</button></div></div>` : `<div class="sec"><b>Beat</b><p class="note">${m.peaks === undefined ? 'Analyse du tempo…' : 'Tempo introuvable sur ce son.'}</p></div>`;
   if (c.k === 'video' || c.k === 'audio') h += `<div class="sec"><b>Son</b>${rng('vol', 'Volume', 0, 1.5, .05, c.vol ?? 1)}${c.k === 'audio' ? rng('fade', 'Fondu', 0, 4, .25, c.fade || 0, ' s') : ''}</div>`;
   if (c.k === 'text') h += `<div class="sec"><b>Texte</b><textarea data-f="txt" rows="2" aria-label="Texte">${esc(c.txt)}</textarea><label class="f">Mot fort<input data-f="hl" value="${esc(c.hl || '')}"><span></span></label>${sel('style', 'Style', [['accroche', 'Accroche'], ['sous-titre', 'Sous-titre'], ['encadre', 'Encadré'], ['pixel', 'Pixel ABRASION'], ['terminal', 'Terminal ABRASION']], c.style)}${sel('anim', 'Entrée', [['pop', 'Pop'], ['monte', 'Monte'], ['mot', 'Mot à mot'], ['fondu', 'Fondu'], ['aucune', 'Aucune']], c.anim)}${rng('size', 'Taille', 30, 160, 1, c.size)}${sel('p', 'Couleur', prodOpts(), c.p)}${chk('glow', 'Lueur néon', c.glow)}</div>`;
   if (c.k === 'badge') h += `<div class="sec"><b>Badge</b>${sel('v', 'Style', [['', 'Pilule'], ['hud', 'Référence ABRASION']], c.v || '')}<label class="f">Texte<input data-f="txt" value="${esc(c.txt || '')}" placeholder="${esc(prod(c).n)}"><span></span></label>${sel('p', 'Produit', prodOpts(), c.p)}${c.v === 'hud' ? chk('noel', 'Édition Noël', c.noel) : ''}</div>`;
@@ -334,6 +336,12 @@ $('ins').addEventListener('click', e => {
     if (gb.dataset.grade === 'reset') G5.forEach(k => delete c[k]); else S.clips.filter(x => x.k === 'video' && x !== c).forEach(x => G5.forEach(k => { if (c[k] === undefined) delete x[k]; else x[k] = c[k]; }));
     renderIns(); frame(); save(); msg(gb.dataset.grade === 'reset' ? 'Couleur réinitialisée.' : 'Étalonnage copié sur tous les plans.'); return; }
   const kn = e.target.closest('[data-kn]'); if (kn) { jumpKey(c, +kn.dataset.kn); return; }
+  const bt = e.target.closest('[data-beat]'); if (bt) { const m = mBy(c.m); if (!m || !m.beat) return;
+    if (bt.dataset.beat === 'caler') { calerBeat(); return; }
+    snap();
+    if (bt.dataset.beat === 'x2') { m.beat.x2 = !m.beat.x2; msg(`Tempo : ${Math.round(m.beat.bpm * (m.beat.x2 ? 2 : 1))} BPM.`); }
+    else { const d = meilleurPassage(m.beat, c.l * (c.rate || 1)); c.i = Math.min(d, Math.max(0, m.dur - c.l * (c.rate || 1))); msg(`Meilleur passage de ${c.l.toFixed(1).replace('.', ',')} s : à partir de ${tcode(c.i)}.`); }
+    renderClips(); renderIns(); frame(); save(); return; }
   if (e.target.id === 'iDel') del(false); if (e.target.id === 'iDup') dup();
 });
 function keyToggle(c, p) { if (S.t < c.s || S.t > c.s + c.l) { msg('Place le curseur sur le clip pour poser une image clé.'); return; } snap(); toggleKey(c, p); renderClips(); renderIns(); frame(); save(); }
@@ -379,6 +387,17 @@ function del(ripple) { const c = cBy(S.selId); if (!c) return; snap(); S.clips =
 function dup() { const c = cBy(S.selId); if (!c) return; snap(); const n = add({ ...JSON.parse(JSON.stringify(c)), s: c.s + c.l }); S.selId = n.id; renderAll(); save(); }
 const hist = f => { if (!f()) return; if (!cBy(S.selId)) S.selId = null; renderAll(); save(); };
 $('bUndo').addEventListener('click', () => hist(undo)); $('bRedo').addEventListener('click', () => hist(redo));
+/* les coupes de la piste Vidéo tombent sur les temps de la musique (chaque plan garde au moins un temps) */
+function calerBeat() {
+  const b = musique(); if (!b) { msg('Pose d\'abord une musique sur la piste Musique (son tempo est calculé à l\'import).'); return; }
+  const plans = S.clips.filter(x => x.tr === 'v').sort((a, z) => a.s - z.s); if (!plans.length) { msg('Rien à caler sur la piste Vidéo.'); return; }
+  snap(); const r = caler(plans, b.temps, 1);
+  plans.forEach((c, k) => { const m = c.m && mBy(c.m), q = r[k];
+    if (m && (m.type === 'video' || m.type === 'audio')) c.i = Math.max(0, (c.i || 0) + q.di * (c.rate || 1));
+    c.s = q.s; c.l = q.l; });
+  renderClips(); renderIns(); frame(); save(); msg(`${plans.length} plan${plans.length > 1 ? 's' : ''} calé${plans.length > 1 ? 's' : ''} sur le beat (${Math.round(b.bpm)} BPM).`);
+}
+$('bBeat').addEventListener('click', calerBeat);
 $('bSplit').addEventListener('click', split); $('bDel').addEventListener('click', () => del(false));
 $('play').addEventListener('click', () => setPlay(!S.playing));
 $('tStart').addEventListener('click', () => seek(0)); $('tEnd').addEventListener('click', () => seek(dur()));
@@ -402,7 +421,7 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'o' && NAT) { e.preventDefault(); openProject(); return; }
   if (!edActive || S.exporting || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return;
   if (k === ' ') { e.preventDefault(); setPlay(!S.playing); } else if (mod && k === 'z') { e.preventDefault(); hist(e.shiftKey ? redo : undo); } else if (mod && k === 'y') { e.preventDefault(); hist(redo); } else if (mod && k === 'd') { e.preventDefault(); dup(); }
-  else if (mod) return; else if (k === 's') split(); else if (k === 'c') setTool('blade'); else if (k === 'v') setTool('sel'); else if (k === 'n') $('snapT').click();
+  else if (mod) return; else if (k === 's') split(); else if (k === 'b') calerBeat(); else if (k === 'c') setTool('blade'); else if (k === 'v') setTool('sel'); else if (k === 'n') $('snapT').click();
   else if (k === 'k') { const c = cBy(S.selId); if (!c || !animOf(c).length) return; if (S.t < c.s || S.t > c.s + c.l) { msg('Place le curseur sur le clip pour poser une image clé.'); return; } snap(); const ps = animOf(c).map(a => a[0]).filter(p => p === 'x' || p === 'y'); (ps.length ? ps : [animOf(c)[0][0]]).forEach(p => toggleKey(c, p)); renderClips(); renderIns(); frame(); save(); }
   else if (k === 'j' || k === 'l') { const c = cBy(S.selId); if (c) jumpKey(c, k === 'l' ? 1 : -1); }
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); del(e.shiftKey); } else if (k === 'arrowright') { e.preventDefault(); seek(S.t + (e.shiftKey ? 1 : 1 / FPS)); } else if (k === 'arrowleft') { e.preventDefault(); seek(S.t - (e.shiftKey ? 1 : 1 / FPS)); }
