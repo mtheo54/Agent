@@ -194,9 +194,27 @@ Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME
 FPS ou 10 % de 1 % low, il passe un cran plus léger pour ce jeu et te le dit. Il ne touche jamais à un preset
 que tu as choisi.
 
+## Lanceur : plus besoin de retenir les raccourcis
+
+Une icône d'Omnis reste **près de l'horloge** (zone de notification ; si elle est cachée, la petite flèche ^).
+
+- **Clic gauche** : la fenêtre « Omnis » (le lanceur), au style abrasion. On y voit son état (cerveau, oreilles,
+  voix, Claude, mode d'écoute, vidéos TikTok proposées / à l'atelier / publiées) et six gros boutons :
+  **PARLER** (ou **ENVOYER** pendant qu'il écoute), **MASQUER / AFFICHER** le personnage, **RÉGLAGES**,
+  **OMNIS DIFFUSION**, **AIDE**, **QUITTER**. Case **LANCER AVEC WINDOWS** en bas.
+- **Clic droit** : les mêmes actions dans un menu.
+- **Relancer le raccourci du bureau** alors qu'Omnis tourne déjà rouvre simplement le lanceur.
+- Lancé à la main, Omnis ouvre le lanceur ; lancé avec Windows (`--demarrage`), il ne montre que l'icône.
+- Fermer le lanceur (×, Échap) **ne quitte pas** Omnis. Pour quitter : QUITTER, le menu, ou `Ctrl+Alt+Q`.
+- Le bouton OMNIS DIFFUSION trouve l'appli tout seul (dossier choisi à son installation) ; sinon mets son
+  chemin dans `diffusionExe` (companion.json).
+
+Aperçu sans Windows : `tools/sim/launcherdemo.cpp` rend la fenêtre dans un PNG ; `tools/sim/launchertest.cpp`
+clique chaque bouton d'une vraie fenêtre et teste la 2e instance (MinGW + Wine). L'icône : `tools/icon/make_icon.py`.
+
 ## Réglages
 
-`Ctrl+Alt+O` (ou « ouvre les réglages ») : fenêtre au style du site abrasion — nom, taille, opacité et coin
+Bouton **RÉGLAGES** du lanceur, `Ctrl+Alt+O` ou « ouvre les réglages » : fenêtre au style du site abrasion — nom, taille, opacité et coin
 de l'écran du personnage, grain 8-bit, débit, mode d'écoute, relances, interruption, lecture des émotions,
 expressivité, auto-entraînement, Claude. Aperçu animé avec boutons d'expressions, état du cerveau et de la
 voix, jauge d'émotion en direct. Tout s'applique immédiatement et s'enregistre dans `companion.json`.
@@ -771,6 +789,8 @@ cmake --install build --config Release --prefix stage
 L'installateur : `iscc /DStage=<stage> /DVcRedist=<vc_redist.x64.exe> installer\omnis.iss` (Inno Setup 6).
 
 ## Raccourcis
+
+Tous facultatifs : le lanceur (icône près de l'horloge) fait la même chose à la souris.
 
 - `Ctrl+Alt+C` : push-to-talk (appuyer pour parler, ré-appuyer pour envoyer)
 - `Ctrl+Alt+V` : bascule push-to-talk ↔ détection de voix (VAD, micro ouvert en continu)

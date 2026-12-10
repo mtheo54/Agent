@@ -13,6 +13,9 @@
 //   Ctrl+Alt+H : afficher / masquer l'avatar
 //   Ctrl+Alt+O : réglages du personnage (aussi : « ouvre les réglages »)
 //   Ctrl+Alt+Q : quitter
+// Pas besoin de les retenir : l'icône près de l'horloge et la fenêtre « Omnis » (le lanceur) font tout ça à la
+// souris. Relancer le raccourci du bureau alors qu'Omnis tourne rouvre le lanceur. « --demarrage » (lancement
+// avec Windows) : pas de lanceur à l'ouverture, juste l'icône.
 
 #include "audio/DiscordBridge.hpp"
 #include "audio/OmnisAnalyzer.hpp"
@@ -53,10 +56,14 @@
 #include "render/CartoonAvatar.hpp"
 #include "render/CaptionBar.hpp"
 #include "render/StudioBoard.hpp"
+#include "modules/ContentStudio.hpp"
 #include "ui/ConfigWindow.hpp"
+#include "ui/LauncherWindow.hpp"
+#include "ui/TrayIcon.hpp"
 
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <algorithm>
@@ -96,6 +103,74 @@ std::filesystem::path ExeDir() {
     wchar_t buf[MAX_PATH];
     GetModuleFileNameW(nullptr, buf, MAX_PATH);
     return std::filesystem::path(buf).parent_path();
+}
+
+// --- Lanceur -------------------------------------------------------------------------------------
+// « Lancer avec Windows » : la même valeur que celle de l'installateur (HKCU\...\Run, « Omnis »).
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+bool AutostartEnabled() {
+    DWORD size = 0;
+    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Omnis", RRF_RT_REG_SZ, nullptr, nullptr, &size) == ERROR_SUCCESS;
+}
+
+void SetAutostart(bool on) {
+    if (!on) {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Omnis");
+        return;
+    }
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --demarrage";
+    RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Omnis", REG_SZ, cmd.c_str(), static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+}
+
+std::wstring RegString(HKEY root, const std::wstring& key, const wchar_t* value) {
+    wchar_t buf[1024];
+    DWORD size = sizeof(buf);
+    if (RegGetValueW(root, key.c_str(), value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, buf, &size) != ERROR_SUCCESS) return {};
+    return buf;
+}
+
+// Omnis Diffusion.exe : chemin de companion.json (« diffusionExe »), sinon la désinstallation inscrite par son
+// installateur (dossier choisi à l'installation), sinon les dossiers par défaut d'electron-builder.
+std::filesystem::path FindDiffusionExe(const CompanionConfig& cfg) {
+    std::error_code ec;
+    if (!cfg.diffusionExe.empty()) {
+        const std::filesystem::path p = log::Widen(cfg.diffusionExe);
+        if (std::filesystem::exists(p, ec)) return p;
+    }
+    const std::wstring uninstall = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+    for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+        HKEY key = nullptr;
+        if (RegOpenKeyExW(root, uninstall.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) continue;
+        wchar_t name[256];
+        for (DWORD i = 0;; ++i) {
+            DWORD len = 256;
+            if (RegEnumKeyExW(key, i, name, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            const std::wstring sub = uninstall + L"\\" + name;
+            if (!RegString(root, sub, L"DisplayName").starts_with(L"Omnis Diffusion")) continue;
+            if (const std::wstring dir = RegString(root, sub, L"InstallLocation"); !dir.empty())
+                if (const auto p = std::filesystem::path(dir) / L"Omnis Diffusion.exe"; std::filesystem::exists(p, ec)) {
+                    RegCloseKey(key);
+                    return p;
+                }
+        }
+        RegCloseKey(key);
+    }
+    std::vector<std::filesystem::path> bases;
+    if (wchar_t* local = nullptr; SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
+        bases.push_back(std::filesystem::path(local) / L"Programs");
+        CoTaskMemFree(local);
+    }
+    if (wchar_t* pf = nullptr; SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &pf))) {
+        bases.push_back(pf);
+        CoTaskMemFree(pf);
+    }
+    for (const auto& base : bases)
+        for (const wchar_t* dir : {L"omnis-diffusion", L"Omnis Diffusion"})
+            if (const auto p = base / dir / L"Omnis Diffusion.exe"; std::filesystem::exists(p, ec)) return p;
+    return {};
 }
 
 // %LOCALAPPDATA%\CompanionAI : données utilisateur (base SQLite), inscriptible sans droits admin.
@@ -396,7 +471,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
 
     HANDLE singleInstance = CreateMutexW(nullptr, TRUE, L"Local\\CompanionAI.SingleInstance");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        // Déjà lancé : on lui demande d'ouvrir son lanceur (sinon le raccourci du bureau ne ferait rien).
+        TrayIcon::SignalRunningInstance();
+        if (singleInstance) CloseHandle(singleInstance);
+        CoUninitialize();
+        return 0;
+    }
+    const bool silentStart = cmdLine && std::wstring_view(cmdLine).find(L"--demarrage") != std::wstring_view::npos;
 
     const auto root = ExeDir();
     CompanionConfig cfg = LoadConfig(root / L"companion.json");
@@ -671,6 +753,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
     // « Ferme-toi », « cache-toi » : comme les raccourcis Ctrl+Alt+Q / Ctrl+Alt+H.
     orchestrator.SetUiCommandCallback([mainThread](int hotkey) { PostThreadMessageW(mainThread, WM_HOTKEY, static_cast<WPARAM>(hotkey), 0); });
 
+    bool userVisible = true;  // Ctrl+Alt+H ; en jeu, avatarInGame décide en plus
+    bool running = true;
+
     // Fenêtre de réglages : enregistrement dans companion.json et application immédiate.
     ConfigWindow settings;
     const auto applySettings = [&](const CompanionConfig& edited) {
@@ -742,6 +827,79 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
                       settingsStatus);
     };
 
+    // --- Lanceur : icône près de l'horloge + fenêtre « Omnis » --------------------------------
+    // Les boutons font exactement ce que font les raccourcis (rien à retenir).
+    LauncherWindow launcher;
+    TrayIcon tray;
+    std::filesystem::path diffusionExe;
+    std::wstring videosLine;
+    auto launcherCacheAt = std::chrono::steady_clock::time_point{};
+    const auto refreshLauncherCache = [&](bool force) {  // disque et registre : toutes les 10 s au plus
+        const auto now = std::chrono::steady_clock::now();
+        if (!force && now - launcherCacheAt < std::chrono::seconds(10)) return;
+        launcherCacheAt = now;
+        diffusionExe = FindDiffusionExe(cfg);
+        videosLine = log::Widen(ContentResume(cfg));
+    };
+    const auto launcherStatus = [&]() {
+        refreshLauncherCache(false);
+        LauncherStatus st;
+        st.name = log::Widen(cfg.name);
+        st.brainReady = std::filesystem::exists(cfg.llmModel);
+        st.downloading = downloading.load();
+        st.stt = voice.HasStt();
+        st.tts = voice.HasTts();
+        st.neural = voice.HasNeuralVoice();
+        st.claudeKey = claude.HasCredentials();
+        st.listening = voice.IsListening();
+        st.speaking = voice.IsSpeaking();
+        st.voiceActivity = voice.GetListenMode() == ListenMode::VoiceActivity;
+        st.training = governor.Snapshot().backgroundWorkActive;
+        st.avatarVisible = userVisible;
+        st.autostart = AutostartEnabled();
+        st.diffusionFound = !diffusionExe.empty();
+        const SystemMode m = mode.load();
+        st.mode = m == SystemMode::Gaming ? 1 : m == SystemMode::Studio ? 2 : m == SystemMode::Idle ? 3 : 0;
+        st.videos = videosLine;
+        return st;
+    };
+    const auto launcherAction = [&](LauncherView::Action a) {
+        using A = LauncherView::Action;
+        switch (a) {
+            case A::Talk:
+                if (voice.IsListening()) voice.EndListening();
+                else voice.BeginListening();
+                break;
+            case A::ToggleAvatar: userVisible = !userVisible; break;
+            case A::Settings: openSettings(); break;
+            case A::Diffusion:
+                refreshLauncherCache(true);
+                if (!diffusionExe.empty())
+                    ShellExecuteW(nullptr, L"open", diffusionExe.c_str(), nullptr, diffusionExe.parent_path().c_str(), SW_SHOWNORMAL);
+                else
+                    voice.Speak("Je trouve pas Omnis Diffusion sur ce PC. Installe-le, ou mets son chemin dans diffusionExe.");
+                break;
+            case A::Help: {
+                const auto help = root / L"assets" / L"Aide.html";
+                ShellExecuteW(nullptr, L"open", help.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                break;
+            }
+            case A::Autostart: SetAutostart(!AutostartEnabled()); break;
+            case A::Quit:
+                running = false;
+                launcher.Close();
+                break;
+            default: break;
+        }
+    };
+    const auto openLauncher = [&] { launcher.Open(instance, root / L"assets" / L"fonts", launcherAction, launcherStatus); };
+    tray.Create(
+        instance, openLauncher, launcherAction,
+        [&] {
+            refreshLauncherCache(false);
+            return TrayMenuState{userVisible, voice.IsListening(), !diffusionExe.empty()};
+        });
+
     std::atomic<bool> waveRequested{true};  // il salue au démarrage
     voice.SetTranscriptCallback([&orchestrator, &waveRequested](std::string text, EmotionEstimate emotion) {
         std::string lower(text);
@@ -794,12 +952,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
         voice.Speak(phrases.Pick("greeting", {}, "Salut. Je suis en ligne."));
     }
 
+    if (!silentStart) openLauncher();  // lancé à la main : la fenêtre « Omnis » ; avec Windows : l'icône seulement
+
     // --- Boucle principale : messages + rendu cadencé -------------------------
     using clock = std::chrono::steady_clock;
     auto last = clock::now();
     auto lastTalk = clock::time_point{};
-    bool userVisible = true;  // Ctrl+Alt+H ; en jeu, avatarInGame décide en plus
-    bool running = true;
     while (running) {
         const SystemMode m = mode.load();
         // L'animation est à 24 i/s (12 en jeu) : on se réveille au rythme de 24 Hz et l'avatar
@@ -906,6 +1064,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
             avatar.SetContexts(contexts);
         }
         settings.Tick(dt);
+        launcher.Tick(dt);
+        {  // infobulle de l'icône : ce qu'il fait en ce moment
+            const wchar_t* tip = voice.IsListening() ? L"Omnis — je t'écoute"
+                                 : downloading.load() ? L"Omnis — je télécharge mes modèles"
+                                 : sys.backgroundWorkActive ? L"Omnis — je m'entraîne"
+                                 : m == SystemMode::Gaming ? L"Omnis — mode jeu"
+                                                           : L"Omnis — en ligne";
+            tray.SetTooltip(tip);
+        }
         // En jeu, une fenêtre posée sur le jeu peut le sortir du « flip indépendant » (latence, FPS) :
         // l'avatar n'apparaît que quand il parle ou t'écoute (avatarInGame = 1), et disparaît 2 s après.
         const bool talking = voice.IsSpeaking() || voice.IsListening();
@@ -976,6 +1143,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
 
     for (int id : {kHotkeyTalk, kHotkeyToggle, kHotkeyQuit, kHotkeyVad, kHotkeySettings}) UnregisterHotKey(nullptr, id);
     settings.Close();
+    launcher.Close();
+    tray.Destroy();
     governor.Stop();      // révoque un éventuel bail d'entraînement
     orchestrator.Stop();  // interrompt la génération en cours
     voice.SetVoiceTap(nullptr);

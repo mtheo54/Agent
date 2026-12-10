@@ -123,6 +123,7 @@ struct CompanionConfig {
     std::string contentVoice = "auto";   // "omnis", "moi" (prises « prends ma voix »), "auto" (ta voix pour les tutos et les techs)
     bool contentWeb = true;              // recherche web en lecture seule pour ses idées, sans attendre « surfe cette nuit »
     std::string contentBridge;           // dossier du pont ; vide = Vidéos\Omnis Diffusion\OMNIS
+    std::string diffusionExe;            // Omnis Diffusion.exe pour le bouton du lanceur ; vide = cherché tout seul
     std::vector<std::string> videoStudyQueries;  // vide = recherches par défaut // « prends ma place » : 60 min au plus (10 à 60)
     // En jeu : petit modèle sur CPU, chargé seulement si tu lui parles (VRAM laissée au jeu). Absent :
     // le modèle principal sur CPU (plus lent).

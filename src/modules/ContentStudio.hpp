@@ -51,6 +51,9 @@ bool QueueContentTopic(const std::filesystem::path& dataDir, const std::string& 
 // Résumé des retours, pour « tes TikTok ça donne quoi ? » : propositions, corrections, meilleures vidéos.
 std::string ContentStatus(const CompanionConfig& cfg);
 
+// Une ligne pour le lanceur : « 3 proposées · 1 à l'atelier · 2 publiées ». Vide si le studio est coupé.
+std::string ContentResume(const CompanionConfig& cfg);
+
 // Claude attend ma réponse sur au moins une vidéo (pont/atelier/*.json à l'état « omnis ») : lecture des fichiers seulement.
 bool ContentAtelierEnAttente(const CompanionConfig& cfg);
 

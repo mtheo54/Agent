@@ -100,6 +100,7 @@ CompanionConfig LoadConfig(const std::filesystem::path& jsonFile) {
         if (cfg.contentVoice != "omnis" && cfg.contentVoice != "moi") cfg.contentVoice = "auto";
         cfg.contentWeb = j.value("contentWeb", cfg.contentWeb);
         cfg.contentBridge = j.value("contentBridge", cfg.contentBridge);
+        cfg.diffusionExe = j.value("diffusionExe", cfg.diffusionExe);
         cfg.substituteMaxMinutes = std::clamp(j.value("substituteMaxMinutes", cfg.substituteMaxMinutes), 10, 60);
         cfg.perfAutoAdjust = j.value("perfAutoAdjust", cfg.perfAutoAdjust);
         cfg.perfMaxFpsDropPct = std::clamp(j.value("perfMaxFpsDropPct", cfg.perfMaxFpsDropPct), 0.5, 50.0);

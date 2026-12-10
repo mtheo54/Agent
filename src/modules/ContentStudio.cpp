@@ -644,6 +644,26 @@ std::string ContentStatus(const CompanionConfig& cfg) {
     return s;
 }
 
+std::string ContentResume(const CompanionConfig& cfg) {
+    if (!cfg.contentStudio) return {};
+    const fs::path bridge = ContentBridgeDir(cfg);
+    std::error_code ec;
+    int proposals = 0, atelier = 0, published = 0;
+    for (const auto& e : fs::directory_iterator(bridge / L"propositions", ec))
+        if (e.path().extension() == ".json") ++proposals;
+    for (const auto& e : fs::directory_iterator(bridge / L"atelier", ec))
+        if (e.path().extension() == ".json") {
+            const std::string etat = ReadJson(e.path()).value("etat", std::string{});
+            atelier += etat == "omnis" || etat == "claude";
+        }
+    for (const auto& f : ReadFeedbackDir(bridge / L"retours")) published += f.publie;
+    if (!proposals && !atelier && !published) return "aucune pour l'instant";
+    std::string s = std::format("{} proposée{}", proposals, proposals > 1 ? "s" : "");
+    if (atelier) s += std::format(" · {} à l'atelier", atelier);
+    s += std::format(" · {} publiée{}", published, published > 1 ? "s" : "");
+    return s;
+}
+
 bool ContentAtelierEnAttente(const CompanionConfig& cfg) {
     if (!cfg.contentStudio) return false;
     std::error_code ec;

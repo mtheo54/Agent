@@ -113,5 +113,7 @@
   "contentPerDay": 2,
   "contentVoice": "auto",
   "contentWeb": true,
-  "contentBridge": ""
+  "contentBridge": "",
+  // Bouton « Omnis Diffusion » du lanceur : chemin de l'exe si tu l'as installé ailleurs (vide = cherché tout seul).
+  "diffusionExe": ""
 }

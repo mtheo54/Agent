@@ -39,6 +39,7 @@ LZMANumBlockThreads=4
 WizardStyle=modern
 UninstallDisplayName=Omnis
 UninstallDisplayIcon={app}\CompanionAI.exe
+SetupIconFile=..\assets\omnis.ico
 CloseApplications=yes
 RestartApplications=no
 
@@ -77,7 +78,7 @@ Name: "{autodesktop}\Omnis"; Filename: "{app}\CompanionAI.exe"; WorkingDir: "{ap
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Omnis"; \
-  ValueData: """{app}\CompanionAI.exe"""; Flags: uninsdeletevalue; Tasks: startup
+  ValueData: """{app}\CompanionAI.exe"" --demarrage"; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
 #ifdef VcRedist
