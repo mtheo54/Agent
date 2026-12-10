@@ -352,6 +352,32 @@ Réponds en JSON :
     at.tours.push({ tour: at.tours.length + 1, version: p.version || 1, etape, le: Math.floor(Date.now() / 1000), claude: { notes: j.notes, avis: j.avis, points: j.points, compris: j.compris, lecon: j.lecon, titre_youtube: j.titre_youtube, verdict: j.verdict }, ...extra });
     at.etat = 'omnis'; at.etape = etape === 'final' ? 'final' : at.etape; await saveAt(p.id, at);
   }
+  /* ---------- tes validations ----------
+     Avant chaque grande étape, la vidéo s'arrête et attend ton clic dans l'onglet OMNIS : lancer le travail sur l'idée,
+     préparer des visuels, envoyer les prompts acceptés chez Google, monter, publier. Les allers-retours entre Claude
+     et OMNIS à l'intérieur d'une étape ne te sont pas demandés. Pas de délai : sans ta réponse, la vidéo attend. */
+  const ETAPES = { script: 'Commencer le travail sur cette idée', visuels: 'Préparer des visuels générés (images, clips)', generation: 'Envoyer les prompts acceptés chez Google', montage: 'Monter la vidéo', publication: 'Publier la vidéo' };
+  let feuxOn = true;
+  const feuxDe = id => (mem()[id] || {}).feux || {};
+  const setFeu = (id, etape, patch) => { const f = { ...feuxDe(id) }; f[etape] = { ...(f[etape] || {}), ...patch }; setMem(id, { feux: f }); };
+  /* 'ok', 'sans' (étape sautée), 'non' (vidéo abandonnée), ou null : on attend ta réponse */
+  function feu(p, etape, details) {
+    if (!feuxOn) return 'ok';
+    const f = feuxDe(p.id)[etape];
+    if (f && f.rep) return f.rep;
+    if (!f) {
+      setFeu(p.id, etape, { depuis: Date.now(), details });
+      NAT.notify({ title: 'OMNIS attend ton feu vert', body: `« ${p.titre} » : ${ETAPES[etape]} ? Ouvre Omnis Diffusion, onglet OMNIS.` });
+      msg(`« ${p.titre} » attend ta validation : ${ETAPES[etape].toLowerCase()}.`);
+    } else if (JSON.stringify(f.details) !== JSON.stringify(details)) setFeu(p.id, etape, { details });
+    return null;
+  }
+  /* ta réponse (boutons de l'onglet OMNIS) */
+  function repondre(id, etape, r) { if (!ETAPES[etape] || !['ok', 'sans', 'non'].includes(r)) return; setFeu(id, etape, { rep: r, le: Date.now() }); }
+  /* la première étape qui attend ta réponse, pour l'affichage */
+  const feuEnAttente = id => { const f = feuxDe(id); const e = Object.keys(ETAPES).find(k => f[k] && !f[k].rep); return e ? { etape: e, titre: ETAPES[e], ...f[e] } : null; };
+  const toiNon = async (p, at, etape) => { await abandon(p, at, `abandonnée par toi (étape : ${ETAPES[etape].toLowerCase()})`); return 'abandon'; };
+
   /* ---------- images Nano Banana (Gemini) ---------- */
   /* Après le script : Claude écrit un prompt par image utile, OMNIS accepte ou conteste chacun pendant sa séance
      (les prompts acceptés vont dans p.visuels), et rien ne part chez Gemini sans l'accord des deux. */
@@ -386,6 +412,12 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     const cap = { image: max.image - deja.filter(x => typeOf(x) === 'image').length, video: max.video - deja.filter(x => typeOf(x) === 'video').length };
     const h = at.tours.filter(t => t.etape === 'images'), last = h[h.length - 1];
     const fini = at.visuelsFini || (last && last.omnis && (last.omnis.avis || []).every(a => a.accord) && !last.omnis.objections);
+    if (!h.length && !at.visuelsFini && (cap.image > 0 || cap.video > 0)) {
+      const r = feu(p, 'visuels', { lignes: p.lignes.map((l, k) => `${k}. ${l.voix}`), possible: [cap.image ? `${cap.image} image${cap.image > 1 ? 's' : ''} (Nano Banana)` : '', cap.video ? `${cap.video} clip${cap.video > 1 ? 's' : ''} (Veo, ${v.mode === 'api' ? 'API' : 'ton abonnement dans Chrome'})` : ''].filter(Boolean).join(' et ') });
+      if (!r) return 'validation';
+      if (r === 'non') return toiNon(p, at, 'visuels');
+      if (r === 'sans') { at.etape = 'montage'; at.images = { saute: 'sans visuels (ton choix)' }; return null; }
+    }
     if (!fini && h.length < IA.toursMax && (cap.image > 0 || cap.video > 0)) {
       msg(`Claude prépare les visuels de « ${p.titre} »${v.ok ? ' (images et clips)' : ' (Nano Banana)'}…`);
       const r = await NAT.claude({ schema: IMG_SCHEMA, prompt: imagesPrompt(p, at, cap, deja) });
@@ -405,6 +437,14 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     }
     /* d'accord (ou plus rien à proposer) : seuls les prompts acceptés par OMNIS partent chez Gemini ; Claude n'est plus rappelé */
     at.visuelsFini = true;
+    const aFaire = deja.filter(x => { const f = (typeOf(x) === 'video' ? at.clipsFaits : at.imagesFaites) || {}, d = f[x.ligne]; return !(d && d.prompt === x.prompt && (d.fichier || d.erreur || d.demande)); });
+    if (aFaire.length) {
+      const nI = aFaire.filter(x => typeOf(x) === 'image').length, nV = aFaire.length - nI, prixV = v.mode === 'api' ? .8 : 0;
+      const r = feu(p, 'generation', { prompts: aFaire.map(x => `${typeOf(x) === 'video' ? 'Clip' : 'Image'} ligne ${x.ligne}${x.quoi ? ` (${x.quoi})` : ''} : ${x.prompt}`), cout: `environ ${(nI * .034 + nV * prixV).toFixed(2).replace('.', ',')} $${nV && v.mode !== 'api' ? ` (+ ${nV} clip${nV > 1 ? 's' : ''} sur ton abonnement)` : ''}` });
+      if (!r) return 'validation';
+      if (r === 'non') return toiNon(p, at, 'generation');
+      if (r === 'sans') { at.etape = 'montage'; at.images = { saute: 'génération refusée par toi' }; return null; }
+    }
     if (g.ok) await genererImages(p, at, deja.filter(x => typeOf(x) === 'image'));
     if (v.ok || (at.clipsFaits && Object.values(at.clipsFaits).some(x => x.demande))) { const r = await genererClips(p, at, deja.filter(x => typeOf(x) === 'video'), v); if (r) return r; }
     at.etape = 'montage';
@@ -477,6 +517,20 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     const out = await runExport(snaps ? { snaps: times, imagesSeules: true } : { snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
     return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), bruit: brArm(p), bruitJoue, model: !!model, ia: Object.keys(ia).filter(k => ia[k].type !== 'video').map(Number).sort((a, b) => a - b), clips: Object.keys(ia).filter(k => ia[k].type === 'video').map(Number).sort((a, b) => a - b), ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
   }
+  async function voixDe(item) {
+    if (!item.audio) return null;
+    let voice = S.media.find(m => m.path === item.audio && m.type === 'audio') || null;
+    if (!voice) { const b = await NAT.pontAudio(item.prop.audio); if (b) voice = await doImport(new File([b], item.prop.audio, { type: 'audio/wav' }), item.audio); }
+    return voice;
+  }
+  /* la vidéo telle qu'elle sortira, pour que tu la regardes avant de dire « publier » (rien n'est enregistré ni publié) */
+  async function apercu(id) {
+    if (busy) throw new Error('OMNIS travaille sur une vidéo, réessaie dans un instant');
+    const it = (await list()).find(x => x.prop.id === id); if (!it || !it.atelier) throw new Error('vidéo introuvable');
+    busy = true; const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
+    try { const { out } = await render(it.prop, it.atelier, await voixDe(it), false); return out.blob; }
+    finally { busy = false; Object.assign(S, { clips: bak.clips, name: bak.name, ratio: bak.ratio, selId: bak.sel }); setRatio(); renderAll(); save(); }
+  }
   /* un pas d'atelier pour une proposition : 'attente' (au tour d'OMNIS), 'tour' (Claude a jugé), 'publie', 'abandon', 'creneau' (pas de créneau libre) */
   async function process(item) {
     const p = item.prop; p.version = p.version || 1;
@@ -485,10 +539,22 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     if (at && at.etat === 'omnis') return 'attente';
     if (at && at.version !== p.version) return 'attente';  /* sa nouvelle version n'est pas encore écrite */
     at = at || { etat: 'claude', etape: 'script', version: p.version, tours: [] };
-    const etape0 = at.etape;
+    const etape0 = at.etape, avant = JSON.stringify(at);
+    /* en attente de ta réponse : l'atelier n'est réécrit que s'il a changé (le réécrire relancerait un passage) */
+    const attendre = async () => { if (JSON.stringify(at) !== avant) await saveAt(p.id, at); return 'validation'; };
+    if (at.etat === 'valide') {
+      const r = feu(p, 'publication', { titre: p.titre, legende: p.legende || '', hashtags: (p.hashtags || []).join(' ') });
+      if (!r) return attendre();
+      if (r === 'non') return toiNon(p, at, 'publication');
+    }
+    if (at.etape === 'script' && !at.tours.length && !at.scriptOk) {
+      const r = feu(p, 'script', { format: p.format, sujet: p.sujet, accroche: p.accroche, lignes: p.lignes.map(l => l.voix) });
+      if (!r) return attendre();
+      if (r === 'non' || r === 'sans') return toiNon(p, at, 'script');
+    }
     let voice = null;
     /* la voix déjà importée est reprise : la réimporter à chaque passage (toutes les heures) faisait grossir la mémoire sans fin */
-    if (item.audio) { voice = S.media.find(m => m.path === item.audio && m.type === 'audio') || null; if (!voice) { const b = await NAT.pontAudio(p.audio); if (b) voice = await doImport(new File([b], p.audio, { type: 'audio/wav' }), item.audio); } }
+    voice = await voixDe(item);
     if (at.etat === 'valide') return publishValidated(p, at, voice);
     /* les tours sur les prompts d'images ne comptent pas : ils ont leur propre limite (et ne bloquent jamais la vidéo) */
     const toursJuges = at.tours.filter(t => t.etape !== 'images').length;
@@ -502,10 +568,16 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
         if (!j.parfait) { await tour(p, at, 'script', j); msg(`Script d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`); return 'tour'; }
         at.etape = 'images'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
       }
-      if (at.etape === 'images') { const r = await etapeImages(p, at); if (r) return r; await saveAt(p.id, at); }
+      if (at.etape === 'images') { const r = await etapeImages(p, at); if (r === 'validation') return attendre(); if (r) return r; await saveAt(p.id, at); }
       /* en attente du tournage : le script validé est gardé, pour ne pas le refaire juger (et payer) à chaque passage */
       /* sauvé une seule fois (quand le script vient d'être validé) : réécrire l'atelier à chaque passage relançait un passage (le pont le voit) */
       if (await tournageAttend(p)) { if (at.etape === 'montage' && etape0 === 'script') await saveAt(p.id, at); return 'tournage'; }
+      if (!at.tours.some(t => t.etape === 'montage' || t.etape === 'final')) {
+        const nV = Object.values(at.imagesFaites || {}).filter(x => x.fichier).length + Object.values(at.clipsFaits || {}).filter(x => x.fichier).length;
+        const r = feu(p, 'montage', { visuels: nV, tournage: (tgDe(p.id) || {}).etat === 'fait' });
+        if (!r) return attendre();
+        if (r === 'non' || r === 'sans') return toiNon(p, at, 'montage');
+      }
       msg(`Claude juge le montage d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
       const { d } = await render(p, at, voice, true);
       if (d.planche && NAT.pontPlanche) await NAT.pontPlanche({ id: p.id, data: d.planche });  /* pour qu'OMNIS voie son montage */
@@ -588,6 +660,7 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     if (busy) { encore = true; return 0; }
     busy = true; let n = 0;
     try {
+      const st = NAT.getSettings ? await NAT.getSettings().catch(() => ({})) : {}; feuxOn = st.validation !== false;
       let k = 0; do { encore = false; n += await passe(); } while (encore && ++k < 3);
       await stats().catch(e => console.warn('stats OMNIS', e));
     } finally { busy = false; }
@@ -601,6 +674,8 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
         try { const st = await process(item); if (st === 'tour' || st === 'publie' || st === 'abandon') n++; }
         catch (e) { console.error(e); msg(`Vidéo d'OMNIS : ${e.message || e}`); if (e.code === 'no_key') break; }
       }
+      /* ce qui attend ta réponse, pour le launcher d'OMNIS (il affiche le nombre) */
+      if (NAT.pontValidations) { const r2 = await NAT.pontList(); const att = (r2.ok || []).filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide')).map(x => ({ id: x.prop.id, titre: x.prop.titre, f: feuEnAttente(x.prop.id) })).filter(x => x.f).map(x => ({ id: x.id, titre: x.titre, etape: x.f.etape, depuis: Math.floor(x.f.depuis / 1000) })); await NAT.pontValidations(att).catch(() => { }); }
       await ttDrafts();
     }
     return n;
@@ -608,5 +683,5 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage };
+  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES };
 }

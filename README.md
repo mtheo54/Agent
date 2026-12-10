@@ -643,6 +643,10 @@ lancer seul pendant son entraînement (processus bridé, arrêté en fin de séa
 elle date de plus de 3 jours. Testée sur un faux TikTok local (`tools/veille/test/test_veille.py`) ; les sélecteurs
 du vrai TikTok peuvent changer.
 
+**Rien ne se fait sans toi.** Avant chaque grande étape d'une vidéo (commencer, visuels, envoi chez Google, montage,
+publication), Omnis Diffusion s'arrête et attend ton clic dans l'onglet OMNIS ; le launcher affiche combien de vidéos
+attendent ton feu vert. Les échanges entre Claude et OMNIS dans une étape ne te sont pas demandés.
+
 **Ses images et clips générés.** Après le script, Claude peut proposer des images (Nano Banana) et des clips de 8 s
 (Veo) pour les phrases qui en ont besoin ; OMNIS accepte ou refuse chaque prompt, et seuls ceux acceptés par les deux
 partent chez Google. Les images passent par une clé API Gemini. Les clips passent soit par l'API, soit par ton

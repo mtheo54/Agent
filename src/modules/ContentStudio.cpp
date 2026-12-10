@@ -657,8 +657,12 @@ std::string ContentResume(const CompanionConfig& cfg) {
             atelier += etat == "omnis" || etat == "claude";
         }
     for (const auto& f : ReadFeedbackDir(bridge / L"retours")) published += f.publie;
+    // Ce qui attend ton feu vert (écrit par Omnis Diffusion) : affiché en premier, c'est à toi de jouer.
+    const nlohmann::json v = ReadJson(bridge / L"validations.json");
+    const int aValider = v.contains("attente") && v["attente"].is_array() ? static_cast<int>(v["attente"].size()) : 0;
     if (!proposals && !atelier && !published) return "aucune pour l'instant";
-    std::string s = std::format("{} proposée{}", proposals, proposals > 1 ? "s" : "");
+    std::string s = aValider ? std::format("{} attend{} ton feu vert · ", aValider, aValider > 1 ? "ent" : "") : std::string{};
+    s += std::format("{} proposée{}", proposals, proposals > 1 ? "s" : "");
     if (atelier) s += std::format(" · {} à l'atelier", atelier);
     s += std::format(" · {} publiée{}", published, published > 1 ? "s" : "");
     return s;

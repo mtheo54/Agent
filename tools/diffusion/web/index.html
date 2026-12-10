@@ -132,6 +132,9 @@
 <h4>Claude (et ce qu'il coûte)</h4>
 <label class="fl">Modèle<select id="setModele"><option value="claude-opus-5-5">Claude Opus 5.5 : le meilleur juge (4 $ / 20 $ par million de jetons)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 : deux fois moins cher (2 $ / 10 $)</option></select></label>
 <p class="note" id="setCout">L'API Claude se paie à l'usage, à part de l'abonnement Claude Pro ou Max (un abonnement ne donne pas d'accès à l'API).</p>
+<h4>Tes validations</h4>
+<label class="chk"><input type="checkbox" id="setFeux"> Me demander avant chaque grande étape d'une vidéo d'OMNIS (commencer, visuels, envoi chez Google, montage, publication)</label>
+<p class="note">Les échanges entre Claude et OMNIS dans une étape ne te sont pas demandés. Sans ta réponse, la vidéo attend.</p>
 <h4>Images Nano Banana (Gemini)</h4>
 <p class="note">Pour les vidéos d'OMNIS : après le script, Claude écrit un prompt par image utile, OMNIS accepte ou refuse chacun, et seuls les prompts acceptés par les deux partent chez Gemini. Ton abonnement Gemini (Google AI Pro) ne couvre pas l'API : crée une clé sur aistudio.google.com (facturation activée) ; les crédits Google Cloud mensuels de l'abonnement peuvent la payer.</p>
 <label class="fl">Clé API Gemini<input type="password" id="gemKey" placeholder="AIza… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>

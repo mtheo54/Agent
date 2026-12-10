@@ -59,7 +59,7 @@ if (rush.startsWith(tmp)) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', 
     const page = await b.newPage({ viewport: { width: 1300, height: 900 } }), errs = [];
     page.on('pageerror', e => errs.push(e.message));
     await page.addInitScript(() => {
-      window.odNative = new Proxy({ getSettings: async () => ({ hasKey: true, watch: null, auto: false, prep: false, ahead: 2, login: false, yt: { clientId: '', accounts: {}, privacy: 'private', auto: false }, tt: { clientKey: '', accounts: {}, auto: false } }), listCaptures: async () => [], listTournages: async () => [], notify: async () => { } },
+      window.odNative = new Proxy({ getSettings: async () => ({ validation: false, hasKey: true, watch: null, auto: false, prep: false, ahead: 2, login: false, yt: { clientId: '', accounts: {}, privacy: 'private', auto: false }, tt: { clientKey: '', accounts: {}, auto: false } }), listCaptures: async () => [], listTournages: async () => [], notify: async () => { } },
         { get: (t, k) => k in t ? t[k] : (k.startsWith('on') ? () => { } : async () => ({ ok: null })) });
     });
     await page.goto(pathToFileURL(path.join(web, 'index.html')).href); await page.waitForTimeout(2500);

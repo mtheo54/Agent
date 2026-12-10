@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('odNative', {
   gemini: o => ipcRenderer.invoke('gemini', o),
   geminiEtat: () => ipcRenderer.invoke('geminiEtat'),
   veoEtat: () => ipcRenderer.invoke('veoEtat'),
+  pontValidations: l => ipcRenderer.invoke('pontValidations', l),
   veoDemande: o => ipcRenderer.invoke('veoDemande', o),
   veoResultat: o => ipcRenderer.invoke('veoResultat', o),
   readFile: p => ipcRenderer.invoke('readFile', p),

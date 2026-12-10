@@ -213,8 +213,8 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })(), veo: (() => { const v = veoCfg(), w = PONT.veoVivant(); return { ...v, vivant: w ? { le: w.le, connecte: w.connecte, restants: w.restants } : null }; })() }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini, veo }) => {
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, validation: readSet().validation !== false, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })(), veo: (() => { const v = veoCfg(), w = PONT.veoVivant(); return { ...v, vivant: w ? { le: w.le, connecte: w.connecte, restants: w.restants } : null }; })() }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini, veo, validation }) => {
     const s = migrateYt(readSet());
     if (mo !== undefined && PRIX[mo]) s.modele = mo;
     if (tournage) { s.tournageApps = (tournage.apps || []).map(String).filter(Boolean).slice(0, 30); s.midiPort = String(tournage.midi || '').slice(0, 60); }
@@ -230,6 +230,7 @@ app.whenReady().then(() => {
       if (gemini.parVideo !== undefined) s.gemini.parVideo = Math.max(1, Math.min(8, +gemini.parVideo || 4));
       if (gemini.modele !== undefined) s.gemini.modele = /^[\w.-]{1,60}$/.test(gemini.modele) ? gemini.modele : 'auto';
     }
+    if (validation !== undefined) s.validation = !!validation;
     if (veo) {
       s.veo = s.veo || {};
       if (veo.on !== undefined) s.veo.on = !!veo.on;
@@ -281,6 +282,7 @@ app.whenReady().then(() => {
   ipcMain.handle('pontPlanche', wrap(async o => PONT.planche(o.id, o.data)));
   ipcMain.handle('pontVeille', wrap(async () => PONT.veille()));
   ipcMain.handle('pontBilans', wrap(async () => PONT.bilans()));
+  ipcMain.handle('pontValidations', wrap(async l => PONT.validations(l)));
   ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
   ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
   ipcMain.handle('listCaptures', () => listCaptures());

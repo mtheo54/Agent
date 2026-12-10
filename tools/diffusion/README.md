@@ -51,6 +51,16 @@ Page Bilan → **Vidéos d'OMNIS** : où en est chaque vidéo (qui doit jouer, n
 
 Test de bout en bout : `node test/atelier.test.cjs <atelierstep>` (Playwright). Il utilise le vrai pont, un Claude simulé et OMNIS joué par `tools/sim/atelierstep.cpp`, qui reprend la même logique que lui.
 
+## Ton feu vert avant chaque grande étape
+Une vidéo d'OMNIS s'arrête avant chaque grande étape et attend ton clic dans l'onglet OMNIS (une notification te prévient, et le launcher d'OMNIS affiche combien de vidéos t'attendent) :
+1. **Commencer** : tu vois l'idée et son script avant que Claude ne le juge.
+2. **Visuels** : une fois le script validé, avant que Claude propose des images ou des clips (bouton « Sans visuels » pour s'en passer).
+3. **Envoi chez Google** : la liste exacte des prompts acceptés par Claude et OMNIS, avec le coût, avant toute génération.
+4. **Montage**.
+5. **Publication** : « Voir la vidéo » la rend telle qu'elle sortira, sans rien publier ; puis « Publier ».
+
+À chaque étape, « Abandonner la vidéo » l'arrête, et OMNIS apprend que tu l'as refusée. Les allers-retours entre Claude et OMNIS à l'intérieur d'une étape ne te sont pas demandés. Sans ta réponse, la vidéo attend, sans délai. Le tournage garde ses propres boutons (« Tourner maintenant », « Sans tournage »). Réglages → « Tes validations » pour couper tout ça. Test : `node test/feux.test.cjs <dossier atelierstep>`.
+
 ## Il s'adapte aux commentaires, sans dériver
 Chaque jour, les commentaires des vidéos d'OMNIS sont triés sur place, sans IA :
 - **écartés** : haine ou sujet sur un groupe protégé (origine, religion, genre, sexualité, handicap), même gentil ; agressions ; tout ce qui pousse au pire (plus méchant, clash d'une personne, infos privées, triche, piratage) ; spam. Ces commentaires ne servent jamais : ni leçon, ni idée, ni réglage, ni réponse automatique. Une vidéo qui en attire beaucoup compte comme un échec, même si elle fait des vues : la polémique ne paie pas ;

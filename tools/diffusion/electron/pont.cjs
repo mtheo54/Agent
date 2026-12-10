@@ -90,6 +90,11 @@ function veoClip(id, nom, data) {
   const f = path.join(d, k.nom + '.mp4'), tmp = f + '.tmp'; fs.writeFileSync(tmp, Buffer.from(data)); fs.renameSync(tmp, f); return f;
 }
 function veoVivant() { const j = lireBrut(path.join(sub('veo'), 'vivant.json')); return j && Number.isFinite(+j.le) ? j : null; }
+/* ce qui attend la réponse du créateur (écrit par Omnis Diffusion, lu par le launcher d'OMNIS) */
+function validations(liste) {
+  const l = (Array.isArray(liste) ? liste : []).slice(0, 50).filter(x => x && safeId(x.id)).map(x => ({ id: x.id, titre: String(x.titre || '').slice(0, 120), etape: String(x.etape || '').slice(0, 20), depuis: +x.depuis || 0 }));
+  writeJson(path.join(base, 'validations.json'), { schema: SCHEMA, maj: Math.floor(Date.now() / 1000), attente: l }); return l.length;
+}
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
 
 /* nouvelles propositions : prévient la fenêtre (le fichier est complet, il a été renommé d'un coup) */
@@ -111,4 +116,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, validations };
