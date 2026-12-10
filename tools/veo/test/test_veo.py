@@ -93,7 +93,7 @@ def lancer(url=URL, *extra):
     return subprocess.run(args, capture_output=True, text=True, timeout=240)
 
 
-P1 = 'A small chrome AI with cyan eyes turns toward the camera, slow push-in, dark studio, vertical 9:16, no text'
+P1 = 'A small chrome AI with cyan eyes turns toward the camera, slow push-in, dark studio, vertical 9:16, no text.\n[00:00-00:04] it blinks.\n[00:04-00:08] it smiles.'
 demande('v123', 'l3', P1)
 demande('v123', 'l1', 'Ce prompt part par l\'API, pas par Chrome du tout', mode='api')
 demande('v123', 'l2', 'mal nommé mais assez long', fichier='autre.json')
@@ -103,7 +103,7 @@ faite = pont / 'veo' / 'faites' / 'v123__l3.json'
 res = json.loads(faite.read_text(encoding='utf-8')) if faite.exists() else {}
 check(len(recu) == 1, f'un seul prompt envoyé à Gemini (reçus : {len(recu)})')
 check(bool(recu) and recu[0]['mode'] == 'video', 'le mode Vidéo est choisi avant l\'envoi')
-check(bool(recu) and recu[0]['t'].strip() == P1, 'le prompt tapé est exactement celui accepté par OMNIS')
+check(bool(recu) and recu[0]['t'].strip() == '8-second video. ' + P1.replace('\n', ' ') and '\n' not in recu[0]['t'], 'le prompt tapé est celui accepté par OMNIS, sur une seule ligne (Entrée enverrait trop tôt), précédé de la durée voulue')
 check(res.get('prompt') == P1 and res.get('par') == 'chrome' and not res.get('erreur'), 'résultat écrit dans veo/faites')
 check('Je crée ta vidéo' in res.get('reponse', '') and P1 not in res.get('reponse', ''), f"la réponse de Gemini est gardée pour la conversation ({res.get('reponse', '')!r})")
 f = Path(res.get('fichier', '/nulle/part'))

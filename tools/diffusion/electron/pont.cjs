@@ -74,13 +74,13 @@ function image(id, nom, data, mime) {
    pont/veo/vivant.json : le programme Chrome dit qu'il tourne (toutes les minutes). */
 const veoCle = (id, nom) => { id = safeId(id); nom = safeId(nom); if (!id || !nom) throw new Error('identifiant invalide'); return { id, nom, f: `${id}__${nom}.json` }; };
 const lireBrut = f => { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } };
-function veoDemande(id, nom, prompt, mode) {
+function veoDemande(id, nom, prompt, mode, duree) {
   const k = veoCle(id, nom), f = path.join(sub(path.join('veo', 'demandes')), k.f), old = lireBrut(f);
   const texte = String(prompt || '').trim().slice(0, 4000); if (texte.length < 10) throw new Error('prompt vide');
   if (old && old.prompt === texte) return old;
   /* prompt changé : l'ancien résultat ne vaut plus */
   try { fs.unlinkSync(path.join(sub(path.join('veo', 'faites')), k.f)); } catch { }
-  const j = { schema: 'omnis-veo/1', id: k.id, nom: k.nom, prompt: texte, ratio: '9:16', mode: mode === 'api' ? 'api' : 'chrome', le: Math.floor(Date.now() / 1000) };
+  const j = { schema: 'omnis-veo/1', id: k.id, nom: k.nom, prompt: texte, ratio: '9:16', duree: Math.max(3, Math.min(15, Math.round(+duree) || 8)), mode: mode === 'api' ? 'api' : 'chrome', le: Math.floor(Date.now() / 1000) };
   writeJson(f, j); return j;
 }
 function veoResultat(id, nom) { const k = veoCle(id, nom); return lireBrut(path.join(sub(path.join('veo', 'faites')), k.f)); }

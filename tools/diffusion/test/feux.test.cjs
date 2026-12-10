@@ -20,7 +20,8 @@ const prop = (id, n) => ({ schema: 'omnis-pont/1', id, auteur: 'OMNIS', platefor
   legende: 'Il chauffe plus que mon radiateur', hashtags: ['#pc'], voix: '', audio: '', ia: true });
 const ID = '20261210-troll-0201', ID2 = '20261210-troll-0202', ID3 = '20261210-troll-0203', ID4 = '20261210-troll-0204';
 fs.writeFileSync(path.join(base, 'propositions', ID + '.json'), JSON.stringify(prop(ID, 1)));
-const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a small chrome robot warming its hands. Setting: a dark bedroom, a tangled RGB cable and an energy drink can on the desk. Vertical 9:16, medium shot, subject centered, empty bottom third for subtitles. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No text, no letters, no logos, no watermark, no real person.';
+const P_IMG = "A dark bedroom where a gaming PC glows red-hot like a heater, a small round chrome robot with glowing cyan eyes warming its hands in front of it. Around it, a mechanical keyboard with one missing keycap, a cold mug of coffee with a skin on top, and a tangle of USB cables spilling off the desk. Vertical 9:16, medium close-up, slightly low angle with a 35mm lens, the robot placed in the upper two thirds of the frame, the bottom third kept calm on the dark desk surface for subtitles. A cold cyan rim light from the monitor behind traces the robot's silhouette, while a warm orange desk lamp from the right reflects as a soft highlight across its chrome head. Stylized 3D animated render with soft clay-like shading and rounded friendly shapes. Palette of deep charcoal, midnight navy and graphite, with electric cyan #4fd1ff as the only accent color, used for glows, screens and eyes. Gentle volumetric haze, smooth subsurface materials, crisp silhouettes, playful but clean. No text, no letters, no logos, no watermark, no real person.";
+const ESC = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));  /* comme la page de conversation */
 
 (async () => {
   const b = await chromium.launch();
@@ -126,7 +127,7 @@ const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a s
   check(gem.length === 1 && gem[0].prompt === P_IMG && await enAttente() === 'montage' && !calls.some(c => c.etape === 'montage'), 'feu vert du launcher : image générée, arrêt avant le montage (le « sans » invalide n\'a rien sauté)');
   /* la conversation, pour le launcher et l'onglet OMNIS */
   const cf = path.join(base, 'conversations', ID + '.html'), conv = fs.existsSync(cf) ? fs.readFileSync(cf, 'utf8') : '';
-  check(conv.includes('Claude ↔ OMNIS') && conv.includes('Tour 1') && conv.includes(P_IMG) && conv.includes('Image reçue') && conv.includes('gemini-nano-banana-3'), 'conversation écrite dans le pont : tours Claude ↔ OMNIS et échange avec Gemini');
+  check(conv.includes('Claude ↔ OMNIS') && conv.includes('Tour 1') && conv.includes(ESC(P_IMG)) && conv.includes('Image reçue') && conv.includes('gemini-nano-banana-3'), 'conversation écrite dans le pont : tours Claude ↔ OMNIS et échange avec Gemini');
   check(conv.includes('Envoyer les prompts acceptés chez Google') && /oui<\/span>/.test(conv) && conv.includes('Monter la vidéo') && conv.includes('attend ta réponse'), 'la conversation montre tes réponses et ce qui t\'attend');
   check(!/<script/i.test(conv) && conv.includes("default-src 'none'"), 'page de conversation sans script');
   const x = await page.evaluate(() => window.ODM.OM.conversation({ id: 'z', titre: '<img src=x onerror=alert(1)>', lignes: [{ voix: '</p><script>alert(1)</script>' }] }, { tours: [{ tour: 1, etape: 'script', claude: { avis: '<b>gras</b>', points: [] } }] }));
@@ -134,7 +135,7 @@ const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a s
   await page.evaluate(() => window.ODM.renderOmnis()); await page.waitForTimeout(300);
   await page.evaluate(i => document.querySelector(`#omList [data-conv="${i}"]`).click(), ID); await page.waitForTimeout(400);
   const cd = await page.evaluate(() => ({ ouvert: !document.getElementById('convDlg').hidden, html: document.getElementById('convF').srcdoc, sb: document.getElementById('convF').getAttribute('sandbox') }));
-  check(cd.ouvert && cd.html.includes(P_IMG) && cd.sb === '', '« Voir la conversation » dans l\'onglet OMNIS (cadre isolé)');
+  check(cd.ouvert && cd.html.includes(ESC(P_IMG)) && cd.sb === '', '« Voir la conversation » dans l\'onglet OMNIS (cadre isolé)');
   if (process.env.CONV) { const f = page.frameLocator('#convF'); await page.waitForTimeout(300); await page.locator('#convDlg .dlgb').screenshot({ path: process.env.CONV }); }
   await page.evaluate(() => document.getElementById('convClose').click());
   /* 5 : oui -> montage jugé, OMNIS valide, arrêt avant la publication */

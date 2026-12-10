@@ -681,8 +681,8 @@ la vidéo (pont `conversations/<id>.html`) avec la proposition d'OMNIS, tes rép
 ce qu'OMNIS accepte ou refuse et pourquoi) et ce qui a été demandé à Gemini (prompt envoyé, image ou clip reçu, réponse
 de Gemini, erreur). Même page dans Omnis Diffusion (« Voir la conversation »).
 
-**Ses images et clips générés.** Après le script, Claude peut proposer des images (Nano Banana) et des clips de 8 s
-(Veo) pour les phrases qui en ont besoin ; OMNIS accepte ou refuse chaque prompt, et seuls ceux acceptés par les deux
+**Ses images et clips générés.** Après le script, Claude peut proposer des images (Nano Banana) et des clips vidéo de la durée de la phrase
+(Gemini Omni, qui a remplacé Veo ; 3 à 10 s par ton abonnement, 15 s par l'API) pour les phrases qui en ont besoin ; OMNIS accepte ou refuse chaque prompt, et seuls ceux acceptés par les deux
 partent chez Google. Les images passent par une clé API Gemini. Les clips passent soit par l'API, soit par ton
 abonnement Gemini : `tools/veo` (double-clic sur `veo.bat`) tape le prompt dans Gemini, dans un Chrome à part connecté
 à ton compte Google, à un rythme humain et quelques clips par jour au plus. Détails et risques :

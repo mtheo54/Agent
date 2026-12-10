@@ -4,6 +4,7 @@ import { S, TRACKS, KTR, CLS, KN, animOf, mBy, cBy, dur, add, val, setProp, togg
 import { OD, prod, peakAt, addDemo, importFile, kindOf, musique } from './media.js';
 import { caler, meilleurPassage } from './beat.js';
 import * as ST from './soustitres.js';
+import * as PR from './prompts.js';
 import { render, D3N, TRANS } from './draw.js';
 import * as G from './gl.js';
 import { exportVideo } from './export.js';
@@ -450,6 +451,32 @@ $('stGo').addEventListener('click', () => {
   const n = poserSt(t, cBy($('stSrc').value), Math.max(1, Math.min(8, +$('stN').value || 3)), $('stAnim').value);
   $('stDlg').hidden = true; renderAll(); save();
   msg(n ? `${n} sous-titre${n > 1 ? 's' : ''} posé${n > 1 ? 's' : ''} sur la voix. Corrige-les si besoin : le monteur retient tes retouches.` : 'Aucun sous-titre posé (son illisible ?).');
+});
+
+/* ---------- prompt Gemini sur mesure : ton idée en français -> un prompt anglais long et précis, contrôlé ---------- */
+$('prStyle').innerHTML = Object.entries(PR.STYLES).map(([k, x]) => `<option value="${k}">${esc(x.nom)}</option>`).join('') + '<option value="libre">Libre (Claude invente un style pour l\'idée)</option>';
+const prMaj = () => { const v = $('prType').value === 'video'; $('prDuree').disabled = !v;
+  $('prDureeNote').textContent = v ? 'Durée : avec ton abonnement Google AI Pro, l\'appli Gemini fait 10 s au plus (15 s avec Ultra, ou par l\'API) ; tu peux ensuite prolonger le clip de 10 s dans l\'appli.' : ''; };
+$('prType').addEventListener('change', prMaj);
+$('bPrompt').addEventListener('click', () => { prMaj(); $('prDlg').hidden = false; $('prIdee').focus(); });
+$('prClose').addEventListener('click', () => { $('prDlg').hidden = true; });
+$('prCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('prTxt').value); $('prInfo').textContent = 'Copié : colle-le dans Gemini.'; } catch { $('prTxt').select(); document.execCommand('copy'); } });
+$('prGo').addEventListener('click', async () => {
+  const idee = $('prIdee').value.trim(); if (!idee) { $('prIdee').focus(); return; }
+  if (!NAT || !NAT.claude) { $('prInfo').textContent = 'Il faut la clé Claude (Réglages) pour écrire le prompt.'; $('prOut').hidden = false; return; }
+  const type = $('prType').value, style = $('prStyle').value, duree = Math.max(3, Math.min(15, +$('prDuree').value || 8)), o = { idee, type, style, duree, dureeMax: Math.max(10, duree) };
+  const opts = { dureeMax: o.dureeMax, styleLibre: style === 'libre' };
+  $('prGo').disabled = true; $('prGo').textContent = 'Claude écrit…';
+  try {
+    let r = await NAT.claude({ schema: PR.PROMPT_SCHEMA, prompt: PR.demandePrompt(o) }); if (r.error) throw new Error(r.error);
+    let pb = PR.verifierPrompt(r.plan.prompt, type, opts);
+    if (type === 'video' && !pb.length && PR.dureePrompt(r.plan.prompt) !== duree) pb = [`durée ${PR.dureePrompt(r.plan.prompt)} s au lieu de ${duree} s`];
+    /* une seule réécriture si le contrôle refuse */
+    if (pb.length) { const r2 = await NAT.claude({ schema: PR.PROMPT_SCHEMA, prompt: PR.demandePrompt({ ...o, precedent: r.plan.prompt, problemes: pb }) }); if (!r2.error) { r = r2; pb = PR.verifierPrompt(r.plan.prompt, type, opts); } }
+    $('prTxt').value = r.plan.prompt; $('prOut').hidden = false;
+    $('prInfo').textContent = `${r.plan.explication} — ${r.plan.prompt.split(/\s+/).length} mots.${pb.length ? ` Attention, le contrôle signale encore : ${pb.join(' ; ')}.` : ' Contrôle automatique : bon.'}`;
+  } catch (e) { $('prOut').hidden = false; $('prInfo').textContent = 'Échec : ' + (e.message || e); }
+  finally { $('prGo').disabled = false; $('prGo').textContent = 'Écrire le prompt'; }
 });
 
 /* ---------- export en série : les N meilleurs passages de la musique, une vidéo chacun ---------- */

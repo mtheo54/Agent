@@ -37,6 +37,7 @@
 <span class="eng" id="engine"></span>
 <button class="ib" id="bUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler"></button><button class="ib" id="bRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"></button>
 <button class="ib" id="bSet" title="Réglages de l'application" aria-label="Réglages" hidden></button>
+<button class="nb" id="bPrompt" title="Écrire un prompt Gemini précis à partir de ton idée">✦ Prompt Gemini</button>
 <button class="nb ai" id="aiOpen"></button>
 <button class="nb pri" id="bExport"></button>
 </div>
@@ -110,6 +111,14 @@
 <span class="row"><label class="fl">Mots par sous-titre<input type="number" id="stN" min="1" max="8" value="3"></label><label class="fl">Entrée<select id="stAnim"><option value="mot">Mot à mot (chaque mot apparaît quand il est dit)</option><option value="karaoke">Karaoké (le mot dit s'allume)</option></select></label></span>
 <p class="note" id="stAppris"></p>
 <div class="acts"><button class="nb" id="stOubli">Oublier mes retouches</button><span class="sp"></span><button class="nb" id="stClose">Annuler</button><button class="nb pri" id="stGo">Poser les sous-titres</button></div></div></div>
+<div class="dlg" id="prDlg" hidden><div class="dlgb scroll-y" style="max-width:760px"><h3>Prompt Gemini sur mesure</h3>
+<p class="note">Décris ce que tu veux, en français, comme tu le dirais. Claude en fait un prompt anglais long et précis (caméra, sujet, action, décor, lumière, style, son), selon les guides de Google, puis le contrôle automatique le vérifie. Copie-le ensuite dans Gemini.</p>
+<label class="fl">Ton idée<textarea id="prIdee" rows="4" placeholder="Ex. : mon robot OMNIS qui se fait éjecter de la chaise de gamer quand le PC surchauffe, ambiance film d'action ridicule"></textarea></label>
+<span class="row"><label class="fl">Type<select id="prType"><option value="video">Clip vidéo</option><option value="image">Image</option></select></label><label class="fl">Style<select id="prStyle"></select></label><label class="fl">Durée (s)<input type="number" id="prDuree" min="3" max="15" value="8"></label></span>
+<p class="note" id="prDureeNote"></p>
+<div class="acts"><button class="nb" id="prClose">Fermer</button><button class="nb pri" id="prGo">Écrire le prompt</button></div>
+<div id="prOut" hidden><label class="fl">Prompt<textarea id="prTxt" rows="12" readonly></textarea></label><p class="note" id="prInfo"></p><div class="acts"><button class="nb" id="prCopy">Copier</button></div></div>
+</div></div>
 <div class="dlg" id="serieDlg" hidden><div class="dlgb" style="max-width:560px"><h3>Exporter en série</h3>
 <p class="note" id="serieNote"></p>
 <label class="fl">Nombre de vidéos<input type="number" id="serieN" min="2" max="8" value="3"></label>
@@ -159,12 +168,12 @@
 <label class="fl">Modèle (« auto » = le Nano Banana le plus récent que ta clé peut appeler)<input id="gemModele" placeholder="auto"></label>
 <p class="note" id="gemCout"></p>
 <h4>Clips vidéo Veo</h4>
-<p class="note">Pour une phrase où le mouvement compte, Claude peut proposer un clip de 8 s. OMNIS doit accepter son prompt, comme pour les images ; rien ne part avant. Deux façons de le faire : <b>Chrome</b> passe par ton abonnement Gemini (programme <code>tools/veo</code>, à lancer sur ce PC, avec son propre profil Chrome connecté à ton compte Google ; quelques clips par jour) ; <b>API</b> utilise la clé ci-dessus, facturée à la seconde (environ 0,80 $ le clip en « fast »).</p>
+<p class="note">Pour une phrase où le mouvement compte, Claude peut proposer un clip de la durée de la phrase (3 à 10 s par ton abonnement, jusqu'à 15 s par l'API ; Gemini Omni, qui a remplacé Veo). OMNIS doit accepter son prompt, comme pour les images ; rien ne part avant. Deux façons de le faire : <b>Chrome</b> passe par ton abonnement Gemini (programme <code>tools/veo</code>, à lancer sur ce PC, avec son propre profil Chrome connecté à ton compte Google ; quelques clips par jour) ; <b>API</b> utilise la clé ci-dessus, facturée à la seconde (environ 0,07 $ la seconde en 720p, soit 0,70 $ un clip de 10 s).</p>
 <label class="chk"><input type="checkbox" id="veoOn"> Faire des clips Veo pour les vidéos d'OMNIS</label>
 <label class="fl">Par où<select id="veoMode"><option value="chrome">Chrome (ton abonnement Gemini)</option><option value="api">API (clé Gemini, payant)</option></select></label>
 <label class="fl">Clips par vidéo, au plus<input type="number" id="veoPar" min="1" max="3" step="1"></label>
 <label class="fl">Attente au plus (heures) : au-delà, la vidéo est montée sans le clip<input type="number" id="veoAttente" min="1" max="48" step="1"></label>
-<label class="fl">Qualité (API)<select id="veoQualite"><option value="lite">lite (≈ 0,40 $ le clip)</option><option value="fast">fast (≈ 0,80 $)</option><option value="standard">standard (≈ 3,20 $)</option></select></label>
+<label class="fl">Qualité (API)<select id="veoQualite"><option value="lite">360p (≈ 0,02 $ la seconde)</option><option value="fast">720p (≈ 0,07 $ la seconde)</option><option value="standard">1080p (≈ 0,10 $ la seconde)</option></select></label>
 <label class="fl">Budget API du mois (dollars)<input type="number" id="veoBudget" min="0" max="500" step="1"></label>
 <p class="note" id="veoSt"></p>
 <h4>Tournage sur ton PC</h4>

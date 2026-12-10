@@ -187,7 +187,7 @@ int main(int argc, char** argv) {
         // Un clip Veo accepté va aussi dans « visuels », marqué « video » ; l'image de la ligne 1 reste.
         const Atelier c = ParseAtelier(Tour("images", R"([{"cible":"video","cle":"","ligne":3,"quoi":"OMNIS se retourne","avant":"","apres":"A small chrome AI turns toward the camera, eyes light up cyan, slow push-in, vertical 9:16, no text","pourquoi":"la chute","gravite":2}])"));
         const std::string qc = AtelierPrompt(prop, *c.Dernier(), "", false, "");
-        CHECK(qc.find("Veo") != std::string::npos && qc.find("[video ligne 3]") != std::string::npos);
+        CHECK(qc.find("fait par Gemini") != std::string::npos && qc.find("[video ligne 3]") != std::string::npos);
         AtelierReponse r3 = ParseAtelierReponse(R"({"avis":[{"accord":true,"pourquoi":"le mouvement sert la chute"}],"objections":"","valide":true})", 1);
         AppliquerAtelier(prop, *c.Dernier(), r3, false, mots);
         CHECK(prop["visuels"].size() == 2 && prop["visuels"][1]["type"] == "video" && prop["visuels"][1]["ligne"] == 3 && prop["visuels"][0]["type"] == "image");

@@ -65,12 +65,12 @@ function veoEtat() {
     const w = PONT.veoVivant(), age = w ? Date.now() / 1000 - w.le : Infinity;
     if (age > 900) return { ok: false, raison: 'programme Veo (Chrome) pas lancé' };
     if (w.connecte === false) return { ok: false, raison: 'Chrome du programme Veo pas connecté à Gemini' };
-    return { ok: true, mode: 'chrome', parVideo: v.parVideo, attenteH: v.attenteH, restantsJour: w.restants };
+    return { ok: true, mode: 'chrome', parVideo: v.parVideo, attenteH: v.attenteH, restantsJour: w.restants, dureeMax: 10 };  /* abonnement Google AI Pro : 10 s au plus dans l'appli Gemini (15 s en Ultra) */
   }
   if (!geminiKey().key) return { ok: false, raison: 'pas de clé API Gemini (mode API)' };
-  const prix = VEO.PRIX_SECONDE[v.qualite] * VEO.DUREE;
-  if (v.budget - v.cout.usd < prix) return { ok: false, raison: `budget Veo du mois atteint (${v.budget} $)` };
-  return { ok: true, mode: 'api', parVideo: v.parVideo, attenteH: v.attenteH, reste: v.budget - v.cout.usd };
+  const prix = VEO.prixClip(v.qualite, VEO.DUREE_MIN);
+  if (v.budget - v.cout.usd < prix) return { ok: false, raison: `budget vidéo du mois atteint (${v.budget} $)` };
+  return { ok: true, mode: 'api', parVideo: v.parVideo, attenteH: v.attenteH, reste: v.budget - v.cout.usd, dureeMax: VEO.DUREE_MAX };
 }
 /* mode API : le clip est fait en tâche de fond, le résultat écrit dans le pont comme le ferait le programme Chrome */
 const veoJobs = new Set();
@@ -79,7 +79,7 @@ function veoApi(d) {
   (async () => {
     try {
       const e = veoEtat(); if (!e.ok || e.mode !== 'api') throw Object.assign(new Error(e.raison || 'mode Chrome'), { code: /budget/.test(e.raison || '') ? 'budget' : 'no_key' });
-      const v = veoCfg(), r = await VEO.clip({ key: geminiKey().key, prompt: d.prompt, qualite: v.qualite, budget: { max: v.budget, reste: e.reste } });
+      const v = veoCfg(), r = await VEO.clip({ key: geminiKey().key, prompt: d.prompt, secondes: d.duree || VEO.DUREE, qualite: v.qualite, budget: { max: v.budget, reste: e.reste } });
       const s = readSet(); s.veo = s.veo || {}; const c = veoCfg().cout; c.usd += r.usd; c.clips++; s.veo.cout = c; writeSet(s);
       PONT.veoFait(d.id, d.nom, { prompt: d.prompt, fichier: PONT.veoClip(d.id, d.nom, r.mp4), modele: r.modele, usd: r.usd, par: 'api' });
     } catch (e) { PONT.veoFait(d.id, d.nom, { prompt: d.prompt, erreur: e.message, code: e.code || 'api', par: 'api' }); }
@@ -302,9 +302,9 @@ app.whenReady().then(() => {
   }));
   /* Veo : appelé seulement par l'atelier, avec un prompt écrit par Claude et accepté par OMNIS */
   ipcMain.handle('veoEtat', () => veoEtat());
-  ipcMain.handle('veoDemande', wrap(async ({ id, nom, prompt }) => {
+  ipcMain.handle('veoDemande', wrap(async ({ id, nom, prompt, duree }) => {
     const e = veoEtat(); if (!e.ok) throw Object.assign(new Error(e.raison), { code: /budget/.test(e.raison) ? 'budget' : 'no_key' });
-    const d = PONT.veoDemande(id, nom, prompt, e.mode);
+    const d = PONT.veoDemande(id, nom, prompt, e.mode, duree);
     if (e.mode === 'api' && !PONT.veoResultat(id, nom)) veoApi(d);
     return { mode: e.mode };
   }));

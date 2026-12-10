@@ -11,7 +11,7 @@ import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
 import { conversationHtml } from './conversation.js';
-import { GABARIT, verifierPrompt, corrigerPrompt, cleVisuel } from './prompts.js';
+import { GABARIT, EXEMPLES, STYLES, stylesTxt, verifierPrompt, corrigerPrompt, cleVisuel, stylesMelanges, dureePrompt } from './prompts.js';
 import * as AD from './adapt.js';
 import { PLAN_SCHEMA, planPrompt, verifierPlan, zoomsClics, ecranClic, passage, AUTORISES } from './tournage.js';
 import { tourner } from './tournage-run.js';
@@ -22,7 +22,7 @@ const FACTS = new Set(['tech-lol', 'tuto-logiciel', 'top', 'mythe-vrai', 'serie'
 const AT = { seuil: 9, toursMax: 8, images: 6, tournageH: 8, ...(TT.atelier ? { seuil: +TT.atelier.seuil || 9, toursMax: +TT.atelier.tours_max || 8, images: +TT.atelier.images || 6, tournageH: +TT.atelier.attente_tournage_h || 8 } : {}) };
 /* images Nano Banana (Gemini) : prompts écrits par Claude, acceptés par OMNIS, puis seulement générés */
 const IA = { max: 4, toursMax: 3, regles: [], ...((TT.atelier && TT.atelier.images_ia) ? { max: +TT.atelier.images_ia.max || 4, toursMax: +TT.atelier.images_ia.tours_max || 3, regles: TT.atelier.images_ia.regles || [] } : {}) };
-/* clips Veo (8 s) : même chemin, Claude écrit, OMNIS accepte, puis seulement envoyés (abonnement par Chrome, ou API) */
+/* clips vidéo (Gemini Omni, ex-Veo ; 3 à 10 s par l'abonnement, 15 s par l'API) : même chemin, Claude écrit, OMNIS accepte, puis seulement envoyés (abonnement par Chrome, ou API) */
 const VC = { max: 2, regles: [], ...((TT.atelier && TT.atelier.clips_veo) ? { max: +TT.atelier.clips_veo.max || 2, regles: TT.atelier.clips_veo.regles || [] } : {}) };
 const IMG_SCHEMA = { type: 'object', additionalProperties: false, required: ['avis', 'images'], properties: {
   avis: { type: 'string' },
@@ -81,7 +81,7 @@ export function makeOmnis(h) {
   const BRUIT = { aucun: 'aucun bruitage (expérience du labo)', complet: 'bruitages très bas sous la voix : souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés' };
   function montageTxt(p, d) {
     const st = d.style;
-    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » coupée sur les phrases (une phrase longue fait 2 ou 3 plans inégaux, ${st.coupe} s au plus), zooms alternés` : `fond génératif calme, coupé sur les phrases`}${d.ia && d.ia.length ? `, images générées (Nano Banana) sur les lignes ${d.ia.join(', ')}, zoom lent` : ''}${d.clips && d.clips.length ? `, clips vidéo générés (Veo, 8 s, son coupé) sur les lignes ${d.clips.join(', ')}` : ''}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; coupes franches, une transition sur trois changements de phrase ; aberration ${st.fx} % deux fois au plus ; grain léger ; ${BRUIT[d.bruit] || BRUIT.complet}.
+    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » coupée sur les phrases (une phrase longue fait 2 ou 3 plans inégaux, ${st.coupe} s au plus), zooms alternés` : `fond génératif calme, coupé sur les phrases`}${d.ia && d.ia.length ? `, images générées (Nano Banana) sur les lignes ${d.ia.join(', ')}, zoom lent` : ''}${d.clips && d.clips.length ? `, clips vidéo générés (Gemini, durée de la phrase, son coupé) sur les lignes ${d.clips.join(', ')}` : ''}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; coupes franches, une transition sur trois changements de phrase ; aberration ${st.fx} % deux fois au plus ; grain léger ; ${BRUIT[d.bruit] || BRUIT.complet}.
 Réglages que tu peux changer (cible « style », « cle », valeur dans « apres ») : coupe ${AD.BORNES.coupe[0]}–${AD.BORNES.coupe[1]} s, mots ${AD.BORNES.mots[0]}–${AD.BORNES.mots[1]}, accroche ${AD.BORNES.accroche[0]}–${AD.BORNES.accroche[1]}, sousTitre ${AD.BORNES.sousTitre[0]}–${AD.BORNES.sousTitre[1]}, fx ${AD.BORNES.fx[0]}–${AD.BORNES.fx[1]}. Le texte à l'écran se change ligne par ligne (cible « ecran »).
 Images jointes, dans l'ordre : ${d.snaps.map(x => x.t + ' s').join(', ')}.\n`;
   }
@@ -387,12 +387,15 @@ Réponds en JSON :
   const veoPret = async () => { if (!NAT || !NAT.veoEtat) return { ok: false, raison: 'Omnis Diffusion trop ancien' }; return NAT.veoEtat().catch(() => ({ ok: false, raison: 'réglages illisibles' })); };
   const typeOf = v => v.type === 'video' ? 'video' : 'image';
   const visuelsOf = p => (Array.isArray(p.visuels) ? p.visuels : []).filter(v => v && Number.isInteger(v.ligne) && v.ligne >= 0 && v.ligne < p.lignes.length && String(v.prompt || '').trim().length >= 10);
+  const styleDe = l => { const k = l.map(v => Object.keys(STYLES).find(s => String(v.prompt).toLowerCase().includes(STYLES[s].texte.split('.')[0].toLowerCase()))).find(Boolean); return k || null; };
+  /* durée dite d'une ligne, en secondes entières (3 au moins), pour la durée du clip */
+  const dureeLigne = (p, k) => { const l = p.lignes[k] || {}; return Math.max(3, Math.round((+l.t1 || 0) - (+l.t0 || 0)) || 4); };
   function imagesPrompt(p, at, cap, deja) {
     const h = at.tours.filter(t => t.etape === 'images'), last = h[h.length - 1];
     const repl = last && last.omnis ? (last.claude.points || []).map((x, k) => { const a = (last.omnis.avis || [])[k] || {}; return `- ${x.cible === 'video' ? 'clip' : 'image'} ligne ${x.ligne} : ${a.accord ? 'ACCEPTÉ' : 'REFUSÉ'}${a.pourquoi ? ` (« ${a.pourquoi} »)` : ''}\n  prompt : ${x.apres}`; }).join('\n') : '';
     const nI = cap.image, nV = cap.video;
-    const quoi = [nI ? `au plus ${nI} image${nI > 1 ? 's' : ''} fixe${nI > 1 ? 's' : ''} (type « image », Nano Banana)` : '', nV ? `au plus ${nV} clip${nV > 1 ? 's' : ''} vidéo de 8 s (type « video », Veo)` : ''].filter(Boolean).join(' et ');
-    return `Tu prépares les visuels générés d'une vidéo TikTok verticale d'OMNIS, une IA chromée qui a sa propre chaîne. ${nI ? 'Les images sont générées par Nano Banana (Gemini) puis montées sous la voix, avec un zoom lent. ' : ''}${nV ? 'Les clips sont générés par Veo (8 s, vrai mouvement) et montés sous la voix, son coupé. ' : ''}Textes et sous-titres sont posés par-dessus au montage.
+    const quoi = [nI ? `au plus ${nI} image${nI > 1 ? 's' : ''} fixe${nI > 1 ? 's' : ''} (type « image », Nano Banana)` : '', nV ? `au plus ${nV} clip${nV > 1 ? 's' : ''} vidéo de 3 à ${cap.dmax || 10} s (type « video », Gemini)` : ''].filter(Boolean).join(' et ');
+    return `Tu prépares les visuels générés d'une vidéo TikTok verticale d'OMNIS, une IA chromée qui a sa propre chaîne. ${nI ? 'Les images sont générées par Nano Banana (Gemini) puis montées sous la voix, avec un zoom lent. ' : ''}${nV ? `Les clips sont générés par Gemini (vidéo de 3 à ${cap.dmax || 10} s, vrai mouvement, de la durée de la phrase) et montés sous la voix, son coupé. ` : ''}Textes et sous-titres sont posés par-dessus au montage.
 
 Vidéo : « ${p.titre} » (format ${p.format}, sujet : ${p.sujet}). Visuel prévu par OMNIS : ${p.visuel || '-'}.${voudraitFilmer(p) ? ' Une partie sera filmée sur le vrai logiciel : ne propose un visuel que pour une phrase qu\'une capture ne peut pas montrer.' : ''}
 Script validé (une ligne = une phrase dite) :
@@ -406,15 +409,18 @@ ${deja.length ? `Déjà acceptés par OMNIS (ne les repropose pas, et pas d'autr
 Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou rire (zéro est une bonne réponse : une vidéo de tuto vit de la capture). Un clip seulement si le MOUVEMENT compte pour la phrase (une action, une transformation, une réaction d'OMNIS) : il coûte bien plus qu'une image. Un visuel par ligne au plus. Pour chacun : type, ligne (numéro), quoi (ce qu'on voit, en français, une phrase), prompt (gabarit ci-dessous), pourquoi (en quoi il sert la phrase). avis : ton plan de visuels en deux phrases.
 
 Chaque prompt part UNE seule fois chez Google (aucune régénération automatique, chaque essai coûte) : il doit être juste du premier coup. Un contrôle automatique le vérifie avant OMNIS ; un prompt flou est renvoyé une fois, puis abandonné.
-${nI ? `Gabarit des images :\n${GABARIT.image}\n` : ''}${nV ? `Gabarit des clips :\n${GABARIT.video}\n` : ''}`;
+Un seul style pour toute la vidéo, choisi parmi ceux-ci selon le ton (style maison « omnis » par défaut ; un autre seulement si le sujet l'appelle, une parodie années 80 par exemple). Son bloc entre guillemets est recopié MOT POUR MOT dans chaque prompt${deja.length && styleDe(deja) ? ` ; déjà choisi pour cette vidéo : « ${styleDe(deja)} »` : ''} :
+${stylesTxt()}
+
+${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.image}\n\n` : ''}${nV ? `${GABARIT.video(cap.dmax || 10)}\n\nExemple au niveau attendu (clip de 8 s) :\n${EXEMPLES.video}\n` : ''}`;
   }
   /* 'tour' (prompts envoyés à OMNIS), 'veo' (clips en cours chez Gemini) ou null (on passe au montage) */
   async function etapeImages(p, at) {
     const g = await geminiPret(), v = await veoPret();
     if (!g.ok && !v.ok) { at.etape = 'montage'; at.images = { saute: `${g.raison} ; ${v.raison}` }; return null; }
-    const max = { image: g.ok ? Math.max(0, Math.min(IA.max, g.parVideo || IA.max)) : 0, video: v.ok ? Math.max(0, Math.min(VC.max, v.parVideo || 1)) : 0 };
+    const max = { image: g.ok ? Math.max(0, Math.min(IA.max, g.parVideo || IA.max)) : 0, video: v.ok ? Math.max(0, Math.min(VC.max, v.parVideo || 1)) : 0 }, dmax = v.dureeMax || 10;
     const tous = visuelsOf(p), deja = [...tous.filter(x => typeOf(x) === 'image').slice(0, max.image), ...tous.filter(x => typeOf(x) === 'video').slice(0, max.video)];
-    const cap = { image: max.image - deja.filter(x => typeOf(x) === 'image').length, video: max.video - deja.filter(x => typeOf(x) === 'video').length };
+    const cap = { image: max.image - deja.filter(x => typeOf(x) === 'image').length, video: max.video - deja.filter(x => typeOf(x) === 'video').length, dmax };
     const h = at.tours.filter(t => t.etape === 'images'), last = h[h.length - 1];
     const fini = at.visuelsFini || (last && last.omnis && (last.omnis.avis || []).every(a => a.accord) && !last.omnis.objections);
     if (!h.length && !at.visuelsFini && (cap.image > 0 || cap.video > 0)) {
@@ -433,13 +439,14 @@ ${nI ? `Gabarit des images :\n${GABARIT.image}\n` : ''}${nV ? `Gabarit des clips
         .filter(x => { const t = x.type === 'video' ? 'video' : 'image'; if (reste[t] <= 0) return false; reste[t]--; return true; });
       /* contrôle automatique : un prompt flou ne va ni chez OMNIS ni chez Google ; Claude le réécrit une fois, sinon il tombe */
       const controle = [];
-      const mauvais = props.map(x => ({ x, type: typeOf(x), problemes: verifierPrompt(x.prompt, typeOf(x)) })).filter(m => m.problemes.length);
+      const melange = stylesMelanges([...deja, ...props].map(x => x.prompt));
+      const mauvais = props.map(x => ({ x, type: typeOf(x), problemes: [...verifierPrompt(x.prompt, typeOf(x), { dureeMax: dmax }), ...(melange ? [`style différent des autres visuels de la vidéo (${melange.join(', ')}) : un seul style par vidéo${styleDe(deja) ? `, « ${styleDe(deja)} »` : ''}`] : [])] })).filter(m => m.problemes.length);
       if (mauvais.length) {
         msg(`${mauvais.length} prompt${mauvais.length > 1 ? 's' : ''} de « ${p.titre} » trop flou${mauvais.length > 1 ? 's' : ''} : Claude ${mauvais.length > 1 ? 'les' : 'le'} réécrit.`);
-        const r2 = await NAT.claude({ schema: IMG_SCHEMA, prompt: corrigerPrompt(mauvais.map(m => ({ type: m.type, ligne: m.x.ligne, prompt: m.x.prompt, problemes: m.problemes }))) });
+        const r2 = await NAT.claude({ schema: IMG_SCHEMA, prompt: corrigerPrompt(mauvais.map(m => ({ type: m.type, ligne: m.x.ligne, prompt: m.x.prompt, problemes: m.problemes, duree: m.type === 'video' ? Math.min(dmax, dureeLigne(p, m.x.ligne)) : 0 })), { dureeMax: dmax }) });
         const neufs = (!r2.error && r2.plan && r2.plan.images) || [];
         for (const m of mauvais) {
-          const n = neufs.find(y => y.ligne === m.x.ligne && typeOf(y) === m.type), pb = n ? verifierPrompt(n.prompt, m.type) : ['pas réécrit'];
+          const n = neufs.find(y => y.ligne === m.x.ligne && typeOf(y) === m.type), pb = n ? verifierPrompt(n.prompt, m.type, { dureeMax: dmax }) : ['pas réécrit'];
           if (n && !pb.length) { controle.push({ ligne: m.x.ligne, avant: m.x.prompt, corrige: m.problemes }); m.x.prompt = n.prompt; if (n.quoi) m.x.quoi = n.quoi; }
           else { controle.push({ ligne: m.x.ligne, avant: m.x.prompt, abandonne: pb }); m.x.abandon = true; msg(`Ligne ${m.x.ligne} : prompt abandonné (${pb[0]}).`); }
         }
@@ -509,7 +516,7 @@ ${nI ? `Gabarit des images :\n${GABARIT.image}\n` : ''}${nV ? `Gabarit des clips
         msg(r.ok.fichier ? `Clip Veo de la ligne ${c.ligne} de « ${p.titre} » reçu.` : `Clip Veo de la ligne ${c.ligne} : ${r.ok.erreur}`); continue; }
       if (!f || f.prompt !== c.prompt || !f.demande) {
         if (!v.ok) { faits[c.ligne] = { prompt: c.prompt, erreur: v.raison }; continue; }
-        const d = await NAT.veoDemande({ id: p.id, nom, prompt: c.prompt });
+        const d = await NAT.veoDemande({ id: p.id, nom, prompt: c.prompt, duree: dureePrompt(c.prompt) || 8 });
         if (d.error) { faits[c.ligne] = { prompt: c.prompt, erreur: d.error }; msg(`Clip Veo de la ligne ${c.ligne} : ${d.error}`); continue; }
         faits[c.ligne] = { prompt: c.prompt, demande: Date.now(), mode: d.ok.mode };
         msg(`Clip Veo de la ligne ${c.ligne} de « ${p.titre} » demandé (${d.ok.mode === 'api' ? 'API' : 'Gemini dans Chrome'}).`);

@@ -12,7 +12,7 @@
 //   Étape « images » (si une clé Gemini est réglée), entre le script et le montage : Claude propose un prompt par
 //   image utile (cible « image », ligne = la phrase illustrée, après = le prompt). OMNIS accepte ou refuse chacun ;
 //   ceux qu'il accepte vont dans propositions/<id>.json, « visuels », et eux seuls partent chez Nano Banana.
-//   Même chose pour un clip de 8 s (cible « video ») : s'il l'accepte, il part chez Veo (abonnement par Chrome, ou API).
+//   Même chose pour un clip de 3 à 15 s (cible « video ») : s'il l'accepte, il part chez Gemini (abonnement par Chrome, ou API).
 //
 // Ce fichier ne contient que la logique pure (lecture, prompt, grammaire, fusion), testée par tools/sim/ateliertest.cpp.
 #pragma once
@@ -32,7 +32,7 @@
 namespace companion {
 
 // Un point soulevé par Claude. cible : titre, accroche, legende, hashtags, voix, ecran, couper (ligne), style (montage),
-// image (un prompt d'image pour la ligne, à l'étape « images »), video (un prompt de clip Veo, même étape).
+// image (un prompt d'image pour la ligne, à l'étape « images »), video (un prompt de clip vidéo Gemini, même étape).
 struct AtelierPoint {
     int id = 0;
     std::string cible, cle;  // cle : réglage de montage (coupe, mots, accroche, sousTitre, fx) quand cible = style
@@ -176,9 +176,10 @@ inline std::string AtelierPrompt(const nlohmann::json& prop, const AtelierTour& 
              "style. Refuse-le, en disant pourquoi en une phrase, s'il est générique ou hors sujet, s'il te montre autrement que comme "
              "une petite IA chromée (jamais un humain), s'il met une personne réelle, un logo ou du texte dans l'image, ou s'il franchit "
              "une de tes lignes rouges. Chaque image coûte de l'argent : refuse aussi une image qui n'apporte rien.\n"
-             "Un point « video » est le prompt d'un clip de 8 s fait par Veo : accepte-le seulement si le mouvement sert "
+             "Un point « video » est le prompt d'un clip de 3 à 15 s (la durée de la phrase) fait par Gemini : accepte-le seulement si le mouvement sert "
              "vraiment la phrase (une action, une transformation, ta réaction), avec les mêmes règles qu'une image. Un clip "
-             "coûte beaucoup plus : refuse-le si une image suffirait.\n";
+             "coûte beaucoup plus : refuse-le si une image suffirait. Les prompts sont longs exprès (caméra, action en timecodes, lumière, "
+             "style recopié) : juge ce qu'ils montrent, pas leur longueur.\n";
     else if (t.etape == "final")
         s += "C'est la dernière vérification avant publication. Claude ne trouve plus rien à redire. Regarde ta vidéo telle "
              "qu'elle sortira et dis honnêtement si tu la valides : si quelque chose te gêne encore (le sens, ton humour, ta voix, "
@@ -256,7 +257,7 @@ inline std::vector<AtelierPoint> AppliquerAtelier(nlohmann::json& prop, const At
             motsChanges = true;
         } else if (p.cible == "image" || p.cible == "video") {
             // Prompt accepté : il rejoint « visuels » (un par ligne, image ou clip) ; seuls ceux-là partent chez
-            // Nano Banana (image) ou Veo (clip de 8 s).
+            // Nano Banana (image) ou Gemini (clip vidéo de 3 à 15 s).
             if (p.apres.size() < 10) {
                 refuse("prompt vide");
                 continue;

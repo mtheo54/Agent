@@ -1,10 +1,15 @@
-# Clips Veo d'OMNIS, par ton abonnement Gemini
+# Clips vidéo d'OMNIS, par ton abonnement Gemini
 
-Pour une phrase où le mouvement compte, Claude peut proposer un **clip vidéo de 8 s** à l'étape « visuels » de
+Pour une phrase où le mouvement compte, Claude peut proposer un **clip vidéo de la durée de la phrase (3 à 10 s)** à l'étape « visuels » de
 l'atelier. OMNIS accepte ou refuse le prompt, comme pour les images. **Seul un prompt accepté par les deux** est
 écrit dans `<pont>/veo/demandes`. Ce programme le prend et l'envoie à Gemini dans Chrome, avec ton abonnement :
 il choisit « Vidéo », tape le prompt, attend le clip et le dépose dans `<pont>/veo/clips/<id>/`. Omnis Diffusion
 le monte ensuite sous la voix d'OMNIS, son coupé.
+
+Depuis fin 2026, la vidéo de l'appli Gemini est faite par **Gemini Omni** (qui a remplacé Veo). Avec Google AI Pro,
+un clip dure **jusqu'à 10 s** (15 s avec AI Ultra), et l'appli permet de le prolonger de 10 s à la main. Le programme
+tape le prompt sur une seule ligne et commence par la durée voulue (« 8-second video. … ») ; si l'appli propose un
+réglage de durée, il n'y touche pas : vérifie au premier essai que la longueur suit bien le prompt.
 
 ## Lancer
 1. Une fois : `veo.bat connexion`. Un Chrome **à part** s'ouvre sur Gemini (son propre profil, `tools/veo/profil`,

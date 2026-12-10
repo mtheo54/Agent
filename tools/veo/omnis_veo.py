@@ -250,7 +250,14 @@ class Veo:
             if not champ:
                 raise Erreur('interface', 'zone de saisie introuvable dans Gemini')
             champ.click()
-            texte = d['prompt'] if re.search(r'9\s*:\s*16|vertical', d['prompt'], re.I) else d['prompt'] + ' Vertical 9:16 format.'
+            # une seule ligne : un retour à la ligne tapé dans Gemini enverrait le message avant la fin du prompt
+            texte = re.sub(r'\s*\n\s*', ' ', d['prompt']).strip()
+            if not re.search(r'9\s*:\s*16|vertical', texte, re.I):
+                texte += ' Vertical 9:16 format.'
+            # durée voulue (celle de la phrase) : l'abonnement Pro va jusqu'à 10 s
+            sec = max(3, min(10, int(d.get('duree') or 8)))
+            if not re.search(r'\b%d[- ]second' % sec, texte, re.I):
+                texte = f'{sec}-second video. ' + texte
             page.keyboard.type(texte, delay=self.rng.randint(15, 45) if self.a.pauses else 0)
             self.pause(.8, 2, page)
             avant = page.locator('video').count()
@@ -340,7 +347,7 @@ class Veo:
                     c = self.compteur()
                     c['n'] = int(c.get('n', 0)) + 1
                     ecrire(self.dir / 'compteur.json', c)
-                    self.fait(d, fichier=str(f), modele='Veo (appli Gemini)', usd=0, reponse=self.reponse)
+                    self.fait(d, fichier=str(f), modele='Gemini Omni (appli Gemini)', usd=0, reponse=self.reponse)
                     print(f'  reçu : {f}')
                 except Erreur as e:
                     print(f'  {e}', file=sys.stderr)

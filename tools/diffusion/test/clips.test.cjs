@@ -27,11 +27,11 @@ const prop = (id, format) => ({ schema: 'omnis-pont/1', id, auteur: 'OMNIS', pla
   legende: 'Il chauffe plus que mon radiateur', hashtags: ['#pc', '#gaming'], voix: '', audio: '', ia: true });
 fs.writeFileSync(path.join(base, 'propositions', ID + '.json'), JSON.stringify(prop(ID, 'troll')));
 
-const P_CLIP = 'A small round chrome robot with glowing cyan eyes clings to a PC fan that lifts off the desk like a rocket. Setting: a dark bedroom, a tangled RGB cable and an energy drink can. Camera: slow push-in, single continuous shot, no cuts, vertical 9:16, medium shot. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No dialogue, no voice. No text, no letters, no logos, no watermark, no real person.';
-const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a small chrome robot warming its hands. Setting: a dark bedroom, a tangled RGB cable and an energy drink can on the desk. Vertical 9:16, medium shot, subject centered, empty bottom third for subtitles. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No text, no letters, no logos, no watermark, no real person.';
+const P_CLIP = "Medium shot, eye level, 35mm lens, slow push-in for the whole clip, vertical 9:16, single continuous shot, no cuts. A small round robot with a mirror-polished chrome head and two glowing cyan oval eyes clings to a PC case fan that lifts off the desk like a rocket. The scene is a dark bedroom at night: a gaming desk, an energy drink can, a tangle of RGB cables glowing faintly.\n[00:00-00:03] The fan starts to spin faster and faster; the robot's eyes widen and its little legs swing in the airflow, loose papers flutter off the desk.\n[00:03-00:06] The whole fan lifts off the desk like a tiny rocket, trailing a few sparks; the robot holds on, its eyes squeezed into happy crescents.\n[00:06-00:08] The camera finishes its push-in on the robot's face as it rises past the monitor glow, hair-thin cables swaying below.\nStylized 3D animated render with soft clay-like shading and rounded friendly shapes. Palette of deep charcoal, midnight navy and graphite, with electric cyan #4fd1ff as the only accent color, used for glows, screens and eyes. Gentle volumetric haze, smooth subsurface materials, crisp silhouettes, playful but clean. Mood: absurd and triumphant. A cold cyan glow from the monitor on the left, warm orange sparks lighting the robot from below.\nAudio: no dialogue, no voice, no music. Ambient sound only: a fan motor whining up to a high pitch, papers rustling.\nNo text, no letters, no logos, no watermark, no real person.";
+const P_IMG = "A dark bedroom where a gaming PC glows red-hot like a heater, a small round chrome robot with glowing cyan eyes warming its hands in front of it. Around it, a mechanical keyboard with one missing keycap, a cold mug of coffee with a skin on top, and a tangle of USB cables spilling off the desk. Vertical 9:16, medium close-up, slightly low angle with a 35mm lens, the robot placed in the upper two thirds of the frame, the bottom third kept calm on the dark desk surface for subtitles. A cold cyan rim light from the monitor behind traces the robot's silhouette, while a warm orange desk lamp from the right reflects as a soft highlight across its chrome head. Stylized 3D animated render with soft clay-like shading and rounded friendly shapes. Palette of deep charcoal, midnight navy and graphite, with electric cyan #4fd1ff as the only accent color, used for glows, screens and eyes. Gentle volumetric haze, smooth subsurface materials, crisp silhouettes, playful but clean. No text, no letters, no logos, no watermark, no real person.";
 const VISUELS = [
-  { avis: 'Un clip pour le décollage (le mouvement fait la vanne), une image pour la chambre.', images: [{ type: 'video', ligne: 0, quoi: 'OMNIS accroché au ventilateur qui décolle', prompt: P_CLIP, pourquoi: 'le décollage doit bouger' }, { type: 'image', ligne: 2, quoi: 'le PC radiateur', prompt: P_IMG, pourquoi: 'la chute' }, { type: 'video', ligne: 1, quoi: 'clip en trop', prompt: 'A browser tab opening in slow motion. Setting: a dark bedroom, a tangled RGB cable and an energy drink can. Camera: slow push-in, single continuous shot, no cuts, vertical 9:16, medium shot. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No dialogue, no voice. No text, no letters, no logos, no watermark, no real person.', pourquoi: 'au-delà du maximum' }] },
-  { avis: 'Un clip.', images: [{ type: 'video', ligne: 1, quoi: 'un onglet qui s\'ouvre', prompt: 'A single browser tab opens and the room starts shaking. Setting: a dark bedroom, a tangled RGB cable and an energy drink can. Camera: slow push-in, single continuous shot, no cuts, vertical 9:16, medium shot. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No dialogue, no voice. No text, no letters, no logos, no watermark, no real person.', pourquoi: 'l\'onglet' }] },
+  { avis: 'Un clip pour le décollage (le mouvement fait la vanne), une image pour la chambre.', images: [{ type: 'video', ligne: 0, quoi: 'OMNIS accroché au ventilateur qui décolle', prompt: P_CLIP, pourquoi: 'le décollage doit bouger' }, { type: 'image', ligne: 2, quoi: 'le PC radiateur', prompt: P_IMG, pourquoi: 'la chute' }, { type: 'video', ligne: 1, quoi: 'clip en trop', prompt: "Medium shot, eye level, 35mm lens, slow push-in for the whole clip, vertical 9:16, single continuous shot, no cuts. A small round chrome robot with glowing cyan eyes watches a single browser tab bloom open on a giant monitor in slow motion. The scene is a dark bedroom at night: a gaming desk, an energy drink can, a tangle of RGB cables glowing faintly.\n[00:00-00:03] The fan starts to spin faster and faster; the robot's eyes widen and its little legs swing in the airflow, loose papers flutter off the desk.\n[00:03-00:06] The whole fan lifts off the desk like a tiny rocket, trailing a few sparks; the robot holds on, its eyes squeezed into happy crescents.\nStylized 3D animated render with soft clay-like shading and rounded friendly shapes. Palette of deep charcoal, midnight navy and graphite, with electric cyan #4fd1ff as the only accent color, used for glows, screens and eyes. Gentle volumetric haze, smooth subsurface materials, crisp silhouettes, playful but clean. Mood: absurd and triumphant. A cold cyan glow from the monitor on the left, warm orange sparks lighting the robot from below.\nAudio: no dialogue, no voice, no music. Ambient sound only: a fan motor whining up to a high pitch, papers rustling.\nNo text, no letters, no logos, no watermark, no real person.", pourquoi: 'au-delà du maximum' }] },
+  { avis: 'Un clip.', images: [{ type: 'video', ligne: 1, quoi: 'un onglet qui s\'ouvre', prompt: "Medium shot, eye level, 35mm lens, slow push-in for the whole clip, vertical 9:16, single continuous shot, no cuts. A small round chrome robot with glowing cyan eyes taps a single browser tab and the whole room starts shaking around it. The scene is a dark bedroom at night: a gaming desk, an energy drink can, a tangle of RGB cables glowing faintly.\n[00:00-00:03] The fan starts to spin faster and faster; the robot's eyes widen and its little legs swing in the airflow, loose papers flutter off the desk.\n[00:03-00:06] The whole fan lifts off the desk like a tiny rocket, trailing a few sparks; the robot holds on, its eyes squeezed into happy crescents.\nStylized 3D animated render with soft clay-like shading and rounded friendly shapes. Palette of deep charcoal, midnight navy and graphite, with electric cyan #4fd1ff as the only accent color, used for glows, screens and eyes. Gentle volumetric haze, smooth subsurface materials, crisp silhouettes, playful but clean. Mood: absurd and triumphant. A cold cyan glow from the monitor on the left, warm orange sparks lighting the robot from below.\nAudio: no dialogue, no voice, no music. Ambient sound only: a fan motor whining up to a high pitch, papers rustling.\nNo text, no letters, no logos, no watermark, no real person.", pourquoi: 'l\'onglet' }] },
 ];
 
 (async () => {
@@ -89,7 +89,7 @@ const VISUELS = [
   /* 1 : sans clé Gemini (pas d'images) mais Veo prêt : Claude propose seulement des clips, 1 au plus */
   await run();
   const c1 = calls.find(c => c.etape === 'images');
-  check(!!c1 && c1.prompt.includes('Veo') && c1.prompt.includes('au plus 1 clip') && !c1.prompt.includes('image fixe'), 'Claude sait qu\'il peut proposer 1 clip et pas d\'image (pas de clé Gemini)');
+  check(!!c1 && c1.prompt.includes('Gemini') && c1.prompt.includes('au plus 1 clip') && !c1.prompt.includes('image fixe'), 'Claude sait qu\'il peut proposer 1 clip et pas d\'image (pas de clé Gemini)');
   const pts = at().tours.at(-1).claude.points;
   check(at().etat === 'omnis' && pts.length === 1 && pts[0].cible === 'video' && pts[0].ligne === 0 && pts[0].apres === P_CLIP, 'un seul clip proposé à OMNIS (l\'image et le clip en trop sont écartés)');
   check(dem.length === 0 && !fs.existsSync(demandeF(ID, 'l0')), 'aucune demande à Gemini avant l\'accord d\'OMNIS');
@@ -105,10 +105,10 @@ const VISUELS = [
   check(dem.length === 1 && calls.length === n0, 'pendant l\'attente : rien n\'est redemandé, Claude n\'est pas rappelé');
   /* 3 : le programme Chrome dépose le clip */
   const f = PONT.veoClip(ID, 'l0', fs.readFileSync(clipFichier));
-  PONT.veoFait(ID, 'l0', { prompt: P_CLIP, fichier: f, modele: 'Veo (appli Gemini)', usd: 0, par: 'chrome' });
+  PONT.veoFait(ID, 'l0', { prompt: P_CLIP, fichier: f, modele: 'Gemini Omni (appli Gemini)', usd: 0, par: 'chrome' });
   await run();
   const cm = calls.at(-1);
-  check(cm.etape === 'montage' && cm.prompt.includes('clips vidéo générés (Veo, 8 s, son coupé) sur les lignes 0'), 'clip reçu : montage rendu avec lui, Claude le sait');
+  check(cm.etape === 'montage' && cm.prompt.includes('clips vidéo générés (Gemini, durée de la phrase, son coupé) sur les lignes 0'), 'clip reçu : montage rendu avec lui, Claude le sait');
   check(at().etape === 'final' && at().clipsFaits[0].fichier === f, 'atelier : clip noté, montage parti pour la validation d\'OMNIS');
   const pose = await page.evaluate(fichier => {
     const S = window.ODM.state, m = S.media.find(x => x.path === fichier && x.type === 'video'), bak = S.clips;
@@ -133,27 +133,32 @@ const VISUELS = [
   await run();
   check(calls.filter(c => c.etape === 'images').length === n3 && /Chrome/.test(at(ID3).images.saute) && at(ID3).tours.at(-1).etape === 'final', 'ni Gemini ni Veo : pas de visuels, montage direct');
 
-  /* le module API (veo.cjs) avec un faux Google */
-  const req = []; let polls = 0;
+  /* le module API (veo.cjs) avec un faux Google : Gemini Omni par l'API Interactions (Veo 3.1 preview fermé le 22/10/2026) */
+  const mp4 = fs.readFileSync(clipFichier), req = []; let polls = 0, differe = false;
   const fk = async (url, o = {}) => {
     req.push({ url, body: o.body && JSON.parse(o.body), key: o.headers && o.headers['x-goog-api-key'] });
-    if (url.includes('/models?')) return { ok: true, status: 200, json: async () => ({ models: [{ name: 'models/veo-3.1-generate-preview', supportedGenerationMethods: ['predictLongRunning'] }, { name: 'models/veo-3.1-fast-generate-preview', supportedGenerationMethods: ['predictLongRunning'] }, { name: 'models/veo-3.0-fast-generate-001', supportedGenerationMethods: ['predictLongRunning'] }, { name: 'models/gemini-3-pro', supportedGenerationMethods: ['generateContent'] }] }) };
-    if (url.endsWith(':predictLongRunning')) return { ok: true, status: 200, json: async () => ({ name: 'models/veo-3.1-fast-generate-preview/operations/abc', done: false }) };
-    if (url.includes('/operations/')) { polls++; return { ok: true, status: 200, json: async () => polls < 2 ? { name: 'models/veo-3.1-fast-generate-preview/operations/abc', done: false } : { done: true, response: { generateVideoResponse: { generatedSamples: [{ video: { uri: 'https://generativelanguage.googleapis.com/v1beta/files/zz:download?alt=media' } }] } } } }; }
-    if (url.includes('/files/')) return { ok: true, status: 200, arrayBuffer: async () => fs.readFileSync(clipFichier) };
+    const fini = { id: 'int1', status: 'completed', steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'video', mime_type: 'video/mp4', data: mp4.toString('base64') }] }] };
+    if (url.endsWith('/interactions')) return { ok: true, status: 200, json: async () => differe ? { id: 'int1', status: 'in_progress' } : fini };
+    if (url.endsWith('/interactions/int1')) { polls++; return { ok: true, status: 200, json: async () => polls < 2 ? { id: 'int1', status: 'in_progress' } : fini }; }
+    if (url.endsWith(':predictLongRunning')) return { ok: true, status: 200, json: async () => ({ name: 'models/veo-3.0-generate-001/operations/abc', done: true, response: { generateVideoResponse: { generatedSamples: [{ video: { uri: 'https://generativelanguage.googleapis.com/v1beta/files/zz:download?alt=media' } }] } } }) };
+    if (url.includes('/files/')) return { ok: true, status: 200, arrayBuffer: async () => mp4 };
     return { ok: false, status: 500, text: async () => 'inattendu' };
   };
-  VEO._reset();
-  const r = await VEO.clip({ key: 'k', prompt: P_CLIP, f: fk, attente: 5 });
-  const post = req.find(x => x.url.endsWith(':predictLongRunning'));
-  check(r.modele === 'veo-3.1-fast-generate-preview' && post.url.includes('veo-3.1-fast-generate-preview:predictLongRunning'), 'API : Veo « fast » le plus récent choisi');
-  check(post.body.instances[0].prompt === P_CLIP && post.body.parameters.aspectRatio === '9:16', 'API : prompt accepté envoyé tel quel, format 9:16');
-  check(polls === 2 && r.mp4.equals(fs.readFileSync(clipFichier)) && req.every(x => x.key === 'k') && Math.abs(r.usd - 0.8) < 1e-9, 'API : opération suivie, clip téléchargé avec la clé, coût 0,80 $');
-  let code = null; try { await VEO.clip({ key: 'k', prompt: P_CLIP, budget: { max: 10, reste: 0.5 }, f: fk, attente: 5 }); } catch (e) { code = e.code; }
-  check(code === 'budget', 'API : budget insuffisant pour un clip, rien n\'est envoyé');
-  code = null; polls = 0;
-  try { await VEO.clip({ key: 'k', prompt: P_CLIP, f: async (u, o) => u.includes('/operations/') ? { ok: true, status: 200, json: async () => ({ done: true, response: { generateVideoResponse: { raiMediaFilteredCount: 1, raiMediaFilteredReasons: ['filtré'] } } }) } : fk(u, o), attente: 5 }); } catch (e) { code = e.code; }
-  check(code === 'bloque', 'API : clip filtré par Google signalé');
+  const r = await VEO.clip({ key: 'k', prompt: P_CLIP, secondes: 10, f: fk, attente: 5 });
+  const post = req.find(x => x.url.endsWith('/interactions'));
+  check(r.modele === 'gemini-omni-1.2-flash' && post.body.model === 'gemini-omni-1.2-flash' && post.body.input === P_CLIP, 'API : Gemini Omni Flash, prompt accepté envoyé tel quel');
+  check(post.body.response_format.type === 'video' && post.body.response_format.aspect_ratio === '9:16' && post.body.response_format.duration === '10s' && post.body.response_format.resolution === '720p', 'API : vertical 9:16, 10 s (la durée de la phrase), 720p');
+  check(r.mp4.equals(mp4) && req.every(x => x.key === 'k') && Math.abs(r.usd - 0.7) < 1e-9 && r.duree === 10, `API : clip reçu, coût ${r.usd} $ (0,07 $/s × 10 s)`);
+  differe = true; req.length = 0;
+  const r2 = await VEO.clip({ key: 'k', prompt: P_CLIP, secondes: 30, f: fk, attente: 5 });
+  check(polls === 2 && r2.mp4.equals(mp4) && r2.duree === 15 && req[0].body.response_format.duration === '15s', 'API : réponse différée suivie jusqu\'au clip ; durée plafonnée à 15 s');
+  let code = null; try { await VEO.clip({ key: 'k', prompt: P_CLIP, secondes: 10, budget: { max: 10, reste: 0.5 }, f: fk, attente: 5 }); } catch (e) { code = e.code; }
+  check(code === 'budget', 'API : budget insuffisant pour ce clip, rien n\'est envoyé');
+  code = null;
+  try { await VEO.clip({ key: 'k', prompt: P_CLIP, f: async () => ({ ok: false, status: 400, text: async () => 'Request blocked by safety filters' }), attente: 5 }); } catch (e) { code = e.code; }
+  check(code === 'bloque', 'API : clip refusé par Google signalé');
+  const r3 = await VEO.clip({ key: 'k', prompt: P_CLIP, modele: 'veo-3.0-generate-001', f: fk, attente: 5 });
+  check(r3.modele === 'veo-3.0-generate-001' && r3.mp4.equals(mp4) && r3.duree === 8, 'API : un modèle veo-… réglé à la main passe encore par l\'ancien chemin');
 
   const e = errs.filter(x => !/woff|font/i.test(x)); check(!e.length, 'aucune erreur dans la page' + (e.length ? ' : ' + e.join(' | ') : ''));
   await b.close(); fs.rmSync(tmp, { recursive: true, force: true });
