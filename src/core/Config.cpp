@@ -57,6 +57,7 @@ CompanionConfig LoadConfig(const std::filesystem::path& jsonFile) {
         }
         cfg.autoTraining = j.value("autoTraining", cfg.autoTraining);
         cfg.autoTrainingEveryMinutes = j.value("autoTrainingEveryMinutes", cfg.autoTrainingEveryMinutes);
+        cfg.atelierEveryMinutes = j.value("atelierEveryMinutes", cfg.atelierEveryMinutes);
         cfg.trainerMemoryLimitMb = j.value("trainerMemoryLimitMb", cfg.trainerMemoryLimitMb);
         cfg.studioProcess = j.value("studioProcess", cfg.studioProcess);
         cfg.studioAlerts = j.value("studioAlerts", cfg.studioAlerts);
@@ -93,6 +94,13 @@ CompanionConfig LoadConfig(const std::filesystem::path& jsonFile) {
         if (j.contains("videoStudyQueries") && j["videoStudyQueries"].is_array())
             cfg.videoStudyQueries = j["videoStudyQueries"].get<std::vector<std::string>>();
         cfg.discordMyName = j.value("discordMyName", cfg.discordMyName);
+        cfg.contentStudio = j.value("contentStudio", cfg.contentStudio);
+        cfg.contentPerDay = std::clamp(j.value("contentPerDay", cfg.contentPerDay), 1, 6);
+        cfg.contentVoice = j.value("contentVoice", cfg.contentVoice);
+        if (cfg.contentVoice != "omnis" && cfg.contentVoice != "moi") cfg.contentVoice = "auto";
+        cfg.contentWeb = j.value("contentWeb", cfg.contentWeb);
+        cfg.contentBridge = j.value("contentBridge", cfg.contentBridge);
+        cfg.diffusionExe = j.value("diffusionExe", cfg.diffusionExe);
         cfg.substituteMaxMinutes = std::clamp(j.value("substituteMaxMinutes", cfg.substituteMaxMinutes), 10, 60);
         cfg.perfAutoAdjust = j.value("perfAutoAdjust", cfg.perfAutoAdjust);
         cfg.perfMaxFpsDropPct = std::clamp(j.value("perfMaxFpsDropPct", cfg.perfMaxFpsDropPct), 0.5, 50.0);

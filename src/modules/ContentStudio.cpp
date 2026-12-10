@@ -1,0 +1,1013 @@
+#include "modules/ContentStudio.hpp"
+
+#include "audio/NeuralVoice.hpp"
+#include "core/LocalBrain.hpp"
+#include "core/Log.hpp"
+#include "core/MemoryDB.hpp"
+#include "modules/Atelier.hpp"
+#include "modules/Bilan.hpp"
+#include "modules/ContentPlan.hpp"
+#include "modules/Lab.hpp"
+#include "modules/VideoStudy.hpp"
+#include "network/WebSurf.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <format>
+#include <fstream>
+#include <random>
+#include <sstream>
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <shlobj.h>
+#endif
+
+namespace companion {
+namespace {
+namespace fs = std::filesystem;
+
+long long Now() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+std::set<std::string> SplitSet(const std::string& s) {
+    std::set<std::string> out;
+    std::stringstream ss(s);
+    for (std::string x; std::getline(ss, x, '\n');)
+        if (!x.empty()) out.insert(x);
+    return out;
+}
+std::string JoinSet(const std::set<std::string>& v) {
+    std::string s;
+    for (const auto& x : v) s += x + "\n";
+    return s;
+}
+
+std::string ReadAll(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return f ? std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()) : std::string{};
+}
+
+// Écriture atomique : Omnis Diffusion surveille le dossier, il ne doit jamais lire un fichier à moitié écrit.
+bool WriteAtomic(const fs::path& p, const std::string& text) {
+    const fs::path tmp = p.string() + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f || !(f << text)) return false;
+    }
+    std::error_code ec;
+    fs::rename(tmp, p, ec);
+    return !ec;
+}
+
+// Les accroches étudiées chez d'autres créateurs (formes à trous), 120 au plus, les plus récentes d'abord.
+struct HookStore {
+    nlohmann::json j = nlohmann::json::object();
+    fs::path file;
+    explicit HookStore(fs::path f) : file(std::move(f)) {
+        try {
+            if (const std::string s = ReadAll(file); !s.empty()) j = nlohmann::json::parse(s);
+        } catch (...) {
+            j = nlohmann::json::object();
+        }
+        if (!j.contains("formes") || !j["formes"].is_array()) j["formes"] = nlohmann::json::array();
+        if (!j.contains("vues") || !j["vues"].is_array()) j["vues"] = nlohmann::json::array();
+    }
+    bool Seen(const std::string& url) const {
+        const auto& v = j.at("vues");
+        return std::find(v.begin(), v.end(), url) != v.end();
+    }
+    void Add(const std::string& url, const HookLesson& h) {
+        j["vues"].push_back(url);
+        if (j["vues"].size() > 400) j["vues"].erase(j["vues"].begin());
+        if (h.useful) {
+            j["formes"].insert(j["formes"].begin(), {{"accroche", h.accroche}, {"structure", h.structure}, {"pourquoi", h.pourquoi}});
+            if (j["formes"].size() > 120) j["formes"].erase(j["formes"].end() - 1);
+        }
+        WriteAtomic(file, j.dump(1));
+    }
+    std::vector<std::string> Sample(std::size_t n, std::uint32_t seed) const {
+        std::vector<std::string> all;
+        for (const auto& f : j["formes"]) all.push_back(f.value("accroche", std::string{}) + " (" + f.value("pourquoi", std::string{}) + ")");
+        std::mt19937 rng(seed);
+        std::ranges::shuffle(all, rng);
+        if (all.size() > n) all.resize(n);
+        return all;
+    }
+};
+
+// Les URL des pages lues (« ### titre (url) »), pour que Claude puisse vérifier les faits à la relecture.
+std::vector<std::string> SourcesOf(const std::string& research) {
+    std::vector<std::string> out;
+    for (std::size_t p = research.find("### "); p != std::string::npos; p = research.find("### ", p + 4)) {
+        const auto e = research.find('\n', p);
+        const std::string line = research.substr(p, e - p);
+        const auto a = line.rfind(" (http"), b = line.rfind(')');
+        if (a != std::string::npos && b != std::string::npos && b > a) out.push_back(line.substr(a + 2, b - a - 2));
+    }
+    return out;
+}
+
+SpeakingStyle StyleFor(const std::string& format, std::size_t line) {
+    if (format == "troll") return line == 0 ? SpeakingStyle::Annoyed : SpeakingStyle::Normal;  // mauvaise foi, puis ton plat
+    if (format == "histoire") return line == 0 ? SpeakingStyle::Surprised : SpeakingStyle::Amused;
+    return line == 0 ? SpeakingStyle::Bright : SpeakingStyle::Normal;
+}
+
+// Voix-off : une prise par ligne, 0,25 s entre deux lignes ; t0/t1 de chaque ligne pour caler le texte à l'écran.
+// Faux si la voix neuronale n'est pas disponible (la proposition part sans voix : Omnis Diffusion fera du texte seul).
+bool RecordVoiceOver(const ContentSessionContext& ctx, const fs::path& voiceDir, const std::string& format, Script& s,
+                     const fs::path& wav, double& seconds, std::stop_token stop) {
+    if (!ctx.cfg.neuralVoice) return false;
+    const fs::path root = ctx.assetsDir.parent_path();
+    NeuralVoiceConfig vc;
+    vc.library = root / L"qwen.dll";
+    vc.talker = ctx.assetsDir / L"models" / L"qwen-talker-0.6b-base-Q8_0.gguf";
+    vc.codec = ctx.assetsDir / L"models" / L"qwen-tokenizer-12hz-Q8_0.gguf";
+    vc.voiceDir = voiceDir;
+    vc.device = ctx.useGpu ? ctx.cfg.neuralVoiceDevice : std::string("CPU");
+    vc.temperature = 0.7f;  // un peu plus régulière qu'en conversation : c'est une prise, pas une réplique
+    NeuralVoice voice;
+    if (!voice.Load(vc)) return false;
+    std::vector<float> pcm;
+    const std::size_t gap = NeuralVoice::kSampleRate / 4;
+    for (std::size_t i = 0; i < s.lignes.size(); ++i) {
+        if (stop.stop_requested()) return false;
+        auto& l = s.lignes[i];
+        l.t0 = static_cast<double>(pcm.size()) / NeuralVoice::kSampleRate;
+        const std::size_t before = pcm.size();
+        const bool ok = voice.Speak(l.voix, StyleFor(format, i), [&](std::span<const float> c) {
+            pcm.insert(pcm.end(), c.begin(), c.end());
+            return !stop.stop_requested();
+        });
+        if (!ok || pcm.size() == before) return false;
+        // Silence de début et de fin de prise rogné (seuil -50 dBFS) : le rythme ne doit pas traîner.
+        std::size_t a = before, b = pcm.size();
+        while (a < b && std::abs(pcm[a]) < 0.003f) ++a;
+        while (b > a && std::abs(pcm[b - 1]) < 0.003f) --b;
+        std::vector<float> take(pcm.begin() + static_cast<std::ptrdiff_t>(std::max(before, a > 1200 ? a - 1200 : before)),
+                                pcm.begin() + static_cast<std::ptrdiff_t>(std::min(pcm.size(), b + 1200)));
+        pcm.resize(before);
+        pcm.insert(pcm.end(), take.begin(), take.end());
+        l.t1 = static_cast<double>(pcm.size()) / NeuralVoice::kSampleRate;
+        if (i + 1 < s.lignes.size()) pcm.insert(pcm.end(), gap, 0.f);
+    }
+    float peak = 1e-6f;
+    for (float x : pcm) peak = std::max(peak, std::abs(x));
+    for (auto& x : pcm) x *= 0.89f / peak;  // -1 dBFS en crête : Omnis Diffusion règle le volume au montage
+    seconds = static_cast<double>(pcm.size()) / NeuralVoice::kSampleRate;
+    return WriteWavMono(wav, pcm, NeuralVoice::kSampleRate);
+}
+
+void EstimateTimings(Script& s, double& seconds) {
+    double t = 0;
+    for (auto& l : s.lignes) {
+        l.t0 = t;
+        t += content_detail::Words(l.voix) / kWordsPerSecond;
+        l.t1 = t;
+        t += 0.25;
+    }
+    seconds = std::max(0.0, t - 0.25);
+}
+
+// Voix de la vidéo : « omnis », « moi » ou « auto » (ta voix pour ce qui doit sonner crédible et posé : tutos, techs,
+// tops, mythes ; la sienne pour ses trolls et ses histoires, c'est son personnage). Ta voix seulement si tu l'as enregistrée.
+std::pair<std::string, fs::path> PickVoice(const ContentSessionContext& ctx, const std::string& format) {
+    const fs::path mine = ctx.dataDir / L"voice" / L"toi", omnis = ctx.assetsDir / L"voice" / L"omnis";
+    const bool haveMine = fs::exists(mine / L"normal.wav") && fs::exists(mine / L"normal.txt");
+    const std::string& want = ctx.cfg.contentVoice;
+    if (want == "moi" && haveMine) return {"createur", mine};
+    if (want == "auto" && haveMine &&
+        (format == "tuto-logiciel" || format == "tech-lol" || format == "top" || format == "mythe-vrai"))
+        return {"createur", mine};
+    return {"omnis", omnis};
+}
+
+nlohmann::json ReadJson(const fs::path& p) {
+    try {
+        if (const std::string s = ReadAll(p); !s.empty()) return nlohmann::json::parse(s);
+    } catch (...) {
+    }
+    return nlohmann::json::object();
+}
+bool AppendTopic(const fs::path& file, const std::string& topic) {
+    std::string t = content_detail::Trim(topic);
+    if (t.size() < 3 || t.size() > 200 || !TopicProblem(t).empty()) return false;
+    for (auto& c : t)
+        if (c == '\n' || c == '\r') c = ' ';
+    std::ofstream(file, std::ios::app | std::ios::binary) << t << "\n";
+    return true;
+}
+std::string PopLine(const fs::path& file) {
+    const std::string q = ReadAll(file);
+    if (q.empty()) return {};
+    const auto e = q.find('\n');
+    WriteAtomic(file, e == std::string::npos ? "" : q.substr(e + 1));
+    return content_detail::Trim(q.substr(0, e));
+}
+LabBumps ReadBumps(const nlohmann::json& j) {
+    LabBumps b;
+    const nlohmann::json bumps = j.value("bumps", nlohmann::json::object());  // gardé : items() pointe dedans
+    for (const auto& [l, arms] : bumps.items())
+        for (const auto& [a, v] : arms.items())
+            if (v.is_number()) b[l][a] = v.get<double>();
+    return b;
+}
+
+// Veille 1 : le fonctionnement de l'algorithme (une recherche par semaine) -> petit avantage de départ sur des bras.
+void ScoutKnowledge(ContentSessionContext& ctx, const TikTokTraining& t, const LabConfig& lab, long long now, std::stop_token stop) {
+    const fs::path file = ctx.dataDir / L"labo_savoir.json";
+    nlohmann::json j = ReadJson(file);
+    if (t.savoir.empty() || now - j.value("maj", 0LL) < 7 * 86400 || stop.stop_requested()) return;
+    const int idx = j.value("idx", 0);
+    const std::string q = t.savoir[static_cast<std::size_t>(idx) % t.savoir.size()];
+    j["idx"] = idx + 1, j["maj"] = now;
+    const std::string research = ctx.surf.Research(q, 2, ctx.pagesLeft);
+    if (research.size() > 200) {
+        GenerateOptions o;
+        o.maxTokens = 500, o.temperature = 0.2f, o.stop = stop;
+        const std::string grammar = SavoirGrammar(lab);
+        o.grammar = grammar.c_str();
+        const auto out = ctx.brain.Generate({{"system", "Tu lis des pages sur l'algorithme TikTok et tu ne relèves que ce qui est clairement écrit."},
+                                             {"user", SavoirPrompt(lab, research)}},
+                                            o);
+        const auto items = ParseSavoir(lab, out.value_or(""));
+        LabBumps b = ReadBumps(j);
+        ApplySavoir(b, items);
+        nlohmann::json bj = nlohmann::json::object();
+        for (const auto& [l, arms] : b)
+            for (const auto& [a, v] : arms) bj[l][a] = v;
+        j["bumps"] = bj;
+        const auto src = SourcesOf(research);
+        for (const auto& i : items) {
+            j["constats"].push_back({{"levier", i.lever}, {"bras", i.arm}, {"effet", i.effet > 0 ? "plus" : "moins"}, {"pourquoi", i.pourquoi}, {"sources", src}, {"le", now}});
+            if (j["constats"].size() > 40) j["constats"].erase(j["constats"].begin());
+        }
+        log::Info("ContentStudio: veille algorithme « {} » -> {} constat(s)", q, items.size());
+    }
+    WriteAtomic(file, j.dump(1));
+}
+
+// Veille 2 : les sujets du moment (tous les 2 jours, gardés 5 jours), filtrés comme une demande.
+void ScoutTrends(ContentSessionContext& ctx, const TikTokTraining& t, long long now, std::stop_token stop) {
+    const fs::path file = ctx.dataDir / L"tendances.json";
+    nlohmann::json j = ReadJson(file);
+    nlohmann::json keep = nlohmann::json::array();
+    for (const auto& x : j.value("sujets", nlohmann::json::array()))
+        if (now - x.value("le", 0LL) < 5 * 86400) keep.push_back(x);
+    j["sujets"] = keep;
+    if (!t.tendances.empty() && now - j.value("maj", 0LL) >= 2 * 86400 && !stop.stop_requested()) {
+        const int idx = j.value("idx", 0);
+        std::string research;
+        for (int k = 0; k < 2; ++k) research += ctx.surf.Research(t.tendances[static_cast<std::size_t>(idx + k) % t.tendances.size()], 2, ctx.pagesLeft);
+        j["idx"] = idx + 2, j["maj"] = now;
+        if (research.size() > 200) {
+            GenerateOptions o;
+            o.maxTokens = 450, o.temperature = 0.3f, o.grammar = kTrendGrammar, o.stop = stop;
+            const auto out = ctx.brain.Generate({{"system", "Tu fais la veille des sujets chauds pour une chaîne TikTok gaming, beatmaking et montage."}, {"user", TrendPrompt(research)}}, o);
+            int n = 0;
+            for (const auto& tr : ParseTrends(out.value_or(""))) {
+                bool dup = false;
+                for (const auto& x : j["sujets"]) dup |= content_detail::Lower(x.value("sujet", std::string{})) == content_detail::Lower(tr.sujet);
+                if (!dup) j["sujets"].push_back({{"sujet", tr.sujet}, {"pourquoi", tr.pourquoi}, {"le", now}, {"vu", false}}), ++n;
+            }
+            log::Info("ContentStudio: veille tendances -> {} sujet(s) nouveau(x)", n);
+        }
+    }
+    WriteAtomic(file, j.dump(1));
+}
+
+// Le script d'une proposition (pour réenregistrer la voix après l'atelier).
+Script ScriptFromProp(const nlohmann::json& prop) {
+    Script s;
+    s.titre = prop.value("titre", std::string{});
+    s.accroche = prop.value("accroche", std::string{});
+    s.legende = prop.value("legende", std::string{});
+    for (const auto& l : prop.value("lignes", nlohmann::json::array()))
+        s.lignes.push_back({l.value("voix", std::string{}), l.value("ecran", std::string{}), l.value("t0", 0.0), l.value("t1", 0.0)});
+    return s;
+}
+
+// L'atelier : je relis le jugement de Claude sur mes vidéos en cours, point par point, j'applique ce que j'accepte
+// (nouvelle version, voix refaite si les mots changent) et je rends la main. Au dernier tour, je regarde le montage
+// final et c'est moi qui dis s'il sort.
+std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::stop_token stop) {
+    const fs::path dir = bridge / L"atelier", props = bridge / L"propositions", audio = bridge / L"audio";
+    std::error_code ec;
+    int repondus = 0, valides = 0, acceptes = 0, contestes = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (stop.stop_requested()) break;
+        if (e.path().extension() != ".json") continue;
+        nlohmann::json aj = ReadJson(e.path());
+        const Atelier a = ParseAtelier(aj.dump());
+        if (a.etat != "omnis" || !a.Dernier() || a.id != e.path().stem().string()) continue;
+        const fs::path pf = props / (a.id + ".json");
+        nlohmann::json prop = ReadJson(pf);
+        if (prop.value("id", std::string{}) != a.id || prop.value("version", 1) != a.version) continue;  // pas la version jugée
+        const AtelierTour& t = *a.Dernier();
+        const bool aVoix = !prop.value("audio", std::string{}).empty();
+        const bool voixFixe = aVoix && !ctx.cfg.neuralVoice;
+        std::string avant;
+        if (aj["tours"].size() >= 2) avant = aj["tours"][aj["tours"].size() - 2].value("omnis", nlohmann::json::object()).value("objections", std::string{});
+
+        // Le montage, je le regarde vraiment si j'ai des yeux (module de vision) : la planche des images clés.
+        std::vector<unsigned char> rgb;
+        int w = 0, h = 0;
+        const bool voit = t.etape != "script" && ctx.brain.HasVision() && ReadPpm(dir / (a.id + ".ppm"), rgb, w, h);
+        const std::string prompt = AtelierPrompt(prop, t, avant, voixFixe, {});
+        const std::string grammar = AtelierGrammar(t.points.size());
+        GenerateOptions o;
+        o.maxTokens = 260 + 90 * static_cast<int>(t.points.size());
+        o.temperature = 0.4f;
+        o.grammar = grammar.c_str();
+        o.stop = stop;
+        const std::string system = "Tu es OMNIS, une IA chromée qui vit dans le PC d'un gamer et beatmaker, et tu fais TA chaîne TikTok. "
+                                   "Tu travailles chaque vidéo avec Claude jusqu'à ce qu'elle soit parfaite. Tu es exigeant et honnête, "
+                                   "avec lui comme avec toi.";
+        const auto out = voit ? ctx.brain.GenerateWithImage({{"system", system},
+                                                             {"user", std::string(LocalBrain::MediaMarker()) +
+                                                                          "\n(Images clés de ton montage, de gauche à droite, dans l'ordre de la vidéo.)\n" + prompt}},
+                                                            rgb.data(), w, h, o)
+                              : ctx.brain.Generate({{"system", system}, {"user", prompt}}, o);
+        AtelierReponse r = ParseAtelierReponse(out.value_or(""), t.points.size());
+        if (!r.lu) {
+            log::Info("ContentStudio: atelier {} : réponse illisible, je retenterai", a.id);
+            continue;
+        }
+        bool mots = false;
+        const nlohmann::json avantProp = prop;
+        auto faits = AppliquerAtelier(prop, t, r, voixFixe, mots);
+        if (mots) {
+            Script s = ScriptFromProp(prop);
+            double duree = 0;
+            if (aVoix) {
+                const auto [voiceName, voiceDir] = PickVoice(ctx, prop.value("format", std::string{}));
+                const std::string wav = a.id + "-v" + std::to_string(prop.value("version", 1)) + ".wav";
+                if (RecordVoiceOver(ctx, voiceDir, prop.value("format", std::string{}), s, audio / wav, duree, stop)) {
+                    prop["audio"] = wav;
+                    prop["voix"] = voiceName;
+                } else {
+                    // Voix impossible à refaire : je reprends ma version et je refuse ce qui change les mots dits.
+                    if (stop.stop_requested()) return {};
+                    prop = avantProp;
+                    r = ParseAtelierReponse(out.value_or(""), t.points.size());
+                    faits = AppliquerAtelier(prop, t, r, true, mots);
+                    s = ScriptFromProp(prop);
+                    duree = prop.value("duree", 0.0);
+                }
+            } else EstimateTimings(s, duree);
+            for (std::size_t i = 0; i < s.lignes.size() && i < prop["lignes"].size(); ++i) {
+                prop["lignes"][i]["t0"] = std::round(s.lignes[i].t0 * 100) / 100;
+                prop["lignes"][i]["t1"] = std::round(s.lignes[i].t1 * 100) / 100;
+            }
+            prop["duree"] = std::round(duree * 10) / 10;
+        }
+        if (!faits.empty() && !WriteAtomic(pf, prop.dump(1))) continue;
+        for (const auto& x : r.avis) (x.accord ? acceptes : contestes)++;
+        AtelierConclure(aj, t, r, prop.value("version", 1), voit, Now());
+        if (aj["etat"] == "valide") ++valides;
+        // Un point que je conteste, je m'en souviens : la prochaine fois, je l'écrirai mieux dès le départ ou je saurai pourquoi.
+        for (std::size_t k = 0; k < t.points.size() && k < r.avis.size(); ++k)
+            if (r.avis[k].accord && t.points[k].gravite >= 2)
+                ctx.db.AddLesson("tiktok atelier", t.points[k].quoi, "Claude : " + t.points[k].pourquoi + " J'ai accepté : " + r.avis[k].pourquoi);
+        WriteAtomic(e.path(), aj.dump(1));
+        ++repondus;
+        log::Info("ContentStudio: atelier {} ({}) : {} point(s) accepté(s), {} contesté(s){}", a.id, t.etape, faits.size(),
+                  t.points.size() - faits.size(), r.valide ? ", je valide" : "");
+    }
+    if (!repondus) return {};
+    std::string rep = std::format("Atelier avec Claude : j'ai répondu sur {} vidéo{} ({} point{} accepté{}, {} contesté{}).", repondus, repondus > 1 ? "s" : "",
+                                  acceptes, acceptes > 1 ? "s" : "", acceptes > 1 ? "s" : "", contestes, contestes > 1 ? "s" : "");
+    if (valides) rep += std::format(" {} vidéo{} validée{} : elle{} part{} en publication.", valides, valides > 1 ? "s" : "", valides > 1 ? "s" : "",
+                                    valides > 1 ? "s" : "", valides > 1 ? "ent" : "");
+    return rep;
+}
+
+// La veille TikTok (tools/veille) : ce qu'elle a vu devient des leçons, des sujets chauds et des exemples d'accroches ;
+// en retour je lui dis quoi chercher (pont/veille/requetes.txt).
+VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, const TikTokTraining& training, long long now, std::string& rappel) {
+    const fs::path dir = bridge / L"veille";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    // Je ne peux pas lancer Chrome moi-même pendant mon entraînement (processus bridé, arrêté en fin de séance) :
+    // si ma veille date de plus de 3 jours, je te demande de la lancer (une fois tous les 3 jours au plus).
+    {
+        const auto t = fs::last_write_time(dir / L"resume.json", ec);
+        const long long age = ec ? -1 : now - std::chrono::duration_cast<std::chrono::seconds>(std::chrono::file_clock::to_sys(t).time_since_epoch()).count();
+        const long long dernier = std::atoll(ctx.db.GetProfile("content.veilleRappel").value_or("0").c_str());
+        if ((age < 0 || age > 3 * 86400) && now - dernier > 3 * 86400) {
+            ctx.db.SetProfile("content.veilleRappel", std::to_string(now));
+            rappel = age < 0 ? "Je n'ai encore jamais regardé TikTok pour apprendre : lance ma veille (tools/veille/veille.bat), Chrome s'ouvre sans son."
+                             : std::format("Ma veille TikTok date de {} jours : relance-la quand tu veux (tools/veille/veille.bat).", age / 86400);
+        }
+    }
+    const std::string raw = ReadAll(dir / L"resume.json");
+    VeilleResume v = raw.empty() ? VeilleResume{} : ParseVeille(raw);
+    nlohmann::json tr = ReadJson(ctx.dataDir / L"tendances.json");
+    if (!v.Empty()) {
+        const std::string maj = ReadJson(dir / L"resume.json").value("maj", std::string{});
+        if (ctx.db.GetProfile("content.veille").value_or("") != maj) {
+            ctx.db.SetProfile("content.veille", maj);
+            for (const auto& l : v.lecons) ctx.db.AddLesson("tiktok veille", "ce qui marche sur TikTok", l);
+            int n = 0;
+            for (const auto& s : v.sujetsChauds) {
+                bool dup = false;
+                for (const auto& x : tr.value("sujets", nlohmann::json::array())) dup |= content_detail::Lower(x.value("sujet", std::string{})) == content_detail::Lower(s);
+                if (!dup && n < 4) tr["sujets"].push_back({{"sujet", s}, {"pourquoi", "vu plusieurs fois par ma veille TikTok"}, {"le", now}, {"vu", false}}), ++n;
+            }
+            if (n) WriteAtomic(ctx.dataDir / L"tendances.json", tr.dump(1));
+            log::Info("ContentStudio: veille TikTok ({} vidéos regardées) -> {} leçon(s), {} sujet(s)", v.videos, v.lecons.size(), n);
+        }
+    }
+    std::vector<std::string> chauds;
+    for (const auto& x : tr.value("sujets", nlohmann::json::array())) chauds.push_back(x.value("sujet", std::string{}));
+    const std::string q = VeilleRequetes(training, chauds);
+    if (ReadAll(dir / L"requetes.txt") != q) WriteAtomic(dir / L"requetes.txt", q);
+    return v;
+}
+
+// Le bilan de mes vidéos publiées : à 12 h je juge (bonne, moyenne, mauvaise) ; mauvaise, je cherche pourquoi et je
+// change (règle pour mes scripts, sujet retenté autrement, sujet mis de côté) ; bonne ou moyenne, je la revois à
+// 3 jours pour voir si elle a continué de monter. Tout est écrit dans pont/bilans.json (Omnis Diffusion et Claude le lisent).
+inline constexpr const char* kPourquoiGrammar = R"(root ::= "{" ws "\"pourquoi\":" ws str "," ws "\"prochaine_fois\":" ws str ws "}"
+str ::= "\"" ([^"\\\n] | "\\" ["\\/nt])* "\""
+ws ::= [ \n]*
+)";
+
+std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const std::vector<Feedback>& fb, const std::vector<Feedback>& mine,
+                      long long now, std::stop_token stop) {
+    const BilanConfig cfg = LoadBilan(ctx.assetsDir / L"persona" / L"tiktok.json");
+    const fs::path file = bridge / L"bilans.json";
+    nlohmann::json all = ReadJson(file);
+    if (!all.is_object()) all = nlohmann::json::object();
+    auto fait12 = SplitSet(ctx.db.GetProfile("content.bilan12").value_or("")), fait3 = SplitSet(ctx.db.GetProfile("content.bilan3").value_or(""));
+    const auto refaits = SplitSet(ctx.db.GetProfile("content.refaits").value_or(""));
+    std::vector<const Feedback*> ordre;
+    for (const auto& f : mine)
+        if (f.publie) ordre.push_back(&f);
+    std::ranges::sort(ordre, [](const Feedback* a, const Feedback* b) { return a->publieLe != b->publieLe ? a->publieLe < b->publieLe : a->id < b->id; });
+    std::string report;
+    const auto dire = [&](const std::string& t) {
+        if (!t.empty()) report += (report.empty() ? "" : " ") + t;
+    };
+    bool changed = false;
+    // mode prudent : les leçons à l'essai sont jugées sur les vidéos faites depuis ; celles qui n'aident pas sont retirées
+    if (cfg.prudent && all.contains("_essais") && all["_essais"].is_array()) {
+        std::vector<Feedback> hist;
+        for (const Feedback* f : ordre) hist.push_back(*f);
+        nlohmann::json garde = nlohmann::json::array();
+        for (const auto& es : all["_essais"]) {
+            const std::string regle = es.value("regle", std::string{}), cause = es.value("cause", std::string{});
+            std::size_t depuis = hist.size() + 1;
+            for (std::size_t i = 0; i < hist.size(); ++i)
+                if (hist[i].id == es.value("apres", std::string{})) depuis = i + 1;
+            const EssaiLecon r = depuis <= hist.size() ? EvaluerLecon(cause, hist, depuis) : EssaiLecon{"attente"};
+            if (r.verdict == "attente") {
+                garde.push_back(es);
+                continue;
+            }
+            if (r.verdict == "retiree") {
+                auto& rg = all["_regles"];
+                if (rg.is_array())
+                    for (auto it = rg.begin(); it != rg.end(); ++it)
+                        if (it->is_string() && it->get<std::string>() == regle) {
+                            rg.erase(it);
+                            break;
+                        }
+                dire("Leçon retirée, elle n'a rien amélioré (" + r.chiffre + " comparé à " + r.temoin + ") : « " + regle + " »");
+                ctx.db.AddLesson("tiktok bilan", "leçon retirée", "Essayée sur 5 vidéos sans effet : " + regle);
+            } else
+                ctx.db.AddLesson("tiktok bilan", "leçon gardée", "Essayée sur 5 vidéos, elle a aidé : " + regle);
+            changed = true;
+        }
+        all["_essais"] = garde;
+    }
+    for (std::size_t k = 0; k < ordre.size() && !stop.stop_requested(); ++k) {
+        const Feedback& f = *ordre[k];
+        // --- 12 h
+        if (f.a12h.vues >= 0 && !fait12.contains(f.id)) {
+            std::vector<Feedback> avant;
+            for (std::size_t i = 0; i < k; ++i) avant.push_back(*ordre[i]);
+            const Bilan12 b = cfg.prudent ? JugerA12hPlusieurs(cfg, f, avant) : JugerA12h(cfg, f, avant);
+            if (b.verdict == "inconnu") continue;
+            std::string llm;
+            if (b.verdict == "mauvaise" && b.cause != "debut" && b.action != "observer") {
+                // Je relis mon script avec les chiffres : la cause chiffrée, puis ce que J'Y vois.
+                const nlohmann::json prop = ReadJson(bridge / L"propositions" / (f.id + ".json"));
+                std::string script;
+                for (const auto& l : prop.value("lignes", nlohmann::json::array())) script += "- " + l.value("voix", std::string{}) + "\n";
+                if (!script.empty()) {
+                    GenerateOptions o;
+                    o.maxTokens = 220, o.temperature = 0.3f, o.grammar = kPourquoiGrammar, o.stop = stop;
+                    const auto out = ctx.brain.Generate(
+                        {{"system", "Tu es OMNIS. Tu analyses honnêtement pourquoi une de tes vidéos TikTok a raté, sans te chercher d'excuse."},
+                         {"user", "Ta vidéo « " + f.titre + " » (" + f.format + ", sujet " + f.sujet + ") :\n" + script + "Chiffres à 12 h : " +
+                                      Bilan12Texte(f, b) + "\nDiagnostic chiffré : " + b.pourquoi +
+                                      "\nRelis ton script : qu'est-ce qui, dans CE script, explique ça (une ou deux phrases précises) ? Et que feras-tu "
+                                      "autrement la prochaine fois (une phrase) ? JSON : pourquoi, prochaine_fois."}},
+                        o);
+                    try {
+                        const auto j = nlohmann::json::parse(out.value_or("{}"));
+                        const std::string a = j.value("pourquoi", std::string{}), n = j.value("prochaine_fois", std::string{});
+                        if (!a.empty() && CrossesLine(a + " " + n, {}).empty()) llm = a + (n.empty() ? "" : " La prochaine fois : " + n);
+                    } catch (...) {
+                    }
+                }
+            }
+            auto& e = all[f.id];
+            e["a12h"] = {{"verdict", b.verdict}, {"score", std::round(b.score * 100) / 100}, {"debut", b.debut}, {"cause", b.cause}, {"pourquoi", b.pourquoi},
+                         {"confirmee", b.confirmee || !cfg.prudent},
+                         {"analyse", llm}, {"action", b.action}, {"regle", b.regle}, {"titre", f.titre}, {"sujet", f.sujet}, {"le", now}};
+            nlohmann::json mes = nlohmann::json::array();
+            for (const auto& m : b.mesures) mes.push_back({{"nom", m.nom}, {"valeur", m.valeur}, {"repere", m.repere}, {"rapport", std::round(m.rapport * 100) / 100}});
+            e["a12h"]["mesures"] = mes;
+            const std::string texte = Bilan12Texte(f, b);
+            ctx.db.AddLesson("tiktok bilan", f.titre + " à 12 h", texte + (llm.empty() ? "" : " " + llm));
+            std::string suite;
+            if (b.verdict == "mauvaise") {
+                if (b.action == "refaire" && !refaits.contains(f.id)) {
+                    // Je retente le même sujet autrement (une fois, jamais une vidéo déjà refaite).
+                    nlohmann::json q = ReadJson(ctx.dataDir / L"a_refaire.json");
+                    if (!q.is_array()) q = nlohmann::json::array();
+                    bool dup = false;
+                    for (const auto& x : q) dup |= x.value("id", std::string{}) == f.id;
+                    if (!dup && q.size() < 6) {
+                        q.push_back({{"id", f.id}, {"titre", f.titre}, {"sujet", f.sujet}, {"format", f.format}, {"cause", b.cause},
+                                     {"consigne", b.regle + (llm.empty() ? "" : " " + llm)}});
+                        WriteAtomic(ctx.dataDir / L"a_refaire.json", q.dump(1));
+                        suite = " Je retente ce sujet autrement.";
+                    }
+                } else if (b.action == "sujet") {
+                    ctx.db.SetProfile("content.sujetFaible." + f.sujet, std::to_string(now));
+                    suite = " Je mets ce sujet de côté un moment.";
+                }
+                if (!b.regle.empty()) {
+                    nlohmann::json& r = all["_regles"];
+                    if (!r.is_array()) r = nlohmann::json::array();
+                    bool dup = false;
+                    for (const auto& x : r) dup |= x.is_string() && x.get<std::string>() == b.regle;
+                    if (!dup) {
+                        r.push_back(b.regle);
+                        if (cfg.prudent) {  // à l'essai à partir de la vidéo suivante
+                            nlohmann::json& es = all["_essais"];
+                            if (!es.is_array()) es = nlohmann::json::array();
+                            es.push_back({{"regle", b.regle}, {"cause", b.cause}, {"apres", f.id}});
+                        }
+                    }
+                    while (r.size() > 6) r.erase(r.begin());
+                }
+            }
+            dire(texte + suite);
+            fait12.insert(f.id);
+            changed = true;
+        }
+        // --- 3 jours : seulement celles déjà jugées à 12 h
+        if (f.a3j.vues >= 0 && fait12.contains(f.id) && !fait3.contains(f.id) && all.contains(f.id) && all[f.id].contains("a12h")) {
+            std::vector<Feedback> autres;
+            for (const auto& x : fb)
+                if (x.id != f.id) autres.push_back(x);
+            const Bilan3 b = JugerA3j(f, all[f.id]["a12h"].value("verdict", std::string{}), RatioTroisJours(autres));
+            if (!b.verdict.empty()) {
+                all[f.id]["a3j"] = {{"verdict", b.verdict}, {"croissance", std::round(b.croissance * 10) / 10}, {"attendu", std::round(b.attendu * 10) / 10},
+                                    {"texte", b.texte}, {"le", now}};
+                ctx.db.AddLesson("tiktok bilan", f.titre + " à 3 jours", b.texte);
+                if (b.verdict != "normale") dire("« " + f.titre + " » : " + b.texte);
+            }
+            fait3.insert(f.id);
+            changed = true;
+        }
+    }
+    if (changed) {
+        WriteAtomic(file, all.dump(1));
+        ctx.db.SetProfile("content.bilan12", JoinSet(fait12));
+        ctx.db.SetProfile("content.bilan3", JoinSet(fait3));
+    }
+    return report;
+}
+
+// Les règles tirées de mes vidéos ratées, pour mes prochains scripts.
+std::string BilanRegles(const fs::path& bridge) {
+    const nlohmann::json all = ReadJson(bridge / L"bilans.json");
+    std::string s;
+    if (all.is_object() && all.contains("_regles") && all["_regles"].is_array())
+        for (const auto& r : all["_regles"])
+            if (r.is_string()) s += "- " + r.get<std::string>() + "\n";
+    return s.empty() ? s : "Ce que mes vidéos ratées m'ont appris (chiffres à 12 h) :\n" + s;
+}
+
+}  // namespace
+
+fs::path ContentBridgeDir(const CompanionConfig& cfg) {
+    if (!cfg.contentBridge.empty()) return fs::path(log::Widen(cfg.contentBridge));
+#if defined(_WIN32)
+    PWSTR p = nullptr;
+    fs::path videos;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos, 0, nullptr, &p))) videos = p;
+    CoTaskMemFree(p);
+    if (!videos.empty()) return videos / L"Omnis Diffusion" / L"OMNIS";
+#endif
+    const char* home = std::getenv("HOME");
+    return fs::path(home ? home : ".") / "Videos" / "Omnis Diffusion" / "OMNIS";
+}
+
+bool QueueContentTopic(const fs::path& dataDir, const std::string& topic) { return AppendTopic(dataDir / L"content_queue.txt", topic); }
+
+std::string ContentStatus(const CompanionConfig& cfg) {
+    const fs::path bridge = ContentBridgeDir(cfg);
+    const auto fb = ReadFeedbackDir(bridge / L"retours");
+    std::error_code ec;
+    int proposals = 0;
+    for (const auto& e : fs::directory_iterator(bridge / L"propositions", ec))
+        if (e.path().extension() == ".json") ++proposals;
+    if (!proposals && fb.empty()) return "J'ai encore rien proposé sur TikTok. Laisse-moi le PC une nuit, tu verras.";
+    int ok = 0, fixed = 0, refused = 0, published = 0;
+    for (const auto& f : fb) {
+        ok += f.verdict == "ok";
+        fixed += f.verdict == "corrige";
+        refused += f.verdict == "refuse";
+        published += f.publie;
+    }
+    std::string s = std::format("J'ai proposé {} vidéo{}. Claude en a gardé {} telles quelles, corrigé {}, refusé {}. {} publiée{}.", proposals,
+                                proposals > 1 ? "s" : "", ok, fixed, refused, published, published > 1 ? "s" : "");
+    if (const auto rules = CorrectionRules(fb, 1); !rules.empty()) s += " Ce qu'il me reproche le plus : " + rules[0];
+    const auto [mv, mp] = ChannelAverages(fb);
+    if (mv > 0) s += std::format(" En moyenne {} vues{}.", static_cast<long long>(mv), mp > 0 ? std::format(", regardées à {} %", static_cast<int>(mp)) : "");
+    if (const auto lab = ReadJson(bridge / L"labo.json"); lab.contains("decouvertes") && lab["decouvertes"].is_array()) {
+        const auto& d = lab["decouvertes"];
+        const int n = lab.value("videos", 0);
+        if (!d.empty() && d[0].is_string())
+            s += " Ce que j'ai découvert : " + d[0].get<std::string>() + (d.size() > 1 ? std::format(" (et {} autre{})", d.size() - 1, d.size() > 2 ? "s" : "") : "");
+        else if (n > 0) s += std::format(" Mon labo a {} vidéo{} en mémoire, pas encore de découverte sûre.", n, n > 1 ? "s" : "");
+    }
+    return s;
+}
+
+std::string ContentResume(const CompanionConfig& cfg) {
+    if (!cfg.contentStudio) return {};
+    const fs::path bridge = ContentBridgeDir(cfg);
+    std::error_code ec;
+    int proposals = 0, atelier = 0, published = 0;
+    for (const auto& e : fs::directory_iterator(bridge / L"propositions", ec))
+        if (e.path().extension() == ".json") ++proposals;
+    for (const auto& e : fs::directory_iterator(bridge / L"atelier", ec))
+        if (e.path().extension() == ".json") {
+            const std::string etat = ReadJson(e.path()).value("etat", std::string{});
+            atelier += etat == "omnis" || etat == "claude";
+        }
+    for (const auto& f : ReadFeedbackDir(bridge / L"retours")) published += f.publie;
+    if (!proposals && !atelier && !published) return "aucune pour l'instant";
+    std::string s = std::format("{} proposée{}", proposals, proposals > 1 ? "s" : "");
+    if (atelier) s += std::format(" · {} à l'atelier", atelier);
+    s += std::format(" · {} publiée{}", published, published > 1 ? "s" : "");
+    return s;
+}
+
+bool ContentAtelierEnAttente(const CompanionConfig& cfg) {
+    if (!cfg.contentStudio) return false;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(ContentBridgeDir(cfg) / L"atelier", ec))
+        if (e.path().extension() == ".json" && ReadJson(e.path()).value("etat", std::string{}) == "omnis") return true;
+    return false;
+}
+
+std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) {
+    if (!ctx.cfg.contentStudio) return {};
+    const fs::path bridge = ContentBridgeDir(ctx.cfg), props = bridge / L"propositions", rets = bridge / L"retours", audio = bridge / L"audio";
+    std::error_code ec;
+    for (const auto& d : {props, rets, audio, bridge / L"atelier"}) fs::create_directories(d, ec);
+    const TikTokTraining training = LoadTraining(ctx.assetsDir / L"persona" / L"tiktok.json");
+    if (training.formats.empty()) {
+        log::Info("ContentStudio: entraînement TikTok illisible (assets/persona/tiktok.json)");
+        return {};
+    }
+    const long long now = Now();
+    std::mt19937 rng(static_cast<std::uint32_t>(now));
+    std::string report;
+
+    // 1) Retours d'Omnis Diffusion -> leçons. Clé « id:verdict:publié:vues » : un retour mis à jour (chiffres) se relit.
+    const auto fb = ReadFeedbackDir(rets);
+    auto learned = SplitSet(ctx.db.GetProfile("content.learned").value_or(""));
+    int newLessons = 0;
+    for (const auto& f : fb) {
+        if (f.verdict == "en-attente") continue;
+        const std::string key = f.id + ":" + f.verdict + ":" + (f.publie ? "1" : "0") + ":" + std::to_string(static_cast<long long>(std::max(0.0, f.vues) / 100)) + ":" + std::to_string(f.conseils.size());
+        if (learned.contains(key)) continue;
+        const std::string fiche = FeedbackFiche(f);
+        ctx.db.AddLesson("tiktok " + f.format, f.titre, fiche);
+        learned.insert(key);
+        ++newLessons;
+    }
+    ctx.db.SetProfile("content.learned", JoinSet(learned));
+    if (newLessons) report = std::format("J'ai lu {} retour{} sur mes TikTok.", newLessons, newLessons > 1 ? "s" : "");
+
+    // 1b) Le labo : chaque vidéo est une expérience (accroche, fin, durée, heure, légende, hashtags, ouverture, source).
+    // Une régression sur toutes mes vidéos publiées dit ce qui fait vraiment des vues SUR MA chaîne ; le web ne donne
+    // qu'un petit avantage de départ. Une découverte sûre à 85 % devient une leçon (et je t'en parle).
+    const LabConfig lab = LoadLab(ctx.assetsDir / L"persona" / L"tiktok.json");
+    // Le labo raisonne sur le compte en cours ; les anciens comptes ne donnent qu'un avantage de départ (héritage).
+    const std::string compte = CurrentAccount(fb);
+    const auto mine = AccountFeedback(fb, compte), others = AccountFeedback(fb, compte, false);
+    const LabBumps savoirWeb = ReadBumps(ReadJson(ctx.dataDir / L"labo_savoir.json"));
+    const LabBelief belief = lab.heritage > 0 ? BuildBelief(lab, mine, savoirWeb, others)
+                                              : BuildBelief(lab, mine, MergeBumps(savoirWeb, others.empty() ? LabBumps{} : Heritage(lab, BuildBelief(lab, others, savoirWeb))));
+    const AccountVerdict verdict = lab.Empty() ? AccountVerdict{} : JudgeAccount(lab, mine);
+    if (verdict.abandon && ctx.db.GetProfile("content.abandon").value_or("-") != compte) {
+        // Créer un compte TikTok demande un humain (numéro, conditions) : OMNIS le conseille, toi tu décides.
+        ctx.db.SetProfile("content.abandon", compte);
+        ctx.db.AddLesson("tiktok compte", "repartir sur un nouveau compte", verdict.raison);
+        report += (report.empty() ? "" : " ") + std::string("Je pense qu'il faut repartir sur un nouveau compte TikTok : ") + verdict.raison +
+                  ". Crée-en un et connecte-le dans Omnis Diffusion, je garderai ce que j'ai appris.";
+    }
+    if (!lab.Empty()) {
+        auto known = SplitSet(ctx.db.GetProfile("content.decouvertes").value_or(""));
+        std::string news;
+        for (const auto& d : Discoveries(lab, belief)) {
+            const std::string key = d.lever + "=" + d.arm + (d.aEviter ? "-" : "+");
+            if (known.contains(key)) continue;
+            known.insert(key);
+            ctx.db.AddLesson("tiktok labo", d.lever + " " + d.arm, d.texte);
+            if (news.empty()) news = d.texte;
+        }
+        ctx.db.SetProfile("content.decouvertes", JoinSet(known));
+        if (!news.empty()) report += (report.empty() ? "" : " ") + std::string("J'ai découvert un truc sur ma chaîne : ") + news;
+        nlohmann::json rep = LabReport(lab, belief);
+        const nlohmann::json sv = ReadJson(ctx.dataDir / L"labo_savoir.json"), tr = ReadJson(ctx.dataDir / L"tendances.json");
+        rep["savoir"] = sv.value("constats", nlohmann::json::array());
+        rep["tendances"] = tr.value("sujets", nlohmann::json::array());
+        rep["compte"] = {{"id", compte}, {"videos", verdict.videos}, {"vuesMediane", std::round(verdict.recent)}, {"abandon", verdict.abandon}, {"raison", verdict.raison},
+                         {"heritage", !others.empty()}};
+        WriteAtomic(bridge / L"labo.json", rep.dump(1));
+    }
+
+    // 1b bis) Le bilan de mes vidéos publiées : 12 h, puis 3 jours.
+    if (std::string bl = RunBilans(ctx, bridge, fb, mine, now, stop); !bl.empty()) report += (report.empty() ? "" : " ") + bl;
+
+    // 1c) L'atelier passe avant tout : finir les vidéos en cours compte plus que d'en commencer d'autres.
+    if (std::string at = RunAtelier(ctx, bridge, stop); !at.empty()) report += (report.empty() ? "" : " ") + at;
+    if (stop.stop_requested()) return report;
+    std::string rappel;
+    const VeilleResume veille = ReadVeille(ctx, bridge, training, now, rappel);
+    if (!rappel.empty()) report += (report.empty() ? "" : " ") + rappel;
+
+    // Quotas : contentPerDay par 24 h, 4 en attente de relecture au plus.
+    std::vector<long long> made;
+    for (const auto& x : SplitSet(ctx.db.GetProfile("content.made").value_or("")))
+        if (const long long t = std::atoll(x.c_str()); now - t < 86400) made.push_back(t);
+    std::set<std::string> answered;
+    for (const auto& f : fb) answered.insert(f.id);
+    int pending = 0;
+    for (const auto& e : fs::directory_iterator(props, ec))
+        if (e.path().extension() == ".json" && !answered.contains(e.path().stem().string())) ++pending;
+    if (static_cast<int>(made.size()) >= ctx.cfg.contentPerDay || pending >= 4) {
+        log::Info("ContentStudio: quota atteint ({} aujourd'hui, {} en attente)", made.size(), pending);
+        return report;
+    }
+    const bool web = ctx.cfg.contentWeb || WebSurf::Allowed(ctx.db);
+    if (web && !lab.Empty()) {
+        ScoutKnowledge(ctx, training, lab, now, stop);
+        ScoutTrends(ctx, training, now, stop);
+    }
+
+    // 2) Accroches des autres : une vidéo courte publique par séance (forme gardée, jamais la vidéo).
+    HookStore hooks(ctx.dataDir / L"tiktok_hooks.json");
+    if (web && ctx.videos && !training.videos.empty() && !stop.stop_requested()) {
+        const int idx = std::atoi(ctx.db.GetProfile("content.hookIdx").value_or("0").c_str());
+        ctx.db.SetProfile("content.hookIdx", std::to_string(idx + 1));
+        const std::string q = training.videos[static_cast<std::size_t>(idx) % training.videos.size()];
+        std::vector<std::string> urls;
+        if (q.rfind("site:", 0) == 0) urls = ctx.surf.FindSocialVideos(q);
+        else
+            for (const auto& v : ctx.videos->Search(q, 4)) urls.push_back(v.url);
+        for (const auto& url : urls) {
+            if (hooks.Seen(url) || stop.stop_requested()) continue;
+            std::string title, transcript, comments, err;
+            if (!ctx.videos->Fetch(url, title, transcript, comments, err) || transcript.size() < 40) {
+                hooks.Add(url, {});
+                continue;
+            }
+            GenerateOptions o;
+            o.maxTokens = 220;
+            o.temperature = 0.3f;
+            o.grammar = kHookGrammar;
+            o.stop = stop;
+            const auto out = ctx.brain.Generate({{"system", "Tu étudies comment les créateurs TikTok captent l'attention dès la première seconde."},
+                                                 {"user", HookPrompt(title, transcript, comments)}},
+                                                o);
+            const HookLesson h = ParseHook(out.value_or(""));
+            hooks.Add(url, h);
+            log::Info("ContentStudio: accroche étudiée ({}) : {}", h.useful ? "gardée" : "rien", h.accroche);
+            break;
+        }
+    }
+
+    // 3) Quoi faire : ta demande d'abord (toujours), sinon le labo choisit l'expérience et sa source :
+    // la banque (pondérée par ce qui marche), un sujet chaud de la veille, ou une demande du public.
+    const auto weights = FormatWeights(training, fb);
+    auto sujetsW = lab.sujets ? SujetWeights(training, fb) : std::map<std::string, double>{};
+    // Un sujet qui n'a pas intéressé (bilan à 12 h) sort 3 fois moins pendant 10 jours.
+    for (const auto& i : training.idees)
+        if (const long long t = std::atoll(ctx.db.GetProfile("content.sujetFaible." + i.sujet).value_or("0").c_str()); t > 0 && now - t < 10 * 86400)
+            sujetsW[i.sujet] = (sujetsW.contains(i.sujet) ? sujetsW[i.sujet] : 1.0) / 3;
+    // remakes : ses idées qui ont cartonné reviennent plus souvent aux tours suivants de la banque
+    const auto ideesW = lab.sujets ? IdeeWeights(training, fb) : std::map<std::string, double>{};
+    auto used = SplitSet(ctx.db.GetProfile("content.used").value_or(""));
+    // Idées demandées en commentaire (relevées par Omnis Diffusion dans pont/demandes.txt) : filtrées, 3 max par séance.
+    if (std::string d = ReadAll(bridge / L"demandes.txt"); !d.empty()) {
+        WriteAtomic(bridge / L"demandes.txt", "");
+        int n = 0;
+        for (size_t a = 0; a < d.size() && n < 3;) {
+            const size_t e = std::min(d.find('\n', a), d.size());
+            if (AppendTopic(ctx.dataDir / L"demandes_public.txt", d.substr(a, e - a))) ++n;
+            a = e + 1;
+        }
+    }
+    std::string freeTopic = PopLine(ctx.dataDir / L"content_queue.txt");
+    const bool yours = !freeTopic.empty();
+    const fs::path trendFile = ctx.dataDir / L"tendances.json";
+    nlohmann::json trends = ReadJson(trendFile);
+    std::string freshTrend;
+    for (const auto& x : trends.value("sujets", nlohmann::json::array()))
+        if (!x.value("vu", false)) {
+            freshTrend = x.value("sujet", std::string{});
+            break;
+        }
+    const bool publicAsk = !ReadAll(ctx.dataDir / L"demandes_public.txt").empty();
+    const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng(), sujetsW, ideesW);
+    if (!yours && !probe && !training.idees.empty()) {  // banque épuisée : nouveau tour
+        used = RecycleUsed(training, fb);
+        probe = PickIdea(training, weights, used, rng(), sujetsW, ideesW);
+        log::Info("ContentStudio: banque d'idées épuisée, nouveau tour ({} idées récentes mises de côté)", used.size());
+    }
+    // « Partie 2 » : une vidéo récente de ce compte qui a cartonné peut avoir une suite (2 au plus).
+    std::map<std::string, int> suites;
+    for (const auto& x : SplitSet(ctx.db.GetProfile("content.suites").value_or("")))
+        if (const auto eq = x.rfind('='); eq != std::string::npos) suites[x.substr(0, eq)] = std::atoi(x.c_str() + eq + 1);
+    const Feedback* carton = lab.Empty() || yours ? nullptr : FindCarton(lab, mine, suites);
+    const auto allowed = [&](const std::string& l, const std::string& a) {
+        if (l != "source") return true;
+        if (yours) return false;  // ta demande : pas d'expérience sur la source
+        if (a == "suite") return carton != nullptr;
+        return a == "demande" ? publicAsk : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
+    };
+    LabChoice choice = lab.Empty() ? LabChoice{} : ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed);
+    // Une vidéo ratée à retenter (bilan à 12 h) passe une fois sur deux avant le reste (jamais avant ta demande).
+    nlohmann::json aRefaire = ReadJson(ctx.dataDir / L"a_refaire.json");
+    nlohmann::json refait;
+    if (!yours && aRefaire.is_array() && !aRefaire.empty() && (rng() % 2 == 0 || !probe)) {
+        refait = aRefaire[0];
+        aRefaire.erase(aRefaire.begin());
+        choice.erase("source");  // ce n'est pas une expérience du labo sur la source
+    }
+    const std::string source = yours ? "toi" : !refait.is_null() ? "refaire" : choice.contains("source") ? choice["source"] : "banque";
+    const IdeaCard* idea = nullptr;
+    std::string format;
+    if (source == "refaire") {
+        freeTopic = "nouvelle version de ma vidéo « " + refait.value("titre", std::string{}) + " » (" + refait.value("sujet", std::string{}) +
+                    "), qui a raté à 12 h. Même sujet, autre approche. " + refait.value("consigne", std::string{});
+        format = refait.value("format", std::string{});
+    } else if (source == "suite" && carton) {
+        freeTopic = std::format("partie 2 de ma vidéo « {} » ({}), qui a fait {} vues : rappelle la partie 1 en une phrase, puis va plus loin "
+                                "(ne refais pas la même vidéo)",
+                                carton->titre, carton->sujet, static_cast<long long>(carton->vues));
+        format = carton->format;
+    } else if (source == "demande") freeTopic = PopLine(ctx.dataDir / L"demandes_public.txt");
+    else if (source == "tendance") {
+        freeTopic = freshTrend;
+        for (auto& x : trends["sujets"])
+            if (x.value("sujet", std::string{}) == freshTrend) x["vu"] = true;
+        WriteAtomic(trendFile, trends.dump(1));
+    } else if (!yours)
+        idea = probe;
+    if (!idea && freeTopic.empty()) {
+        // Banque épuisée : un sujet frais tiré des recherches (actu des logiciels, du jeu, tendances).
+        if (training.web.empty()) return report;
+        freeTopic = training.web[rng() % training.web.size()];
+    }
+    if (idea) format = idea->format;
+    if (format.empty()) format = FormatForTopic(training, freeTopic, weights, rng());  // sujet libre : le format des idées voisines
+    const FormatSpec* spec = training.Format(format);
+    if (!spec) return report;
+
+    // 4) Faits : vérifiés sur le web quand ils dépendent d'une version (jamais pour un troll ou une histoire).
+    std::string research;
+    const bool needsFacts = format != "troll" && format != "histoire" && format != "pov" && (!idea || idea->verif != "stable");
+    if (needsFacts && web && !stop.stop_requested()) {
+        const std::string q = idea ? idea->sujet + " " + idea->titre : source == "suite" && carton ? carton->sujet + " " + carton->titre : freeTopic;
+        research = ctx.surf.Research(q, 2, ctx.pagesLeft);
+        log::Info("ContentStudio: recherche « {} » -> {} caractères", q, research.size());
+    }
+    if (needsFacts && research.empty() && idea && idea->verif == "patch") {
+        log::Info("ContentStudio: « {} » dépend du patch et rien n'a été vérifié : idée reportée", idea->titre);
+        return report;  // pas de chiffre de patch inventé : on retentera avec le web
+    }
+
+    // 5) Script : écrit, contrôlé, réécrit (3 essais), le meilleur gardé. Durée visée : ce que le public regarde le mieux.
+    const double target = lab.Empty() || !choice.contains("duree") ? TargetSeconds(*spec, fb) : LabTargetSeconds(choice, *spec);
+    const std::string system = ScriptSystem(training, *spec);
+    const std::string prompt = ScriptPrompt(idea, freeTopic, research, CorrectionRules(fb), PerformanceNotes(fb) + BilanRegles(bridge), hooks.Sample(4, rng()),
+                                            [&] {
+                                                auto a = training.accroches;
+                                                std::ranges::shuffle(a, rng);
+                                                if (a.size() > 4) a.resize(4);
+                                                // deux accroches entendues par la veille sur des vidéos qui marchent (la forme, pas les mots)
+                                                for (std::size_t k = 0; k < veille.accroches.size() && k < 2; ++k)
+                                                    a.push_back("(vue sur TikTok, à ne pas copier) " + veille.accroches[k]);
+                                                return a;
+                                            }(),
+                                            target, LabConsignes(lab, choice, true));
+    GenerateOptions o;
+    o.maxTokens = 900;
+    o.temperature = 0.85f;
+    o.grammar = kScriptGrammar;
+    o.stop = stop;
+    Script best;
+    std::vector<std::string> bestProblems;
+    std::string last;
+    for (int attempt = 0; attempt < 3 && !stop.stop_requested(); ++attempt) {
+        std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
+        if (attempt > 0 && !last.empty()) {
+            msgs.push_back({"assistant", last});
+            msgs.push_back({"user", FixPrompt(last, bestProblems)});
+            o.temperature = 0.6f;
+        }
+        const auto out = ctx.brain.Generate(msgs, o);
+        if (!out) continue;
+        Script s = ParseScript(*out);
+        if (s.Empty()) continue;
+        auto problems = CheckScript(s, *spec, target);
+        log::Info("ContentStudio: essai {} -> {} problème(s)", attempt + 1, problems.size());
+        if (best.Empty() || problems.size() < bestProblems.size()) {
+            best = std::move(s);
+            bestProblems = problems;
+            last = *out;
+        }
+        if (bestProblems.empty()) break;
+    }
+    if (best.Empty()) return report;
+    for (const auto& p : bestProblems)
+        if (p.rfind("Ligne rouge", 0) == 0) {
+            log::Info("ContentStudio: script abandonné : {}", p);
+            return report;
+        }
+
+    // 6) Voix-off.
+    const std::string id = ProposalId(now, format, static_cast<std::uint32_t>(rng()));
+    ProposalInfo info;
+    info.id = id;
+    info.format = format;
+    info.sujet = idea ? idea->sujet : freeTopic;
+    info.ideeId = idea ? idea->id : std::string{};
+    info.cree = now;
+    info.sources = SourcesOf(research);
+    const auto [voiceName, voiceDir] = PickVoice(ctx, format);
+    if (RecordVoiceOver(ctx, voiceDir, format, best, audio / (id + ".wav"), info.duree, stop)) {
+        info.voix = voiceName;
+        info.audio = id + ".wav";
+    } else {
+        if (stop.stop_requested()) return report;
+        EstimateTimings(best, info.duree);
+    }
+
+    // 7) Proposition (les problèmes restants voyagent avec : Claude sait quoi regarder en premier).
+    nlohmann::json j = ProposalJson(info, best);
+    j["aVerifier"] = bestProblems;
+    if (!choice.empty()) {
+        // L'expérience voyage avec la vidéo : Omnis Diffusion applique sa part (les leviers « diffusion » du JSON :
+        // heure, légende, hashtags, ouverture, bruitages…) et la recopie dans le retour, pour que je sache quoi a donné quoi.
+        j["experience"] = choice;
+        j["cible"] = std::round(target);
+        nlohmann::json dif = {{"source", source}};
+        for (const auto& L : lab.leviers)
+            if (L.qui == "diffusion" && choice.contains(L.id))
+                if (const LabArm* a = L.Arm(choice[L.id])) dif[L.id] = {{"bras", a->id}, {"consigne", a->consigne}};
+        j["diffusion"] = dif;
+    }
+    if (!refait.is_null()) j["refait"] = refait.value("id", std::string{});
+    if (!WriteAtomic(props / (id + ".json"), j.dump(1))) return report;
+    if (!refait.is_null()) {
+        // La nouvelle version et l'originale ne seront plus retentées.
+        auto rf = SplitSet(ctx.db.GetProfile("content.refaits").value_or(""));
+        rf.insert(id), rf.insert(refait.value("id", std::string{}));
+        ctx.db.SetProfile("content.refaits", JoinSet(rf));
+        WriteAtomic(ctx.dataDir / L"a_refaire.json", aRefaire.dump(1));
+    }
+    if (idea) used.insert(idea->id);
+    ctx.db.SetProfile("content.used", JoinSet(used));
+    if (source == "suite" && carton) {
+        ++suites[carton->id];
+        std::set<std::string> sv;
+        for (const auto& [k, v] : suites) sv.insert(k + "=" + std::to_string(v));
+        ctx.db.SetProfile("content.suites", JoinSet(sv));
+    }
+    made.push_back(now);
+    std::set<std::string> madeSet;
+    for (long long t : made) madeSet.insert(std::to_string(t));
+    ctx.db.SetProfile("content.made", JoinSet(madeSet));
+    log::Info("ContentStudio: proposition {} ({}, {:.1f} s, voix {})", id, format, info.duree, info.voix.empty() ? "aucune" : info.voix);
+    report += (report.empty() ? "" : " ") + std::string("J'ai préparé un TikTok : « ") + best.titre + " ». Il attend la relecture d'Omnis Diffusion.";
+    return report;
+}
+
+}  // namespace companion

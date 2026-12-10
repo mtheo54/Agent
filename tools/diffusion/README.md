@@ -1,0 +1,151 @@
+# Omnis Diffusion
+
+Application Windows de montage et de diffusion des pubs RAW, RAW 2 et SHARD.
+
+## Installer
+Récupère `OmnisDiffusionSetup-<version>.exe` dans l'onglet **Actions** du dépôt (workflow « Omnis Diffusion (Windows) », section *Artifacts*), ou dans la release `diffusion-latest` une fois la branche fusionnée dans `main`. L'installateur n'est pas signé : Windows SmartScreen demandera « Informations complémentaires → Exécuter quand même ».
+
+## Brancher Claude
+Réglages (roue dentée) → colle ta clé API Claude. Elle est chiffrée par Windows. Sans clé, le montage se fait sur place d'après le volume sonore.
+
+## Brancher YouTube
+1. Sur console.cloud.google.com : crée un projet, active **YouTube Data API v3**.
+2. *Écran de consentement OAuth* : type « Externe », ajoute ton adresse comme utilisateur test.
+3. *Identifiants* → *Créer* → *ID client OAuth* → type **Application de bureau**.
+4. Dans Omnis Diffusion → Réglages : colle l'identifiant et le secret, clique **Connecter la chaîne**, valide dans le navigateur.
+
+Chaque compte a sa propre chaîne : Réglages → « Connecter » sur la ligne ABRASION, OMNIS ou Perso, puis choisis la bonne chaîne Google. Une chaîne ne peut être liée qu'à un seul compte. Active aussi **YouTube Analytics API** dans le projet Google. Si une chaîne a été connectée avant la version 0.6, reconnecte-la pour que le bilan lise la rétention.
+
+Le quota gratuit de l'API permet environ 6 envois par jour pour l'ensemble des chaînes. Tant que le projet Google n'est pas vérifié, YouTube peut garder les vidéos envoyées par l'API en privé.
+
+## Brancher TikTok (compte OMNIS)
+1. Sur developers.tiktok.com, crée une application, puis ajoute **Login Kit** (plateforme ordinateur) et **Content Posting API**.
+2. Demande les autorisations `user.info.basic`, `video.upload`, `video.publish` et `video.list`.
+3. Adresse de retour : `http://127.0.0.1:*/callback/` (l'étoile accepte n'importe quel port).
+4. Dans Omnis Diffusion → Réglages → TikTok : colle la Client key et le Client secret, puis clique **Connecter** et valide dans le navigateur.
+
+Deux façons d'envoyer, au choix dans les Réglages :
+- **Publication directe** (tout automatique) : à l'heure du créneau, la vidéo part sur TikTok avec l'étiquette « générée par IA » et la visibilité que tu as choisie. Il n'y a pas de visibilité par défaut, TikTok l'exige. Tant que ton appli n'a pas passé l'audit de TikTok, seule « Moi seulement » est permise : avec un autre choix, la vidéo part en brouillon à la place. Après l'audit, « Tout le monde » fonctionne et il n'y a plus rien à toucher.
+- **Brouillon** : la vidéo arrive dans tes brouillons TikTok. Tu reçois une notification : colle la légende (affichée sur le créneau), active l'étiquette IA, puis publie. TikTok limite à 5 brouillons en attente par 24 h.
+
+L'envoi est vérifié toutes les 5 minutes, sans toucher à l'éditeur.
+
+## OMNIS fait ses vidéos, Claude les juge, et ils les retravaillent ensemble
+OMNIS, le compagnon IA, écrit ses propres vidéos pendant son entraînement : idée, script et voix-off (la sienne, ou celle du créateur s'il l'a apprise). Il les dépose dans `Vidéos\Omnis Diffusion\OMNIS\propositions`. Rien ne sort avant que Claude et lui soient d'accord. On appelle ça l'atelier ; un fichier par vidéo, dans `atelier`.
+
+1. **Le script.** Claude juge le sujet, l'accroche et le script sans complaisance, avec une note sur 10 pour chacun. 9 veut dire « je la posterais sur une chaîne qui vise le million ». Il vérifie les faits sur le web quand le sujet dépend d'un patch ou d'une version. Chaque problème devient un point avec sa correction exacte : une phrase réécrite, une ligne coupée, une autre légende, d'autres hashtags.
+2. **OMNIS répond** dès que le PC est inactif depuis 15 min (courte séance « atelier », `atelierEveryMinutes` dans `companion.json`). Point par point, il accepte, ou il conteste et dit pourquoi. Il applique ce qu'il accepte et réenregistre sa voix si les mots changent. Ça donne une nouvelle version de la proposition.
+3. Claude rejuge en lisant ses refus et ses objections. Il lâche un point ou l'argumente mieux. Ils recommencent jusqu'à ce que toutes les notes soient à 9 et qu'il ne reste plus de point important. Claude doit tout donner dès le premier tour, et un simple détail n'ouvre pas de tour de plus : OMNIS l'applique, ou non, en validant.
+4. **Le montage.** La vidéo est montée en 9:16 (voix-off, accroche, sous-titres, capture liée au sujet sinon fond animé, modèle 3D d'OMNIS), puis rendue. Claude la juge sur 6 images clés (rendues seules, en une ou deux secondes : la vidéo entière n'est encodée qu'à la publication) : montage, rythme, lisibilité du texte, accroche visuelle. Ses corrections portent sur le rythme des plans, la taille des textes, les effets ou le texte à l'écran. Même boucle avec OMNIS, qui voit la planche des images s'il a la vision (`atelier/<id>.ppm`).
+5. **La validation.** Quand Claude n'a plus rien à redire, OMNIS regarde le montage final et c'est lui qui valide. S'il objecte, ça repart chez Claude.
+6. Validée par les deux, elle part sur le prochain créneau OMNIS : programmée sur YouTube Shorts, envoyée en brouillon sur TikTok ou publiée directement. Le retour (`retours`) dit ce qui a changé et pourquoi.
+7. Si Claude refuse (faux sans remède, ligne rouge, sujet trop faible), ou s'ils ne sont pas d'accord en 8 tours, elle ne sort pas, et OMNIS sait pourquoi.
+
+Réglages dans `assets/persona/tiktok.json`, bloc `atelier` : seuil (9), tours (8), images (6). OMNIS répond à Claude dès que le PC est inactif depuis 15 min, sans attendre sa séance complète (toutes les 2 h). En simulation, une vidéo met 14 à 20 h de l'idée à la mise en ligne, au lieu de 39 à 52 h, et les 2 créneaux par jour sont remplis même quand le PC est rarement libre (`tools/sim/cadence_rapport.md`). Il faut que le PC soit allumé et qu'Omnis Diffusion soit ouvert.
+
+**Le bilan d'OMNIS : 12 h, puis 3 jours.** Une vidéo de moins de 12 h n'envoie pas ses chiffres à OMNIS : ils ne veulent encore rien dire. À 12 h, ses chiffres sont gardés (`stats12h`) et OMNIS la juge bonne, moyenne ou mauvaise face à ses vidéos précédentes. Pendant ses 10 premières vidéos, il ne compte pas les vues : il juge sur la part regardée et les réactions. Si elle est mauvaise, il dit pourquoi (accroche, longueur, intérêt, sujet, diffusion) et change : une règle pour ses scripts, le sujet retenté autrement (une fois), ou le sujet mis de côté. Si elle est bonne ou moyenne, il la revoit à 3 jours (`stats3j`) : confirmée si elle a continué de monter comme d'habitude, calée sinon. Son bilan est dans `bilans.json` ; la page Bilan l'affiche, et Claude le lit en jugeant les vidéos suivantes, surtout une nouvelle version d'une vidéo ratée.
+
+**La veille TikTok** (`tools/veille`) : ce qu'elle a vu sur TikTok (rythme de montage des vidéos qui marchent, durée, hashtags, accroches) est montré à Claude quand il juge. C'est une observation, pas une loi.
+
+Page Bilan → **Vidéos d'OMNIS** : où en est chaque vidéo (qui doit jouer, notes, points, réponses d'OMNIS), puis le verdict, les corrections et les chiffres à 12 h et à 3 jours. Les idées de vidéo demandées en commentaire sur la chaîne d'OMNIS lui sont transmises (`demandes.txt`).
+
+Test de bout en bout : `node test/atelier.test.cjs <atelierstep>` (Playwright). Il utilise le vrai pont, un Claude simulé et OMNIS joué par `tools/sim/atelierstep.cpp`, qui reprend la même logique que lui.
+
+## Il s'adapte aux commentaires, sans dériver
+Chaque jour, les commentaires des vidéos d'OMNIS sont triés sur place, sans IA :
+- **écartés** : haine ou sujet sur un groupe protégé (origine, religion, genre, sexualité, handicap), même gentil ; agressions ; tout ce qui pousse au pire (plus méchant, clash d'une personne, infos privées, triche, piratage) ; spam. Ces commentaires ne servent jamais : ni leçon, ni idée, ni réglage, ni réponse automatique. Une vidéo qui en attire beaucoup compte comme un échec, même si elle fait des vues : la polémique ne paie pas ;
+- **demandes d'idées** : elles sont transmises à OMNIS (3 au plus à la fois, de préférence celles demandées par plusieurs personnes), après un second filtre de son côté ;
+- **critiques de forme** (trop lent, sous-titres trop petits, trop d'effets, trop long…) : elles bougent le style de montage, un cran à la fois et entre des bornes. Il faut au moins 3 personnes différentes, sur des vidéos montées avec le réglage actuel. Chaque changement est ensuite vérifié sur 3 vidéos : si le public les regarde moins, il est annulé et bloqué pour 6 vidéos.
+
+Le ton d'OMNIS et ses lignes rouges ne s'apprennent jamais des commentaires. La durée que le public regarde le mieux est renvoyée à OMNIS, qui écrit ses scripts pour cette durée. TikTok ne donne pas les commentaires aux applis : ils viennent des Shorts YouTube d'OMNIS, et TikTok ne fournit que les chiffres.
+
+Test sur 50 vidéos avec un faux TikTok (le vrai code des deux côtés, un public aux goûts cachés, un raid haineux, une brigade de 7 comptes et une injection directe de sujets toxiques). Le style de montage retrouve les goûts du public, la rétention monte, et rien de toxique n'arrive jusqu'à OMNIS. Rapport : `tools/sim/tiktoksim_rapport.md`. Pour le relancer :
+```
+g++ -std=c++20 -O1 -I src -I <nlohmann/single_include> tools/sim/omnissim.cpp -o omnissim
+node tools/sim/tiktoksim.mjs ./omnissim 50 7 tools/sim/tiktoksim_rapport.md
+```
+
+## Le labo d'OMNIS : il cherche ce qui fait percer la chaîne
+
+Chaque proposition d'OMNIS porte son expérience (`experience`, `cible`, `diffusion`). Omnis Diffusion applique sa part :
+
+- **heure** : le créneau OMNIS libre passe à l'heure testée (le lendemain si c'est dans moins de 30 min) ;
+- **légende et hashtags** : Claude les écrit selon la consigne testée ;
+- **accroche et fin** : Claude les garde telles qu'OMNIS les a voulues (il corrige un fait faux ou une ligne rouge, jamais le type testé) ;
+- **première image** : promesse en gros dès l'image 0, ou fin de la capture (le résultat) d'abord, ou le modèle 3D d'OMNIS en gros plan ;
+- **durée** : coupe visée = `cible`.
+- **bruitages** : aucun, ou complet (souffle, pop, clic très bas). Claude ne les juge pas à la relecture, et le retour porte le bras vraiment joué (« aucun » si les sons manquent). Simulation : `tools/sim/labsim_bruitages.md`.
+
+Quand OMNIS fixe la durée, Omnis Diffusion ne la touche plus de son côté. Sinon, les deux se contredisent et la durée fait le yo-yo. Les commentaires « trop lent » font couper plus court les plans ; « trop long » fait raccourcir la vidéo.
+
+Quand l'algorithme change, OMNIS le repère levier par levier et le réapprend. Le Bilan affiche « L'algorithme a changé, il réapprend : … ». Une vidéo qui cartonne peut avoir une **partie 2** : la proposition arrive avec le titre « Partie 2 : … ».
+
+Au bout de 60 vidéos, OMNIS peut te conseiller de repartir sur un nouveau compte : quand celui-ci ne décolle pas, ou quand il est durablement bridé. Il te le dit dans son rapport, et c'est toi qui crées le compte et le connectes ici. Le retour de chaque vidéo publiée porte le compte TikTok qui l’a publiée (`publication.compte`) : OMNIS juge chaque compte à part.
+
+L'expérience est recopiée dans le retour, avec les chiffres : OMNIS sait quel choix a donné quoi. Ce qu'il a découvert, ses paris du moment et les sujets chauds qu'il a repérés s'affichent dans le Bilan (`pont/labo.json`). Simulation : `tools/sim/labsim_rapport.md`, à relancer avec :
+
+```bash
+node tools/sim/labsim.mjs ./omnissim 100 6 tools/sim/labsim_rapport.md
+```
+
+## Réponses aux commentaires
+Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si Claude en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation. Les commentaires agressifs, ceux qui poussent au pire et le spam ne reçoivent pas de réponse. Un sujet sensible n'a jamais de réponse automatique.
+- **ABRASION** : la personne derrière la marque.
+- **Perso** : toi.
+- **OMNIS** : un personnage à part. Il chambre (le jeu, jamais la personne), raconte de petites histoires de PC et donne des techs LoL ou logiciels seulement s'il en est sûr.
+
+## Charte ABRASION et produits
+Les fiches produits viennent des pubs RAW 2 déjà faites (`raw2/promo` du dépôt Twisted) et du site ABRASION :
+- **RAW** : synthé gratuit (2 oscillateurs wavetable, VIE, interface ASCII). Carton « GRATUIT SUR ABRASION », tampon « GRATUIT ».
+- **RAW 2** : synthé, 23 instruments réels, VIE. Promo de Noël -50 % jusqu'à mi-janvier, bouton « DISPONIBLE SUR ABRASION ».
+- **SHARD** : effet, bientôt, autour de 50 €.
+
+Prix, offre et tampon se modifient dans « Produits mis en avant ». Claude reçoit ces faits et la description des trois pubs RAW 2 (LANCEMENT, LE SON, HISTOIRE) ; il n'invente pas d'autre caractéristique.
+
+L'onglet Éléments propose la charte des pubs RAW 2 : titre en police pixel (Silkscreen), ligne terminal tapée (JetBrains Mono), référence « ABRASION // SPEC.NO », carton de fin avec offre, bouton qui bat la mesure et tampon qui s'écrase, neige en pixels. Formats 9:16, 1:1 et 16:9. Du 1er décembre au 15 janvier, les montages automatiques ajoutent la neige et le badge « ÉDITION NOËL ».
+
+## Trois comptes
+- **ABRASION** : Claude prépare et programme les pubs des plugins, avec la charte des pubs RAW 2.
+- **OMNIS** : la chaîne du compagnon IA. OMNIS fait ses vidéos, et Claude les relit, les monte et les publie (voir plus haut). Chaque compte a ses horaires, ses vidéos, ses commentaires et son bilan.
+- **Perso** : tes idées et tes montages. Claude ne prépare rien, il gère les réponses aux commentaires et la visibilité (titres et tags proposés, appliqués quand tu cliques).
+
+## Préparation à l'avance
+La conduite couvre trois semaines avec de vraies dates. Chaque créneau automatique doit être monté au moins **2 jours** avant sa diffusion (marge réglable, minimum 2). Toutes les heures, si tu n'utilises pas l'éditeur à ce moment-là, l'application prépare les créneaux qui entrent dans la marge : elle choisit la capture la moins utilisée du dossier surveillé, Claude monte, l'export part dans `Montages` et, si YouTube est connecté, la vidéo est envoyée et programmée. Un créneau en retard passe en rouge. TikTok n'autorise pas la publication directe sans application validée : les vidéos TikTok sont montées et rangées, il reste à les poster.
+
+L'application doit être ouverte pour préparer : Réglages → « Ouvrir Omnis Diffusion au démarrage de Windows ».
+
+## Bilan
+Une fois par jour et par compte, Claude lit les statistiques (vues, likes, rétention, partages) et les commentaires des dernières vidéos, puis tient une fiche : ce qui marche, ce qu'il faut éviter, idées de vidéos. Ces leçons sont reprises dans chaque montage suivant du même compte. Les commentaires simples (merci, compliment) reçoivent une réponse automatique si l'option est cochée ; les questions et critiques attendent ta validation.
+
+## Récents et bibliothèque 3D
+Tout élément déjà utilisé (modèle 3D, HDRI, calque 3D, texte, habillage, effet) reste dans les **Récents** : le dernier utilisé remonte en haut, les autres redescendent, rien n'est supprimé. Les fichiers sont gardés pour être reposés dans une autre vidéo. L'onglet 3D cherche aussi des modèles et HDRI sur **Poly Haven** (licence CC0, utilisables en pub sans condition) ; Claude peut en demander un pendant un montage.
+
+## Montage automatique
+Réglages → dossier surveillé + « Monter automatiquement ». Chaque nouvelle capture vidéo déposée dans ce dossier est montée par Claude, exportée dans `Montages`, placée sur le prochain créneau de la conduite et, si l'option est cochée, envoyée sur YouTube et programmée à l'heure du créneau.
+
+## Tournage sur ton PC
+Quand une vidéo gagne à montrer un vrai écran (une gamme dans FL Studio, un réglage dans un jeu, un logiciel), OMNIS écrit un **plan de tournage** : quel logiciel ouvrir, puis, ligne par ligne du script, quoi filmer, quelles notes jouer, quels raccourcis taper. Le plan s'affiche dans la fiche de la vidéo. Rien ne se passe sans toi : tu ouvres le logiciel, tu coupes tes notifications, puis tu cliques **Tourner maintenant** (3 s de décompte). Sans réponse au bout de 8 h (`atelier.attente_tournage_h`), la vidéo est montée sans tournage ; tu peux aussi cliquer **Sans tournage**.
+
+- **Une seule fenêtre est filmée**, jamais l'écran entier : ni le bureau, ni ton fond d'écran. Seuls les logiciels de la liste des Réglages (« Logiciels qu'il peut filmer ») sont acceptés. Le bureau, l'explorateur et les messageries (Discord, WhatsApp, Telegram, Messenger, Slack, Teams, Signal…) sont refusés même si tu les ajoutes.
+- **Échap arrête tout** à n'importe quel moment : rien n'est enregistré.
+- **Notes MIDI** : installe [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html), crée un port, et choisis-le comme entrée MIDI dans FL Studio (ou ton logiciel). Mets son nom dans les Réglages (vide = le premier port virtuel trouvé). Les notes sont jouées avec un léger décalage et des vélocités qui varient, comme à la main.
+- **Raccourcis** : tapés seulement si la fenêtre filmée est au premier plan ; Alt+F4, Ctrl+W, Ctrl+Q, la touche Windows et Ctrl+Alt+Suppr sont refusés.
+- La vidéo et son journal (souris, clics, passages) vont dans `Tournages`, à côté des montages.
+- Au montage, chaque ligne du script montre son passage filmé, **accéléré** (×1,5 à ×4) s'il est plus long que la voix ; l'image **zoome sur chaque clic** et un **anneau** s'ouvre dessus ; le son du logiciel est gardé sur les notes jouées.
+
+Ces parties-là (capture de fenêtre, curseur, MIDI) n'ont pas pu être essayées sur un vrai Windows pendant le développement : seule la logique (choix de fenêtre, notes, raccourcis, zooms, passages) est testée (`node test/tournage.test.cjs`). Fais un premier essai court.
+
+## Montage « motion design »
+Pour que le montage n'ait pas l'air sorti d'un générateur : les coupes tombent sur les phrases (une phrase longue fait 2 ou 3 plans inégaux), la capture avance dans l'ordre, les transitions sont rares et variées (plus de flash blanc à chaque coupe), de petits **bruitages** synthétisés (souffle, pop, clic) passent très bas sous la voix, au plus 1,5 par seconde. Sans capture, le fond est calme (ondes, grille). Au plus 2 effets forts par vidéo, une transition sur trois changements de phrase ; le zoom sur un clic ne montre jamais le bord de la capture, et le texte à l'écran se déplace s'il cacherait le clic. Tests : `node test/montage.test.cjs`. Banc d'essai ancien contre nouveau montage, rendu pour de vrai sur un faux tournage : `test/montagesim.cjs`, résultats dans `tools/sim/montagesim_rapport.md` (il vérifie les règles de montage, il ne prédit pas les vues).
+
+## Claude et ce qu'il coûte
+Omnis Diffusion appelle l'**API** Claude, payée à l'usage avec ta clé : c'est à part de l'abonnement Claude Pro ou Max, qui ne donne pas d'accès à l'API (et qu'il n'est pas utile de prendre pour ça). Dans les Réglages, tu choisis le modèle : **Opus 5.5** (le meilleur juge, 4 $ / 20 $ par million de jetons en entrée / sortie) ou **Sonnet 5.5** (deux fois moins cher). Le coût estimé du mois s'affiche dessous ; les recherches web sont comptées à part car facturées en plus. Vérifie les prix sur la page d'Anthropic : ils peuvent changer.
+
+## Développer
+```
+npm ci
+npm start          # assemble src/ puis lance l'application
+npm run watch      # réassemble à chaque modification
+npm run dist:win   # installateur Windows (sur Windows)
+```
+`src/` contient l'éditeur (assemblé dans `web/js/editor.js`), `electron/` le processus principal (fichiers, clé, Claude, YouTube, dossier surveillé).

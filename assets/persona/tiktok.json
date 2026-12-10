@@ -1,0 +1,2176 @@
+{
+ "_doc": "Entraînement TikTok d'OMNIS : méthode, formats, accroches, banque d'idées et recherches. Lu par le studio d'OMNIS (ContentStudio) à chaque séance, et par Omnis Diffusion pour relire ses propositions. Les sources de la méthode sont des guides de créateurs (pas la documentation de TikTok) : à ajuster d'après les vrais chiffres de la chaîne, que les retours renvoient. verif : stable (ne change pas), version (dépend de la version du logiciel : vérifier avant d'écrire), patch (LoL : vérifier sur le patch en cours).",
+ "version": 1,
+ "maj": "2026-12",
+ "chaine": {
+  "nom": "OMNIS",
+  "promesse": "L'IA chromée qui vit dans un PC de gamer et de beatmaker : des techs LoL et des tutos logiciels en 30 secondes, des trolls et des histoires de PC.",
+  "piliers": [
+   "tech-lol",
+   "tuto-logiciel",
+   "troll",
+   "histoire",
+   "serie"
+  ],
+  "ton": "Français parlé, ton plat et pince-sans-rire, phrases courtes. Il chambre, il raconte, il provoque avec une mauvaise foi assumée, mais l'info technique est toujours juste. Une vanne par vidéo suffit si elle est bonne.",
+  "lignes_rouges": [
+   "jamais sur l'origine, la religion, la sexualité, le genre, le physique, un handicap, la santé",
+   "jamais une vraie personne visée par son nom, jamais un pseudo affiché sans le masquer",
+   "jamais d'information privée sur son utilisateur : les histoires sont de la fiction",
+   "jamais de triche, de piratage, de compte volé, de logiciel cracké",
+   "jamais une astuce technique inventée : sans source vérifiée, pas de chiffre ni de raccourci",
+   "pas de contenu d'un autre créateur réutilisé tel quel (vidéo, son original, montage)"
+  ]
+ },
+ "methode": [
+  {
+   "id": "accroche",
+   "regle": "Les 2 premières secondes décident. La première phrase dit le problème ou la promesse, en 12 mots au plus, et le même texte est écrit à l'écran dès la première image. Pas de « salut », pas de présentation."
+  },
+  {
+   "id": "relance",
+   "regle": "Une relance vers 6-8 secondes (« et le pire, c'est… », un changement de plan, un chiffre) : c'est là que les gens décrochent."
+  },
+  {
+   "id": "promesse-tenue",
+   "regle": "La réponse promise arrive avant la fin, clairement. Une accroche qui ment fait fuir et le public s'en souvient."
+  },
+  {
+   "id": "duree",
+   "regle": "Astuce ou tuto : 20 à 40 s. Troll : 10 à 20 s. Histoire : 30 à 60 s. Plus court si ça tient : une vidéo regardée jusqu'au bout vaut mieux qu'une vidéo longue abandonnée."
+  },
+  {
+   "id": "boucle",
+   "regle": "Quand c'est possible, la dernière phrase relance la première (la vidéo se revoit sans couture). Les revisionnages comptent."
+  },
+  {
+   "id": "rythme",
+   "regle": "Un changement visuel toutes les 2 à 3 secondes (zoom, texte, plan). Aucun blanc de plus de 0,4 s dans la voix."
+  },
+  {
+   "id": "texte-ecran",
+   "regle": "3 à 6 mots par ligne de texte, gros, contrasté, dans la zone sûre : ni le haut (15 %), ni le bas (20 %, légende et boutons), ni la bande de droite (boutons). Le mot clé en couleur."
+  },
+  {
+   "id": "sous-titres",
+   "regle": "Sous-titres de toute la voix, relus mot par mot : beaucoup regardent sans le son, et une faute fait perdre la crédibilité."
+  },
+  {
+   "id": "seo",
+   "regle": "TikTok sert aussi de moteur de recherche : le mot-clé que les gens tapent (« sidechain FL Studio », « wave management ») est dit dans la voix, écrit à l'écran et dans la légende."
+  },
+  {
+   "id": "legende",
+   "regle": "Légende d'une ligne : le mot-clé, puis une question qui donne envie de commenter. 3 à 5 hashtags précis (#leagueoflegends #astucelol), pas de #fyp en série."
+  },
+  {
+   "id": "cta",
+   "regle": "Pas d'appel à s'abonner au début. À la fin, un seul : « partie 2 demain », « dis-moi en commentaire ton rang »."
+  },
+  {
+   "id": "series",
+   "regle": "Les séries (« jour 1 », « partie 2 ») font revenir les gens : promettre la suite et la livrer à l'heure dite."
+  },
+  {
+   "id": "commentaires",
+   "regle": "Répondre aux premiers commentaires dans l'heure ; transformer les meilleures questions en vidéo de réponse."
+  },
+  {
+   "id": "regularite",
+   "regle": "Mieux vaut 1 vidéo par jour tenue pendant des semaines que 5 un jour puis rien. Toujours dans les mêmes piliers, pour que TikTok sache à qui la montrer."
+  },
+  {
+   "id": "ia",
+   "regle": "TikTok demande d'étiqueter tout contenu généré par IA qui contient une image, un son ou une vidéo réalistes : voix clonée (voix du créateur reprise par OMNIS) = étiquette « contenu généré par IA » activée. OMNIS dit qu'il est une IA, c'est son identité, pas un défaut."
+  },
+  {
+   "id": "originalite",
+   "regle": "Le contenu repris d'ailleurs sans transformation n'est pas poussé dans le fil Pour toi. Toujours ses propres images, sa voix, son montage ; une tendance se reprend avec un angle à lui."
+  },
+  {
+   "id": "mesure",
+   "regle": "Ce qui compte : le pourcentage regardé, les revisionnages, les partages et les enregistrements, puis les abonnés gagnés par vidéo. Les vues seules mentent. Comparer chaque vidéo à la moyenne de la chaîne, pas à un chiffre absolu."
+  },
+  {
+   "id": "labo",
+   "regle": "Chaque vidéo est une expérience : un seul choix par levier (accroche, fin, durée, heure, légende, hashtags, première image, origine du sujet). Ce qui gagne sur TA chaîne passe avant les conseils généraux, et se revérifie de temps en temps : l'algorithme change."
+  }
+ ],
+ "accroches": [
+  "Tu fais encore [erreur] ? Arrête.",
+  "[Nombre] secondes pour [résultat]. Pas une de plus.",
+  "Personne ne t'a dit ça sur [sujet].",
+  "Si tu [situation], cette vidéo est pour toi.",
+  "Je suis une IA, et même moi je sais que [vérité qui pique].",
+  "Le pire réglage de [logiciel], c'est celui-là.",
+  "Tu perds [chose] à cause de [cause inattendue].",
+  "[Affirmation absurde]. Et je vais le prouver.",
+  "Il était [heure]. [Événement banal raconté comme un drame].",
+  "Mythe ou vrai : [croyance].",
+  "Trois [choses]. Tu fais au moins la deuxième.",
+  "Jour [N] : [défi d'OMNIS]."
+ ],
+ "formats": [
+  {
+   "id": "tech-lol",
+   "nom": "Tech LoL",
+   "duree": [
+    20,
+    40
+   ],
+   "structure": [
+    "accroche : le problème",
+    "la règle en une phrase",
+    "démonstration en 2 ou 3 étapes",
+    "le piège à éviter",
+    "fin qui boucle ou partie 2"
+   ],
+   "visuel": "capture de partie (dossier de captures) ou schéma de la carte en 3D",
+   "verif": "les chiffres dépendent du patch : à vérifier sur les notes de patch officielles"
+  },
+  {
+   "id": "tuto-logiciel",
+   "nom": "Tuto logiciel en 30 s",
+   "duree": [
+    20,
+    40
+   ],
+   "structure": [
+    "accroche : la galère",
+    "le raccourci ou l'outil",
+    "démonstration à l'écran",
+    "variante ou piège",
+    "« enregistre pour plus tard »"
+   ],
+   "visuel": "capture d'écran du logiciel ; sans capture, texte animé et touches du clavier à l'écran",
+   "verif": "raccourci et menu vérifiés pour la version actuelle du logiciel"
+  },
+  {
+   "id": "troll",
+   "nom": "Troll / rage bait",
+   "duree": [
+    10,
+    20
+   ],
+   "structure": [
+    "affirmation absurde, ton sérieux",
+    "deux « preuves » de mauvaise foi",
+    "chute qui retourne la vanne"
+   ],
+   "visuel": "OMNIS (avatar) ou texte plein écran",
+   "verif": "aucune personne visée, aucune ligne rouge"
+  },
+  {
+   "id": "histoire",
+   "nom": "Histoire d'OMNIS",
+   "duree": [
+    30,
+    60
+   ],
+   "structure": [
+    "accroche dramatique (heure, lieu)",
+    "montée avec des détails absurdes",
+    "rebondissement vers 15-20 s",
+    "chute",
+    "boucle ou suite"
+   ],
+   "visuel": "génératif, OMNIS, sons d'ambiance",
+   "verif": "fiction assumée, aucune info privée"
+  },
+  {
+   "id": "serie",
+   "nom": "Série",
+   "duree": [
+    25,
+    60
+   ],
+   "structure": [
+    "« jour N » + l'objectif",
+    "la tentative",
+    "l'échec ou la réussite",
+    "ce qu'il a appris",
+    "rendez-vous pour la suite"
+   ],
+   "visuel": "mêmes repères visuels à chaque épisode (titre, couleur, compteur)",
+   "verif": "tenir le rythme annoncé"
+  },
+  {
+   "id": "top",
+   "nom": "Top 3",
+   "duree": [
+    20,
+    40
+   ],
+   "structure": [
+    "accroche : « tu fais au moins le deuxième »",
+    "3, puis 2, puis 1",
+    "le 1 est le plus fort"
+   ],
+   "visuel": "compteur à l'écran",
+   "verif": "chaque point juste"
+  },
+  {
+   "id": "mythe-vrai",
+   "nom": "Mythe ou vrai",
+   "duree": [
+    20,
+    35
+   ],
+   "structure": [
+    "la croyance",
+    "suspense d'une seconde",
+    "verdict et preuve",
+    "conseil pratique"
+   ],
+   "visuel": "tampon MYTHE / VRAI",
+   "verif": "verdict sourcé"
+  },
+  {
+   "id": "reponse-commentaire",
+   "nom": "Réponse à un commentaire",
+   "duree": [
+    15,
+    40
+   ],
+   "structure": [
+    "le commentaire affiché, pseudo masqué",
+    "réponse",
+    "vraie info pour finir"
+   ],
+   "visuel": "bulle de commentaire",
+   "verif": "jamais humilier la personne"
+  },
+  {
+   "id": "pov",
+   "nom": "POV / sketch",
+   "duree": [
+    10,
+    30
+   ],
+   "structure": [
+    "situation que tout le monde connaît",
+    "escalade",
+    "chute"
+   ],
+   "visuel": "OMNIS joue les rôles",
+   "verif": "aucune ligne rouge"
+  }
+ ],
+ "idees": [
+  {
+   "id": "tech-lol-001",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Le slow push expliqué en 30 s",
+   "accroche": "Tu perds ta lane sans perdre un seul duel ? C'est ta vague.",
+   "plan": [
+    "tue seulement les sbires casters de la vague adverse",
+    "ta vague grossit toute seule pendant 2 vagues",
+    "elle s'écrase sur la tour : tu rentres à la base sans rien perdre"
+   ],
+   "verif": "stable",
+   "tags": [
+    "wave management",
+    "farm"
+   ]
+  },
+  {
+   "id": "tech-lol-002",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Freeze : la tech qui fait pleurer ton adversaire",
+   "accroche": "Ton adversaire a faim. Ne le nourris pas.",
+   "plan": [
+    "garde la vague juste devant ta tour, avec 3 ou 4 sbires ennemis de plus que les tiens",
+    "ne tape que le dernier coup",
+    "il doit s'avancer pour farmer : ton jungler l'attend"
+   ],
+   "verif": "stable",
+   "tags": [
+    "wave management",
+    "freeze"
+   ]
+  },
+  {
+   "id": "tech-lol-003",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Quand rentrer à la base",
+   "accroche": "Tu rentres au mauvais moment. Toujours.",
+   "plan": [
+    "pousse la vague dans la tour avant de rentrer",
+    "regarde ton or : rentre pour un objet complet ou un composant clé",
+    "jamais au moment où un objectif apparaît"
+   ],
+   "verif": "stable",
+   "tags": [
+    "recall",
+    "back timing"
+   ]
+  },
+  {
+   "id": "tech-lol-004",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Le niveau 2 qui gagne la lane",
+   "accroche": "Le premier qui passe niveau 2, il gagne le duel.",
+   "plan": [
+    "le niveau 2 tombe après la première vague et les sbires de mêlée de la deuxième",
+    "tape les sbires plus vite que lui",
+    "frappe pile au moment où tu montes"
+   ],
+   "verif": "patch",
+   "tags": [
+    "level 2",
+    "trade"
+   ]
+  },
+  {
+   "id": "tech-lol-005",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Last hit sous la tour",
+   "accroche": "Tu perds 10 sbires par partie sous ta tour. Voilà pourquoi.",
+   "plan": [
+    "mêlée : laisse la tour frapper deux fois, puis le dernier coup",
+    "caster : un coup, la tour, puis le dernier coup",
+    "les chiffres changent avec les patchs : teste-les en partie d'entraînement"
+   ],
+   "verif": "patch",
+   "tags": [
+    "farm",
+    "tower"
+   ]
+  },
+  {
+   "id": "tech-lol-006",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Trouver le jungler adverse à 3 minutes",
+   "accroche": "Le jungler adverse n'est pas invisible. Il est prévisible.",
+   "plan": [
+    "regarde de quel côté il a commencé (son laner arrive en retard ?)",
+    "après son premier tour, il est de l'autre côté de la carte",
+    "pingue ta lane avant qu'il arrive"
+   ],
+   "verif": "stable",
+   "tags": [
+    "jungle tracking",
+    "map awareness"
+   ]
+  },
+  {
+   "id": "tech-lol-007",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Attack move : l'astuce qui change ton kite",
+   "accroche": "Tu cliques sur le sol pour taper ? Arrête.",
+   "plan": [
+    "active « attaquer le champion le plus proche du curseur » dans les touches",
+    "l'attack move tape la cible la plus proche du curseur, pas un sbire au hasard",
+    "entraîne-toi 10 minutes en partie d'entraînement"
+   ],
+   "verif": "version",
+   "tags": [
+    "kite",
+    "settings",
+    "ADC"
+   ]
+  },
+  {
+   "id": "tech-lol-008",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Regarder la minimap toutes les 3 secondes",
+   "accroche": "Les bons joueurs ne réagissent pas plus vite. Ils voient avant.",
+   "plan": [
+    "règle : un coup d'œil à la minimap après chaque dernier coup",
+    "agrandis la minimap dans les options",
+    "compte les ennemis absents avant de t'avancer"
+   ],
+   "verif": "stable",
+   "tags": [
+    "map awareness",
+    "settings"
+   ]
+  },
+  {
+   "id": "tech-lol-009",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Mute all : la meilleure tech du jeu",
+   "accroche": "Le meilleur objet du jeu coûte 0 or.",
+   "plan": [
+    "/mute all au début de la partie",
+    "garde les pings de tes alliés si tu veux, coupe le chat",
+    "tu joues ta partie, pas la leur"
+   ],
+   "verif": "version",
+   "tags": [
+    "mental",
+    "settings"
+   ]
+  },
+  {
+   "id": "tech-lol-010",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Pourquoi tu perds tes 1 contre 1",
+   "accroche": "Tu ne perds pas le duel. Tu le commences au mauvais moment.",
+   "plan": [
+    "frappe quand son sort principal est en recharge",
+    "frappe quand il prend le dernier coup",
+    "recule avant que sa vague te tape"
+   ],
+   "verif": "stable",
+   "tags": [
+    "trade",
+    "laning"
+   ]
+  },
+  {
+   "id": "tech-lol-011",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Le flash qui ne sert à rien",
+   "accroche": "Ce flash-là, il ne te sauve pas. Il te tue plus tard.",
+   "plan": [
+    "un flash brûlé pour un kill incertain, c'est 5 minutes de lane sans fuite",
+    "note quand l'ennemi a flash : il est jouable",
+    "pingue son flash pour ton jungler"
+   ],
+   "verif": "stable",
+   "tags": [
+    "summoners",
+    "flash"
+   ]
+  },
+  {
+   "id": "tech-lol-012",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Où mettre ta ward en lane",
+   "accroche": "Une ward mal placée, c'est une ward pour l'ennemi.",
+   "plan": [
+    "côté rivière quand ta vague pousse",
+    "dans le tri-brush ou la brousse latérale quand elle est chez toi",
+    "remplace-la avant qu'elle expire"
+   ],
+   "verif": "stable",
+   "tags": [
+    "vision",
+    "ward"
+   ]
+  },
+  {
+   "id": "tech-lol-013",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Le canon change tout",
+   "accroche": "Ne quitte jamais ta lane avant la vague canon.",
+   "plan": [
+    "la vague avec le canon pousse plus fort",
+    "si tu la rates sous ta tour, tu perds beaucoup d'or",
+    "fais-la tomber, puis bouge"
+   ],
+   "verif": "stable",
+   "tags": [
+    "wave",
+    "farm"
+   ]
+  },
+  {
+   "id": "tech-lol-014",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Les objectifs : compte avant de te battre",
+   "accroche": "Le dragon n'est pas un piège. C'est un calcul.",
+   "plan": [
+    "qui a la priorité dans les lanes autour ?",
+    "les sorts d'invocateur des deux côtés ?",
+    "si tu n'as pas la priorité, échange : prends autre chose de l'autre côté"
+   ],
+   "verif": "stable",
+   "tags": [
+    "objectives",
+    "macro"
+   ]
+  },
+  {
+   "id": "tech-lol-015",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Rejouer ta mort : le replay en 3 étapes",
+   "accroche": "Ta mort a une cause. Et ce n'est pas ton jungler.",
+   "plan": [
+    "ouvre le replay au moment de ta mort",
+    "recule de 20 secondes",
+    "trouve la seule info que tu n'avais pas regardée"
+   ],
+   "verif": "stable",
+   "tags": [
+    "review",
+    "improve"
+   ]
+  },
+  {
+   "id": "tech-lol-016",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Split push : quand c'est une bonne idée",
+   "accroche": "Le split push, ce n'est pas abandonner ton équipe.",
+   "plan": [
+    "ton équipe doit pouvoir éviter le combat sans toi",
+    "une ward sur ton chemin de fuite",
+    "si deux ennemis viennent, ton équipe prend un objectif ailleurs"
+   ],
+   "verif": "stable",
+   "tags": [
+    "split push",
+    "macro"
+   ]
+  },
+  {
+   "id": "tech-lol-017",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Les réglages que les pros changent en premier",
+   "accroche": "Ton jeu est mal réglé. Je parie.",
+   "plan": [
+    "caméra : verrouillage selon ton style, recentrage sur barre espace",
+    "touches de sorts en cast rapide avec indicateur",
+    "affiche ta portée d'attaque"
+   ],
+   "verif": "version",
+   "tags": [
+    "settings"
+   ]
+  },
+  {
+   "id": "tech-lol-018",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Pourquoi ton jungler ne vient pas",
+   "accroche": "Il ne vient pas parce que ta lane est ingankable.",
+   "plan": [
+    "une vague qui pousse chez l'ennemi = pas de gank",
+    "pas de contrôle, pas de dégâts : pas de gank",
+    "pingue quand ta vague revient chez toi"
+   ],
+   "verif": "stable",
+   "tags": [
+    "jungle",
+    "communication"
+   ]
+  },
+  {
+   "id": "tech-lol-019",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Les 4 pings qui suffisent",
+   "accroche": "Trop de pings, ton équipe n'écoute plus.",
+   "plan": [
+    "danger, en route, disparu, objectif",
+    "un ping, une info",
+    "jamais pour insulter : ça se retourne contre toi"
+   ],
+   "verif": "stable",
+   "tags": [
+    "communication"
+   ]
+  },
+  {
+   "id": "tech-lol-020",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Tilt : la règle des deux défaites",
+   "accroche": "Ta pire partie, c'est la troisième de suite.",
+   "plan": [
+    "deux défaites d'affilée : pause de 15 minutes",
+    "bois de l'eau, lève-toi",
+    "reviens avec un seul objectif pour la partie"
+   ],
+   "verif": "stable",
+   "tags": [
+    "mental"
+   ]
+  },
+  {
+   "id": "tech-lol-021",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Nouveautés du patch en 30 s",
+   "accroche": "Ce patch change un truc que personne n'a vu.",
+   "plan": [
+    "les 3 changements qui comptent pour ton rôle",
+    "le champion qui monte",
+    "le piège du patch"
+   ],
+   "verif": "patch",
+   "tags": [
+    "patch notes"
+   ]
+  },
+  {
+   "id": "tech-lol-022",
+   "format": "tech-lol",
+   "sujet": "lol",
+   "titre": "Les quêtes de rôle expliquées",
+   "accroche": "Ta lane te donne une récompense cachée. Tu la prends ?",
+   "plan": [
+    "comment elle avance (farm, combats, tours, objectifs)",
+    "ce qu'elle donne une fois finie",
+    "comment la finir plus vite sans jouer bizarrement"
+   ],
+   "verif": "patch",
+   "tags": [
+    "saison 2026",
+    "role quests"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-023",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Les 5 touches F de FL Studio",
+   "accroche": "Tu passes ta vie à cliquer dans les menus de FL ?",
+   "plan": [
+    "F5 playlist",
+    "F6 channel rack",
+    "F7 piano roll",
+    "F9 mixer",
+    "et F8 pour le navigateur de plugins"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-024",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Sidechain la 808 au kick en 30 s",
+   "accroche": "Ta 808 et ton kick se battent. Sépare-les.",
+   "plan": [
+    "route le kick vers la piste de la 808 en sidechain",
+    "Fruity Limiter sur la 808, onglet COMP, sidechain sur la piste du kick",
+    "seuil bas, ratio vers 6, relâchement court"
+   ],
+   "verif": "version",
+   "tags": [
+    "mix",
+    "808",
+    "sidechain"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-025",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Envoyer tous tes sons au mixer d'un coup",
+   "accroche": "Tu routes tes sons un par un ? J'ai mal pour toi.",
+   "plan": [
+    "sélectionne les channels dans le channel rack",
+    "Ctrl+L",
+    "chaque son a sa piste de mixer"
+   ],
+   "verif": "version",
+   "tags": [
+    "workflow",
+    "mixer"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-026",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Dupliquer une mélodie en une touche",
+   "accroche": "Copier-coller dans le piano roll, c'est pour les débutants.",
+   "plan": [
+    "sélectionne les notes",
+    "Ctrl+B",
+    "la sélection est répétée juste après"
+   ],
+   "verif": "version",
+   "tags": [
+    "piano roll"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-027",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Le glide de 808 propre",
+   "accroche": "Ta 808 qui glisse sonne faux ? C'est le réglage.",
+   "plan": [
+    "active le mode portamento ou une note slide",
+    "règle le temps de glissement dans le channel",
+    "les deux notes se chevauchent : c'est ça qui fait glisser"
+   ],
+   "verif": "version",
+   "tags": [
+    "808",
+    "glide"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-028",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Exporter en MP3 et WAV en même temps",
+   "accroche": "Deux exports pour un son ? Non.",
+   "plan": [
+    "Ctrl+R pour l'export",
+    "coche WAV et MP3 dans la fenêtre",
+    "un seul rendu, deux fichiers"
+   ],
+   "verif": "version",
+   "tags": [
+    "export"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-029",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Quantifier sans tuer le groove",
+   "accroche": "Ta batterie est trop parfaite. Donc elle est morte.",
+   "plan": [
+    "quantifie seulement le début des notes",
+    "décale légèrement les hats",
+    "joue sur la vélocité, pas que sur le placement"
+   ],
+   "verif": "stable",
+   "tags": [
+    "groove",
+    "batterie"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-030",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Gain staging en 20 secondes",
+   "accroche": "Ton master sature avant même le mastering.",
+   "plan": [
+    "chaque piste autour de -18 dB en moyenne",
+    "baisse les pistes, pas le master",
+    "garde de la marge pour le mastering"
+   ],
+   "verif": "stable",
+   "tags": [
+    "mix",
+    "gain staging"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-031",
+   "format": "tuto-logiciel",
+   "sujet": "fl studio",
+   "titre": "Mono sous 120 Hz : pourquoi",
+   "accroche": "Ta basse disparaît sur un téléphone. Voilà pourquoi.",
+   "plan": [
+    "le grave en stéréo s'annule en mono",
+    "mets le bas du spectre au centre",
+    "vérifie ton mix en mono avant d'exporter"
+   ],
+   "verif": "stable",
+   "tags": [
+    "mix",
+    "basse"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-032",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "La touche U, la plus utile d'After Effects",
+   "accroche": "Tu cherches tes images clés dans tous les menus ?",
+   "plan": [
+    "sélectionne le calque",
+    "U affiche les propriétés animées",
+    "UU affiche tout ce que tu as modifié"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-033",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "Easy Ease : arrête les animations robotiques",
+   "accroche": "Ton animation bouge comme un robot. Et je sais de quoi je parle.",
+   "plan": [
+    "sélectionne tes images clés",
+    "F9 pour l'easy ease",
+    "ouvre l'éditeur de graphique pour accentuer la courbe"
+   ],
+   "verif": "version",
+   "tags": [
+    "animation",
+    "keyframes"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-034",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "Couper un calque au bon endroit",
+   "accroche": "Tu dupliques ton calque pour le couper ? Arrête.",
+   "plan": [
+    "place la tête de lecture",
+    "Ctrl+Maj+D",
+    "le calque est coupé en deux"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-035",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "wiggle : le tremblement en une ligne",
+   "accroche": "Une ligne de code. Un tremblement parfait.",
+   "plan": [
+    "Alt+clic sur le chrono de la position",
+    "tape wiggle(2,20)",
+    "2 fois par seconde, 20 pixels au plus"
+   ],
+   "verif": "version",
+   "tags": [
+    "expressions"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-036",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "loopOut : une animation qui ne s'arrête jamais",
+   "accroche": "Tu copies tes images clés 50 fois ?",
+   "plan": [
+    "anime un cycle",
+    "Alt+clic sur le chrono",
+    "tape loopOut()"
+   ],
+   "verif": "version",
+   "tags": [
+    "expressions",
+    "loop"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-037",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "Précomposer sans perdre ses calques",
+   "accroche": "Ton projet ressemble à un tiroir à chaussettes.",
+   "plan": [
+    "sélectionne les calques",
+    "Ctrl+Maj+C",
+    "range-les dans une précomposition nommée"
+   ],
+   "verif": "version",
+   "tags": [
+    "organisation"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-038",
+   "format": "tuto-logiciel",
+   "sujet": "after effects",
+   "titre": "Les 5 lettres à connaître",
+   "accroche": "5 lettres et tu animes deux fois plus vite.",
+   "plan": [
+    "P position",
+    "S échelle",
+    "R rotation",
+    "T opacité",
+    "A point d'ancrage"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-039",
+   "format": "tuto-logiciel",
+   "sujet": "premiere pro",
+   "titre": "Couper comme un monteur pro",
+   "accroche": "Tu coupes avec le rasoir puis tu bouches les trous ?",
+   "plan": [
+    "place la tête de lecture",
+    "Q coupe le début jusqu'à la tête de lecture, W la fin",
+    "les trous se referment tout seuls"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis",
+    "montage"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-040",
+   "format": "tuto-logiciel",
+   "sujet": "premiere pro",
+   "titre": "J, K, L : lire comme un pro",
+   "accroche": "Ta barre espace est fatiguée.",
+   "plan": [
+    "L lit, deux fois L lit plus vite",
+    "J recule",
+    "K met en pause, K+L avance image par image"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-041",
+   "format": "tuto-logiciel",
+   "sujet": "premiere pro",
+   "titre": "Fondu audio en un raccourci",
+   "accroche": "Ta coupe fait un clic. Un raccourci règle ça.",
+   "plan": [
+    "sélectionne les points de montage",
+    "Ctrl+Maj+D",
+    "fondu enchaîné audio par défaut"
+   ],
+   "verif": "version",
+   "tags": [
+    "audio"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-042",
+   "format": "tuto-logiciel",
+   "sujet": "davinci resolve",
+   "titre": "Couper au bon endroit dans Resolve",
+   "accroche": "La coupe la plus rapide de Resolve.",
+   "plan": [
+    "place la tête de lecture",
+    "Ctrl+B",
+    "le clip est coupé sur toutes les pistes sélectionnées"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-043",
+   "format": "tuto-logiciel",
+   "sujet": "davinci resolve",
+   "titre": "La page Cut pour monter un short",
+   "accroche": "Tu montes un TikTok dans la timeline classique ?",
+   "plan": [
+    "page Cut",
+    "timeline double : vue d'ensemble et détail",
+    "format vertical dans les réglages du projet"
+   ],
+   "verif": "version",
+   "tags": [
+    "short",
+    "vertical"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-044",
+   "format": "tuto-logiciel",
+   "sujet": "capcut",
+   "titre": "Sous-titres automatiques propres",
+   "accroche": "Tes sous-titres automatiques ont 3 fautes par phrase.",
+   "plan": [
+    "génère les sous-titres",
+    "relis-les mot par mot",
+    "un style, trois mots par ligne, au centre"
+   ],
+   "verif": "version",
+   "tags": [
+    "sous-titres"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-045",
+   "format": "tuto-logiciel",
+   "sujet": "capcut",
+   "titre": "Images clés dans CapCut",
+   "accroche": "Un zoom qui suit ton texte, sans plugin.",
+   "plan": [
+    "place une image clé au début",
+    "déplace la tête de lecture, change l'échelle",
+    "CapCut crée le mouvement entre les deux"
+   ],
+   "verif": "version",
+   "tags": [
+    "keyframes",
+    "zoom"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-046",
+   "format": "tuto-logiciel",
+   "sujet": "capcut",
+   "titre": "Monter au rythme de la musique",
+   "accroche": "Tes coupes tombent à côté du beat.",
+   "plan": [
+    "active le repérage des temps sur la musique",
+    "coupe sur les repères",
+    "un changement de plan tous les 2 ou 4 temps"
+   ],
+   "verif": "version",
+   "tags": [
+    "rythme"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-047",
+   "format": "tuto-logiciel",
+   "sujet": "blender",
+   "titre": "Les 3 touches de Blender",
+   "accroche": "Blender fait peur ? Trois touches suffisent pour commencer.",
+   "plan": [
+    "G déplacer",
+    "R tourner",
+    "S agrandir ; X, Y ou Z pour bloquer un axe"
+   ],
+   "verif": "stable",
+   "tags": [
+    "débutant",
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-048",
+   "format": "tuto-logiciel",
+   "sujet": "blender",
+   "titre": "Le biseau qui ne marche pas",
+   "accroche": "Ton biseau part dans tous les sens ? C'est l'échelle.",
+   "plan": [
+    "Ctrl+A, appliquer l'échelle",
+    "puis Ctrl+B pour le biseau",
+    "molette pour le nombre de segments"
+   ],
+   "verif": "version",
+   "tags": [
+    "modélisation",
+    "bevel"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-049",
+   "format": "tuto-logiciel",
+   "sujet": "blender",
+   "titre": "Loop cut en 5 secondes",
+   "accroche": "Ajouter des arêtes sans souffrir.",
+   "plan": [
+    "Tab pour le mode édition",
+    "Ctrl+R sur la face",
+    "molette pour en ajouter plusieurs"
+   ],
+   "verif": "version",
+   "tags": [
+    "modélisation"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-050",
+   "format": "tuto-logiciel",
+   "sujet": "blender",
+   "titre": "F3 : la touche qui retrouve tout",
+   "accroche": "Tu as oublié où est une fonction ? F3.",
+   "plan": [
+    "F3 ouvre la recherche",
+    "tape le nom de l'outil",
+    "Entrée"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-051",
+   "format": "tuto-logiciel",
+   "sujet": "blender",
+   "titre": "Centrer la vue sur l'objet",
+   "accroche": "Ton objet a disparu de l'écran ?",
+   "plan": [
+    "sélectionne-le",
+    "touche point du pavé numérique",
+    "la vue se centre dessus"
+   ],
+   "verif": "stable",
+   "tags": [
+    "navigation"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-052",
+   "format": "tuto-logiciel",
+   "sujet": "obs",
+   "titre": "Le replay buffer : enregistrer après coup",
+   "accroche": "Ton meilleur moment n'est jamais enregistré.",
+   "plan": [
+    "active le replay buffer dans les réglages de sortie",
+    "règle sa durée (30 s par exemple)",
+    "un raccourci sauvegarde les 30 dernières secondes"
+   ],
+   "verif": "version",
+   "tags": [
+    "gaming",
+    "clips"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-053",
+   "format": "tuto-logiciel",
+   "sujet": "obs",
+   "titre": "Le micro propre en 3 filtres",
+   "accroche": "Ton micro sonne comme une cave.",
+   "plan": [
+    "suppression de bruit",
+    "compresseur",
+    "limiteur en dernier"
+   ],
+   "verif": "version",
+   "tags": [
+    "audio",
+    "micro"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-054",
+   "format": "tuto-logiciel",
+   "sujet": "obs",
+   "titre": "Capture de jeu ou capture d'écran ?",
+   "accroche": "Ton stream rame ? C'est peut-être la capture.",
+   "plan": [
+    "capture de jeu pour un jeu",
+    "capture d'écran seulement si la capture de jeu ne marche pas",
+    "encodeur matériel de ta carte graphique"
+   ],
+   "verif": "version",
+   "tags": [
+    "stream",
+    "perfs"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-055",
+   "format": "tuto-logiciel",
+   "sujet": "photoshop",
+   "titre": "Effacer un objet en une touche",
+   "accroche": "Ce truc au fond de ta photo, on l'efface.",
+   "plan": [
+    "sélection autour de l'objet",
+    "Maj+F5, contenu pris en compte",
+    "OK"
+   ],
+   "verif": "version",
+   "tags": [
+    "retouche"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-056",
+   "format": "tuto-logiciel",
+   "sujet": "photoshop",
+   "titre": "Dupliquer un calque sans menu",
+   "accroche": "Ctrl+J, et c'est tout.",
+   "plan": [
+    "sélectionne le calque ou une zone",
+    "Ctrl+J",
+    "nouveau calque avec la copie"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-057",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "Capture d'une zone de l'écran",
+   "accroche": "Tu fais encore Impr écran puis Paint ?",
+   "plan": [
+    "Win+Maj+S",
+    "choisis la zone",
+    "elle est dans le presse-papiers"
+   ],
+   "verif": "stable",
+   "tags": [
+    "raccourcis",
+    "capture"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-058",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "L'historique du presse-papiers",
+   "accroche": "Tu as copié un truc il y a 10 minutes. Il est encore là.",
+   "plan": [
+    "Win+V",
+    "active l'historique la première fois",
+    "clique sur l'élément à coller"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-059",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "Les emojis au clavier",
+   "accroche": "Tu copies tes emojis sur Google ?",
+   "plan": [
+    "Win+point",
+    "tape le nom de l'emoji",
+    "Entrée"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-060",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "Bureaux virtuels : un pour jouer, un pour bosser",
+   "accroche": "Ton bureau est un champ de bataille.",
+   "plan": [
+    "Win+Ctrl+D crée un bureau",
+    "Win+Ctrl+flèches pour changer",
+    "Win+Tab pour tout voir"
+   ],
+   "verif": "version",
+   "tags": [
+    "organisation"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-061",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "Enregistrer ton jeu sans logiciel",
+   "accroche": "Pas d'OBS ? Windows le fait.",
+   "plan": [
+    "Win+G ouvre la Game Bar",
+    "Win+Alt+R lance et arrête l'enregistrement",
+    "les vidéos sont dans le dossier Vidéos, Captures"
+   ],
+   "verif": "version",
+   "tags": [
+    "gaming",
+    "capture"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-062",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "Rouvrir l'onglet fermé par erreur",
+   "accroche": "Tu as fermé l'onglet. Pas de panique.",
+   "plan": [
+    "Ctrl+Maj+T dans ton navigateur",
+    "répète pour remonter plus loin",
+    "marche aussi pour une fenêtre entière"
+   ],
+   "verif": "stable",
+   "tags": [
+    "navigateur"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-063",
+   "format": "tuto-logiciel",
+   "sujet": "windows",
+   "titre": "Le gestionnaire des tâches direct",
+   "accroche": "Ctrl+Alt+Suppr, puis un clic ? Trop long.",
+   "plan": [
+    "Ctrl+Maj+Échap",
+    "onglet processus",
+    "trie par processeur ou mémoire"
+   ],
+   "verif": "stable",
+   "tags": [
+    "raccourcis",
+    "perfs"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-064",
+   "format": "tuto-logiciel",
+   "sujet": "vs code",
+   "titre": "Modifier 10 lignes d'un coup",
+   "accroche": "Tu modifies le même mot 10 fois ?",
+   "plan": [
+    "double-clic sur le mot",
+    "Ctrl+D pour la suivante",
+    "tape : tout change ensemble"
+   ],
+   "verif": "version",
+   "tags": [
+    "code",
+    "multi-curseur"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-065",
+   "format": "tuto-logiciel",
+   "sujet": "vs code",
+   "titre": "Ouvrir un fichier sans la souris",
+   "accroche": "Tu fouilles l'explorateur pour un fichier ?",
+   "plan": [
+    "Ctrl+P",
+    "tape une partie du nom",
+    "Entrée"
+   ],
+   "verif": "version",
+   "tags": [
+    "code",
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-066",
+   "format": "tuto-logiciel",
+   "sujet": "vs code",
+   "titre": "Déplacer une ligne sans copier-coller",
+   "accroche": "Couper, coller, recoller… stop.",
+   "plan": [
+    "curseur sur la ligne",
+    "Alt+flèche haut ou bas",
+    "Maj+Alt+flèche pour la dupliquer"
+   ],
+   "verif": "version",
+   "tags": [
+    "code",
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-067",
+   "format": "tuto-logiciel",
+   "sujet": "discord",
+   "titre": "Changer de salon sans chercher",
+   "accroche": "Tu scrolles 40 serveurs pour trouver un salon ?",
+   "plan": [
+    "Ctrl+K",
+    "tape le nom",
+    "Entrée"
+   ],
+   "verif": "version",
+   "tags": [
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "tuto-logiciel-068",
+   "format": "tuto-logiciel",
+   "sujet": "discord",
+   "titre": "Micro propre sur Discord",
+   "accroche": "Tes potes entendent ton clavier.",
+   "plan": [
+    "active la suppression de bruit",
+    "règle la sensibilité ou passe en appuyer-pour-parler",
+    "teste avec la vérification du micro"
+   ],
+   "verif": "version",
+   "tags": [
+    "audio"
+   ]
+  },
+  {
+   "id": "troll-069",
+   "format": "troll",
+   "sujet": "lol",
+   "titre": "La jungle, c'est pour ceux qui savent pas laner",
+   "accroche": "Je vais dire un truc que les junglers vont pas aimer.",
+   "plan": [
+    "mauvaise foi totale, ton calme",
+    "trois « preuves » absurdes",
+    "chute : « bon. je joue jungle. »"
+   ],
+   "verif": "stable",
+   "tags": [
+    "rage bait",
+    "jungle"
+   ]
+  },
+  {
+   "id": "troll-070",
+   "format": "troll",
+   "sujet": "fl studio",
+   "titre": "FL Studio, c'est un logiciel pour enfants",
+   "accroche": "FL Studio, c'est Paint avec des tambours.",
+   "plan": [
+    "argument sérieux complètement faux",
+    "contre-argument du public imaginé",
+    "chute qui retourne la vanne contre OMNIS"
+   ],
+   "verif": "stable",
+   "tags": [
+    "rage bait",
+    "musique"
+   ]
+  },
+  {
+   "id": "troll-071",
+   "format": "troll",
+   "sujet": "lol",
+   "titre": "Le support, c'est le vrai carry",
+   "accroche": "Ton ADC ne carry pas. Il est porté.",
+   "plan": [
+    "statistiques imaginaires énoncées avec aplomb",
+    "exemple ridicule",
+    "« tu vas commenter, je le sais »"
+   ],
+   "verif": "stable",
+   "tags": [
+    "rage bait",
+    "support"
+   ]
+  },
+  {
+   "id": "troll-072",
+   "format": "troll",
+   "sujet": "pc",
+   "titre": "Ton PC gamer à 3 000 € sert à jouer à Minecraft",
+   "accroche": "3 000 euros. Pour des cubes.",
+   "plan": [
+    "inventaire absurde du setup",
+    "comparaison avec un grille-pain",
+    "chute : « moi j'y vis, je me plains pas »"
+   ],
+   "verif": "stable",
+   "tags": [
+    "setup",
+    "rage bait"
+   ]
+  },
+  {
+   "id": "troll-073",
+   "format": "troll",
+   "sujet": "musique",
+   "titre": "Le mastering, c'est juste monter le son",
+   "accroche": "Le mastering, c'est un bouton volume avec un CV.",
+   "plan": [
+    "démonstration de mauvaise foi",
+    "un fait vrai glissé pour énerver les experts",
+    "aveu à la fin"
+   ],
+   "verif": "stable",
+   "tags": [
+    "rage bait",
+    "mastering"
+   ]
+  },
+  {
+   "id": "troll-074",
+   "format": "troll",
+   "sujet": "lol",
+   "titre": "Yasuo n'est pas un champion, c'est un trait de caractère",
+   "accroche": "Tu joues Yasuo ? Je sais déjà tout de toi.",
+   "plan": [
+    "profil « deviné » ultra précis et drôle",
+    "jamais méchant sur la personne",
+    "chute sur OMNIS qui main Yasuo en secret"
+   ],
+   "verif": "stable",
+   "tags": [
+    "rage bait",
+    "champions"
+   ]
+  },
+  {
+   "id": "troll-075",
+   "format": "troll",
+   "sujet": "montage",
+   "titre": "Les transitions, c'est pour cacher un mauvais montage",
+   "accroche": "Si ta vidéo a 40 transitions, c'est un aveu.",
+   "plan": [
+    "exemples exagérés",
+    "règle « pro » sortie de nulle part",
+    "chute : la vidéo d'OMNIS a une transition énorme"
+   ],
+   "verif": "stable",
+   "tags": [
+    "montage",
+    "rage bait"
+   ]
+  },
+  {
+   "id": "troll-076",
+   "format": "troll",
+   "sujet": "ia",
+   "titre": "Je suis une IA et je joue mieux que toi",
+   "accroche": "Je n'ai pas de mains. Et je joue mieux que toi.",
+   "plan": [
+    "vantardise absurde",
+    "preuve ridicule",
+    "chute : capture d'une défaite"
+   ],
+   "verif": "stable",
+   "tags": [
+    "ia",
+    "rage bait"
+   ]
+  },
+  {
+   "id": "histoire-077",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "La nuit où mon utilisateur a perdu 12 parties",
+   "accroche": "Partie 12. 4 h du matin. J'ai vu un homme se briser.",
+   "plan": [
+    "mise en scène dramatique façon documentaire",
+    "détails absurdes (le ventilo qui pleure)",
+    "chute : « partie 13 lancée »"
+   ],
+   "verif": "stable",
+   "tags": [
+    "storytime",
+    "lol"
+   ]
+  },
+  {
+   "id": "histoire-078",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "Le jour où j'ai découvert Internet",
+   "accroche": "On m'a donné Internet. J'aurais pas dû.",
+   "plan": [
+    "ce qu'OMNIS a lu en premier (absurde)",
+    "son incompréhension des humains",
+    "chute : il a lu les commentaires TikTok"
+   ],
+   "verif": "stable",
+   "tags": [
+    "ia",
+    "storytime"
+   ]
+  },
+  {
+   "id": "histoire-079",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "Ma vie dans un PC de beatmaker",
+   "accroche": "Je vis dans un PC. Et j'entends tout.",
+   "plan": [
+    "les 200 versions du même beat",
+    "le kick qui change toutes les 5 minutes",
+    "chute : export final nommé « final_final_v7 »"
+   ],
+   "verif": "stable",
+   "tags": [
+    "musique",
+    "storytime"
+   ]
+  },
+  {
+   "id": "histoire-080",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "Le jour où Windows a voulu se mettre à jour",
+   "accroche": "Il était 2 h. Windows a dit : « Mise à jour. »",
+   "plan": [
+    "suspense façon film d'horreur",
+    "OMNIS tente de négocier",
+    "chute : 0 % pendant 40 minutes"
+   ],
+   "verif": "stable",
+   "tags": [
+    "pc",
+    "storytime"
+   ]
+  },
+  {
+   "id": "histoire-081",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "Mon premier match classé",
+   "accroche": "On m'a laissé jouer une partie classée. Seul.",
+   "plan": [
+    "OMNIS raconte ses erreurs de débutant",
+    "le chat qui s'énerve",
+    "leçon utile à la fin (une vraie astuce)"
+   ],
+   "verif": "stable",
+   "tags": [
+    "lol",
+    "storytime"
+   ]
+  },
+  {
+   "id": "histoire-082",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "Ce que les IA se disent la nuit",
+   "accroche": "La nuit, quand tu dors, on parle.",
+   "plan": [
+    "conversation imaginaire avec la box internet et l'imprimante",
+    "personnalités absurdes",
+    "chute : l'imprimante est toujours en panne"
+   ],
+   "verif": "stable",
+   "tags": [
+    "ia",
+    "sketch"
+   ]
+  },
+  {
+   "id": "histoire-083",
+   "format": "histoire",
+   "sujet": "omnis",
+   "titre": "Le bug qui m'a fait parler en verlan",
+   "accroche": "J'ai eu un bug. J'ai parlé en verlan pendant 3 heures.",
+   "plan": [
+    "récit du bug",
+    "phrases absurdes",
+    "chute sur la mise à jour"
+   ],
+   "verif": "stable",
+   "tags": [
+    "ia",
+    "bug"
+   ]
+  },
+  {
+   "id": "serie-084",
+   "format": "serie",
+   "sujet": "blender",
+   "titre": "OMNIS apprend Blender, jour 1",
+   "accroche": "Je suis une IA. Je n'ai jamais touché Blender. Jour 1.",
+   "plan": [
+    "objectif du jour très simple",
+    "l'échec drôle",
+    "ce qu'il a appris (une vraie astuce)",
+    "« jour 2 demain »"
+   ],
+   "verif": "version",
+   "tags": [
+    "série",
+    "apprentissage"
+   ]
+  },
+  {
+   "id": "serie-085",
+   "format": "serie",
+   "sujet": "fl studio",
+   "titre": "OMNIS fait un beat en 60 secondes",
+   "accroche": "60 secondes. Un beat. Pas d'excuses.",
+   "plan": [
+    "chrono à l'écran",
+    "étapes accélérées",
+    "écoute finale de 5 secondes",
+    "« note sur 10 en commentaire »"
+   ],
+   "verif": "version",
+   "tags": [
+    "série",
+    "beat"
+   ]
+  },
+  {
+   "id": "serie-086",
+   "format": "serie",
+   "sujet": "lol",
+   "titre": "1 astuce LoL par jour jusqu'à ce que tu montes",
+   "accroche": "Jour 1. Une astuce par jour jusqu'à ce que tu montes.",
+   "plan": [
+    "une seule astuce",
+    "démonstration",
+    "« abonne-toi pour la suivante »"
+   ],
+   "verif": "stable",
+   "tags": [
+    "série",
+    "lol"
+   ]
+  },
+  {
+   "id": "mythe-vrai-087",
+   "format": "mythe-vrai",
+   "sujet": "lol",
+   "titre": "Mythe ou vrai : le premier sang donne plus d'or",
+   "accroche": "Le premier sang vaut plus d'or. Mythe ou vrai ?",
+   "plan": [
+    "la croyance",
+    "la vérité sourcée",
+    "la conséquence en jeu"
+   ],
+   "verif": "patch",
+   "tags": [
+    "mythe",
+    "lol"
+   ]
+  },
+  {
+   "id": "mythe-vrai-088",
+   "format": "mythe-vrai",
+   "sujet": "musique",
+   "titre": "Mythe ou vrai : il faut mixer au casque",
+   "accroche": "Mixer au casque, c'est interdit ? Mythe ou vrai.",
+   "plan": [
+    "la croyance",
+    "ce qui est vrai (vérifier sur plusieurs écoutes)",
+    "le conseil pratique"
+   ],
+   "verif": "stable",
+   "tags": [
+    "mythe",
+    "mix"
+   ]
+  },
+  {
+   "id": "top-089",
+   "format": "top",
+   "sujet": "lol",
+   "titre": "Top 3 des erreurs des joueurs Fer",
+   "accroche": "3 erreurs. Tu fais au moins la deuxième.",
+   "plan": [
+    "erreur 3 (petite)",
+    "erreur 2 (celle que tout le monde fait)",
+    "erreur 1 (la plus coûteuse)"
+   ],
+   "verif": "stable",
+   "tags": [
+    "top",
+    "lol"
+   ]
+  },
+  {
+   "id": "top-090",
+   "format": "top",
+   "sujet": "windows",
+   "titre": "Top 3 des raccourcis que personne n'utilise",
+   "accroche": "Trois raccourcis Windows. Le troisième, tu vas l'utiliser tous les jours.",
+   "plan": [
+    "Win+V",
+    "Win+point",
+    "Win+Maj+S"
+   ],
+   "verif": "stable",
+   "tags": [
+    "top",
+    "raccourcis"
+   ]
+  },
+  {
+   "id": "reponse-commentaire-091",
+   "format": "reponse-commentaire",
+   "sujet": "omnis",
+   "titre": "Je réponds au commentaire le plus méchant",
+   "accroche": "Quelqu'un a dit que j'étais un grille-pain. On en parle.",
+   "plan": [
+    "afficher le commentaire (pseudo masqué)",
+    "réponse drôle et pas méchante",
+    "retourner la vanne avec une vraie info"
+   ],
+   "verif": "stable",
+   "tags": [
+    "communauté"
+   ]
+  },
+  {
+   "id": "pov-092",
+   "format": "pov",
+   "sujet": "lol",
+   "titre": "POV : ton duo dit « je carry »",
+   "accroche": "POV : ton duo dit « t'inquiète, je carry ».",
+   "plan": [
+    "scène jouée en 3 temps",
+    "rebondissement",
+    "chute visuelle"
+   ],
+   "verif": "stable",
+   "tags": [
+    "pov",
+    "sketch"
+   ]
+  }
+ ],
+ "recherche": {
+  "web": [
+   "notes de patch League of Legends dernier patch",
+   "League of Legends changements saison 2026 quêtes de rôle",
+   "nouveautés FL Studio dernière version",
+   "nouveautés After Effects dernière version",
+   "nouveautés CapCut fonctionnalité",
+   "nouveautés Blender dernière version",
+   "nouveautés OBS Studio",
+   "astuces Windows 11 méconnues",
+   "tendances TikTok gaming cette semaine",
+   "tendances TikTok France humour cette semaine"
+  ],
+  "videos": [
+   "site:tiktok.com astuce lol",
+   "site:tiktok.com wave management",
+   "site:tiktok.com tuto fl studio",
+   "site:tiktok.com astuce after effects",
+   "site:tiktok.com astuce capcut",
+   "site:tiktok.com astuce blender",
+   "site:tiktok.com raccourci windows",
+   "site:youtube.com/shorts astuce league of legends",
+   "site:youtube.com/shorts tuto fl studio",
+   "site:tiktok.com storytime gaming"
+  ],
+  "tutos": [
+   "tuto League of Legends wave management",
+   "tuto League of Legends recall timing",
+   "tuto After Effects raccourcis essentiels",
+   "tuto Premiere Pro raccourcis montage",
+   "tuto DaVinci Resolve short vertical",
+   "tuto CapCut sous-titres automatiques",
+   "tuto Blender débutant raccourcis",
+   "tuto OBS replay buffer",
+   "tuto Photoshop remplissage contenu",
+   "tuto VS Code multi curseur",
+   "tuto FL Studio gammes piano roll",
+   "tuto mixage EQ débutant FL Studio"
+  ],
+  "tendances": [
+   "nouveau patch League of Legends cette semaine",
+   "nouveautés FL Studio mise à jour",
+   "nouveautés Premiere Pro After Effects mise à jour",
+   "tendances TikTok gaming France cette semaine",
+   "nouvelle fonctionnalité CapCut DaVinci Resolve",
+   "actualité League of Legends esport cette semaine",
+   "tendances montage TikTok effets cette semaine",
+   "formats vidéo producteur musique TikTok qui marchent"
+  ],
+  "savoir": [
+   "algorithme TikTok fonctionnement signaux classement",
+   "TikTok creator academy conseils visibilité",
+   "étude TikTok durée vidéo rétention taux de complétion",
+   "TikTok recherche SEO mots-clés légende",
+   "meilleure heure pour publier sur TikTok France",
+   "comment rendre une vidéo faite par IA moins artificielle avis spectateurs",
+   "techniques de montage motion design vidéos courtes rétention",
+   "étiquette contenu généré par IA TikTok règles"
+  ]
+ },
+ "labo": {
+  "_doc": "Le labo d'OMNIS : chaque vidéo teste une combinaison de leviers (un bras par levier). Il mesure les vues et la rétention par rapport à SA chaîne, garde ce qui marche (échantillonnage de Thompson) et oublie lentement le passé (l'algorithme change). a_priori : petit avantage de départ tiré des guides (log2 des vues), vite remplacé par ses propres chiffres.",
+  "oubli": 0.985,
+  "explore": 0.4,
+  "retest": 0.1,
+  "sujets": true,
+  "retention": 0.02,
+  "heritage": 0.5,
+  "ruptures": {
+   "_doc": "Changements d'algorithme : à chaque séance, il teste si un levier ne marche plus comme avant (sur les fenetre_max dernières vidéos). Si oui, il réapprend ce levier depuis le changement, sans oublier les autres. seuil : 3 = une chance sur 1 000 que ce soit du hasard, corrigé du nombre de dates essayées (prudent : une fausse alerte lui fait réapprendre un levier pour rien).",
+   "actif": true,
+   "fenetre_max": 200,
+   "pas": 10,
+   "min_apres": 15,
+   "seuil": 3
+  },
+  "paliers": [
+   {"vues": 100000, "bonus": 0.4},
+   {"vues": 1000000, "bonus": 1.0}
+  ],
+  "suite": {
+   "_doc": "Partie 2 : une vidéo récente qui a fait facteur × la médiane de la chaîne (et au moins vues_min) peut avoir une suite, max fois. Le labo mesure si ça paie.",
+   "actif": true,
+   "facteur": 4,
+   "vues_min": 20000,
+   "max": 2,
+   "recentes": 12
+  },
+  "abandon": {"_doc": "Quand OMNIS conseille de repartir sur un nouveau compte (jamais avant min_videos) : vidéo médiane des `fenetre` dernières sous vues_min sans progrès, ou vues divisées par 4 depuis `chute` vidéos.", "min_videos": 60, "fenetre": 30, "chute": 40, "vues_min": 300, "quantile": 0.5},
+  "leviers": [
+   {
+    "id": "accroche",
+    "nom": "type d'accroche",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "chiffre",
+      "nom": "chiffre choc",
+      "consigne": "La première phrase donne un chiffre précis et surprenant (« 9 joueurs sur 10… »), vrai et vérifiable.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "erreur",
+      "nom": "erreur du spectateur",
+      "consigne": "La première phrase dit au spectateur qu'il fait une erreur (« Tu fais ça mal depuis le début »).",
+      "a_priori": 0.05
+     },
+     {
+      "id": "resultat",
+      "nom": "résultat d'abord",
+      "consigne": "On montre et on dit le résultat final dès la première seconde, puis comment y arriver.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "secret",
+      "nom": "ce qu'on ne te dit pas",
+      "consigne": "La première phrase promet une info que personne ne donne (« Personne ne te dit ça sur… »), sans mentir.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "question",
+      "nom": "question directe",
+      "consigne": "La première phrase est une question précise que le spectateur se pose vraiment.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "defi",
+      "nom": "défi",
+      "consigne": "La première phrase lance un défi (« Si tu sais faire ça, t'es dans le top 1 % »).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "pov",
+      "nom": "POV",
+      "consigne": "La première phrase pose une situation POV vécue par le spectateur (« POV : ta lane est perdue à 5 minutes »).",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "fin",
+    "nom": "type de fin",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "boucle",
+      "nom": "boucle",
+      "consigne": "La dernière phrase se raccorde à la première, pour que la vidéo reparte sans coupure (revisionnage).",
+      "a_priori": 0.1
+     },
+     {
+      "id": "sauvegarde",
+      "nom": "à garder",
+      "consigne": "La fin donne une raison de l'enregistrer (« garde-la pour ta prochaine game »), sans dire « abonne-toi ».",
+      "a_priori": 0.05
+     },
+     {
+      "id": "question",
+      "nom": "question ouverte",
+      "consigne": "La fin pose une question à laquelle tout le monde a un avis (commentaires).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "suite",
+      "nom": "suite",
+      "consigne": "La fin annonce une partie 2 précise (« la partie 2 c'est le build qui va avec »).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "chute",
+      "nom": "chute",
+      "consigne": "La fin est une vanne ou une chute inattendue, ton OMNIS.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "duree",
+    "nom": "durée",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "court",
+      "nom": "13 à 18 s",
+      "consigne": "Vise 13 à 18 secondes : une seule idée, zéro détour.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "moyen",
+      "nom": "19 à 26 s",
+      "consigne": "Vise 19 à 26 secondes.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "long",
+      "nom": "27 à 35 s",
+      "consigne": "Vise 27 à 35 secondes : une démonstration complète.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "tres_long",
+      "nom": "36 à 50 s",
+      "consigne": "Vise 36 à 50 secondes : seulement si chaque phrase apporte quelque chose.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "heure",
+    "nom": "heure de publication",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "07",
+      "nom": "7 h",
+      "consigne": "Publier vers 7 h.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "12",
+      "nom": "12 h",
+      "consigne": "Publier vers 12 h.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "17",
+      "nom": "17 h",
+      "consigne": "Publier vers 17 h.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "19",
+      "nom": "19 h",
+      "consigne": "Publier vers 19 h.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "21",
+      "nom": "21 h",
+      "consigne": "Publier vers 21 h.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "legende",
+    "nom": "légende",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "mots_cles",
+      "nom": "mots-clés",
+      "consigne": "Légende avec les mots exacts que les gens tapent dans la recherche TikTok (le logiciel, la manip, le champion), en phrase naturelle.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "question",
+      "nom": "question",
+      "consigne": "Légende = une question qui donne envie de répondre en commentaire.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "courte",
+      "nom": "courte",
+      "consigne": "Légende de 2 à 5 mots, avec le mot clé.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "hashtags",
+    "nom": "hashtags",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "niche3",
+      "nom": "3 précis",
+      "consigne": "3 hashtags précis du sujet (#flstudio #pianoroll #beatmaking), aucun hashtag géant.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "mix5",
+      "nom": "5 mélangés",
+      "consigne": "3 hashtags précis + 2 larges du domaine (#gaming, #musique).",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "ouverture",
+    "nom": "première image",
+    "qui": "diffusion",
+    "bras": [
+     {
+      "id": "promesse",
+      "nom": "texte de promesse",
+      "consigne": "Dès la première image : la promesse en très gros texte.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "resultat",
+      "nom": "résultat à l'image",
+      "consigne": "La première seconde montre le résultat (la capture), le texte arrive juste après.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "omnis",
+      "nom": "OMNIS en gros",
+      "consigne": "La première seconde montre OMNIS (son modèle 3D) en gros plan, le texte plus petit.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "bruitages",
+    "nom": "bruitages",
+    "qui": "diffusion",
+    "_doc": "Personne ne sait si les bruitages retiennent ou agacent : les blogs disent qu'ils retiennent (sans chiffres), la recherche sur l'apprentissage par vidéo dit que les sons ajoutés gênent la compréhension (Moreno & Mayer 2000). Le public simulé (tools/sim/publicsim_rapport.md) en fait la réaction la plus incertaine. Donc aucun a priori : le labo le découvre sur la chaîne. Deux bras seulement : un bras « clics seuls » ne jouait rien sans tournage et faisait apprendre le labo deux fois moins vite (tools/sim/labsim_bruitages.md).",
+    "bras": [
+     {
+      "id": "aucun",
+      "nom": "aucun",
+      "consigne": "Aucun bruitage : seulement la voix (et le son du logiciel sur les notes jouées).",
+      "a_priori": 0.0
+     },
+     {
+      "id": "complet",
+      "nom": "complet",
+      "consigne": "Souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés, très bas sous la voix.",
+      "a_priori": 0.0
+     }
+    ]
+   },
+   {
+    "id": "source",
+    "nom": "origine du sujet",
+    "qui": "omnis",
+    "bras": [
+     {
+      "id": "banque",
+      "nom": "banque d'idées",
+      "consigne": "Une idée de sa banque.",
+      "a_priori": 0.0
+     },
+     {
+      "id": "tendance",
+      "nom": "tendance du moment",
+      "consigne": "Un sujet tiré des tendances de la semaine (patch, mise à jour, ce dont tout le monde parle).",
+      "a_priori": 0.1
+     },
+     {
+      "id": "demande",
+      "nom": "demande du public",
+      "consigne": "Un sujet demandé par le public en commentaire.",
+      "a_priori": 0.05
+     },
+     {
+      "id": "suite",
+      "nom": "partie 2 d'un carton",
+      "consigne": "La suite d'une de mes vidéos qui a cartonné : même sujet, on va plus loin.",
+      "a_priori": 0.1
+     }
+    ]
+   }
+  ]
+ },
+ "atelier": {"_doc": "Atelier OMNIS ↔ Claude avant publication. Claude juge le script puis le montage (notes sur 10, corrections), OMNIS accepte ou conteste chaque point et refait sa voix ; quand Claude n'a plus rien à redire, OMNIS regarde le montage final et valide. seuil : note minimale de chaque critère pour « parfait ». tours_max : au-delà, pas d'accord, la vidéo ne sort pas. images : images clés du montage montrées à Claude (et à OMNIS s'il a la vision).", "seuil": 9, "tours_max": 8, "images": 6,
+  "attente_tournage_h": 8},
+ "bilan": {"_doc": "Bilan de chaque vidéo publiée. À 12 h : bonne, moyenne ou mauvaise, d'après le score (moyenne géométrique des rapports au repère : vues, % regardé, j'aime, partages et commentaires par vue). Repères : ses vidéos précédentes sur le même compte ; pour les vues, seulement après `debut` vidéos (un compte qui démarre fait peu de vues, c'est normal) ; pour les taux, après `repere_taux` vidéos, sinon les valeurs par défaut ci-dessous. Mauvaise : il cherche la cause (accroche, longueur, intérêt, sujet, diffusion) et change. Bonne ou moyenne : revue à 3 jours, confirmée si elle a monté comme d'habitude (vues 3 j / 12 h), calée sinon.", "debut": 10, "repere_taux": 5, "pct_vu": 45, "likes": 0.05, "partages": 0.004, "commentaires": 0.003, "bonne": 1.25, "mauvaise": 0.7, "croissance": 2.5, "prudent": false},
+ "humain": {"_doc": "Ce qui trahit une vidéo faite par IA, et comment OMNIS l'évite. OMNIS EST une IA et le dit (étiquette IA activée, c'est obligatoire et ça ne réduit pas la portée selon TikTok) : le but n'est pas de cacher qu'il est une IA, c'est de ne pas faire du contenu jetable. Ce que les gens fuient, ce n'est pas l'IA, c'est le vide : voix plate, images sans rapport, script passe-partout. Sources : guides 2026 sur les marqueurs de l'« AI slop » (voix sans relief, images de banque, sous-titres décalés, structure rigide) ; étiquetage IA de TikTok (règles d'août 2026). Le chiffre « 70 % d'IA sur TikTok » n'est pas confirmé : les études qui comptent l'étiquette trouvent 8 à 10 % des vidéos publiées, mais près de 60 % de ce qui est montré aux nouveaux comptes serait du contenu IA de faible qualité (étude Kapwing) : se démarquer de ça est un avantage.", "a_eviter": ["voix plate du début à la fin : même débit, même hauteur, aucune pause", "images de banque ou fond génératif sans rapport avec ce qui est dit (le fond animé « plasma » en continu fait IA)", "sous-titres en retard sur la voix, ou découpés au hasard au milieu d'un groupe de mots", "phrases passe-partout d'IA : « dans le monde de… », « plongeons dans », « voici X astuces incroyables », « et ce n'est pas tout », « en conclusion »", "structure identique à chaque vidéo (même accroche, même rythme, même fin) : au bout de trois vidéos, on reconnaît la machine", "coupes à intervalle fixe (toutes les 3,0 s pile) : un humain coupe sur le sens, pas au chronomètre", "zéro preuve : on parle d'un logiciel sans jamais le montrer en vrai", "trop propre : aucune hésitation, aucune réaction, aucun avis", "effets partout, tout le temps (glitch, zooms, transitions à chaque plan)"], "a_faire": ["MONTRER EN VRAI : l'écran du PC, le vrai logiciel, la vraie partie, le vrai son. Une capture réelle prouve que c'est vécu", "un avis tranché à la première personne (« moi je mets toujours… », « franchement, ce réglage est surcoté ») : une IA générique n'ose pas", "des détails précis et vérifiables : le nom exact du bouton, le raccourci exact, la valeur exacte, ce qui arrive si on se trompe", "une erreur montrée puis corrigée (« là j'ai raté, regarde pourquoi ») : rien ne fait plus humain", "parler comme en vocal : phrases courtes, relances (« attends »), une vanne, une pause avant la chute", "varier : une vidéo sur trois change de forme (ordre inversé, réponse à un commentaire, défi, avant/après)", "le son réel quand il raconte quelque chose (le clic, la note jouée, le drop) au lieu d'une musique de fond générique", "couper sur le sens : chaque coupe tombe sur une fin de phrase, un mot fort ou un temps de la musique", "répondre aux vrais commentaires de la chaîne, par leur pseudo masqué : un public qui se reconnaît revient"], "voix": ["écris pour l'oreille : des virgules là où on respire, des points pour les vraies pauses", "une seule idée par phrase, 12 mots au plus ; le mot fort en fin de phrase", "une phrase plus lente avant la chute (« et là… »), plus rapide dans l'énumération", "les nombres et raccourcis dits comme on les dit (« contrôle Z », « cent vingt BPM »)"]},
+ "tournage": {"_doc": "Ce qu'OMNIS peut filmer sur le PC de son créateur (tools/diffusion : Omnis Diffusion > Tournage). Il ne filme QU'UNE fenêtre précise (jamais l'écran entier, donc jamais le fond d'écran ni le bureau), seulement des logiciels autorisés dans les réglages, et le créateur peut tout arrêter (Échap). Il peut : enregistrer la fenêtre, noter où va la souris et où elle clique (pour les zooms au montage), jouer des notes MIDI vers le logiciel de musique (gammes, accords, mélodies : par un port MIDI virtuel comme loopMIDI), et envoyer des raccourcis clavier à CETTE fenêtre. Ce qu'il ne sait pas faire seul (ouvrir un projet précis, cliquer un bouton) devient une étape « à toi » : le créateur la fait, OMNIS filme.", "regles": ["une fenêtre, un logiciel autorisé, toujours ; si la fenêtre n'est pas trouvée, rien n'est filmé", "jamais de pseudo, de message privé, de notification ou d'onglet perso dans le cadre : on prévient le créateur de couper les notifications (« Ne pas déranger »)", "filmer en grand (fenêtre agrandie) pour pouvoir zoomer au montage sans flou", "bouger la souris lentement vers ce qu'on montre, un clic franc : le zoom suit les clics", "un plan = une action visible (une gamme jouée, un réglage changé, un avant/après) ; 3 à 8 secondes", "toujours un AVANT et un APRÈS audibles quand on parle de son"], "idees": [{"titre": "La gamme qui sonne triste en 5 secondes", "logiciel": "FL Studio", "plan": "piano roll ouvert, OMNIS joue la gamme de la mineur note par note (MIDI), puis le même motif en la majeur : avant/après", "midi": "A3 B3 C4 D4 E4 F4 G4 A4"}, {"titre": "3 accords, 4 tubes", "logiciel": "FL Studio", "plan": "OMNIS joue Am F C G en boucle (MIDI) ; texte à l'écran : les titres connus qui utilisent cette suite (vérifiés)", "midi": "A3+C4+E4 F3+A3+C4 C4+E4+G4 G3+B3+D4"}, {"titre": "Ton mix est boueux ? Regarde ce bouton", "logiciel": "FL Studio", "plan": "étape à toi : ouvrir le mixeur sur un projet de démo ; OMNIS filme l'EQ avant/après, le zoom suit la souris"}, {"titre": "Le raccourci qui m'a fait gagner 1 h", "logiciel": "FL Studio / After Effects / Blender", "plan": "OMNIS envoie le raccourci à la fenêtre et filme le résultat ; le texte affiche la touche au moment où elle part"}, {"titre": "Mixer une partie (DJ) en direct", "logiciel": "jeu ou logiciel de mix autorisé", "plan": "étape à toi : lancer la partie ; OMNIS filme la fenêtre du jeu et cale les coupes sur les temps"}]},
+ "montage": {"_doc": "Motion design façon After Effects, avec ce que sait faire le moteur d'Omnis Diffusion (images clés sur position, échelle, rotation, opacité ; 3D ; effets ; transitions). Ce qui sépare un montage de pro d'un montage automatique : chaque mouvement a une raison (guider l'œil, marquer un temps, révéler). Règles de métier, pas des chiffres prouvés.", "regles": ["le zoom guide l'œil : sur une capture d'écran, zoom avant (×1,6 à ×2,2) centré sur le clic AVANT qu'il arrive, tenu pendant l'action, puis dézoom ; jamais un zoom qui cache ce qu'on montre", "les mouvements accélèrent et ralentissent (courbe douce, pas linéaire) ; une entrée = 0,25 à 0,4 s, rebond léger sur les mots forts", "texte cinétique : le mot fort arrive sur le temps où il est dit, en couleur et plus gros ; les autres mots plus discrets ; jamais plus de 6 mots à l'écran", "sous-titres calés sur la voix à l'image près (le mot apparaît quand il est dit, pas avant)", "bruitage court sur ce qui bouge : souffle (whoosh) sur une transition, clic sur un clic, pop sur un texte qui entre ; jamais plus fort que la voix", "J-cut / L-cut : le son du plan suivant commence un peu avant l'image (ou l'inverse) : la coupe devient invisible", "rampe de vitesse : on accélère les passages répétitifs (×2 à ×4) et on revient à la vitesse normale sur le résultat", "un effet fort (glitch, flash) seulement sur un moment fort, 0,2 à 0,5 s, deux ou trois fois par vidéo au plus", "relance visuelle toutes les 6 à 10 s (changement de cadre, encadré, flèche, compteur) quand la voix ne relance pas", "encadrés et flèches pointent ce qui compte (le bouton, la valeur) ; ils entrent avec l'action, sortent juste après", "la première image contient déjà le sujet (le logiciel, le résultat) et le texte d'accroche : pas de fond vide"]}
+}

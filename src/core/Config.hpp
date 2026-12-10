@@ -116,6 +116,14 @@ struct CompanionConfig {
     // Entraînement vidéo (YouTube, TikTok) : il étudie des vidéos de vannes / rage bait pendant ses séances.
     bool videoStudy = true;
     int videoStudyPerSession = 3;
+    // Studio TikTok : pendant l'auto-entraînement, il prépare ses propres vidéos (idée, script, voix) et les propose à
+    // Omnis Diffusion par le dossier partagé Vidéos\Omnis Diffusion\OMNIS ; il apprend des corrections et des vrais chiffres.
+    bool contentStudio = true;
+    int contentPerDay = 2;               // propositions par 24 h (1 à 6)
+    std::string contentVoice = "auto";   // "omnis", "moi" (prises « prends ma voix »), "auto" (ta voix pour les tutos et les techs)
+    bool contentWeb = true;              // recherche web en lecture seule pour ses idées, sans attendre « surfe cette nuit »
+    std::string contentBridge;           // dossier du pont ; vide = Vidéos\Omnis Diffusion\OMNIS
+    std::string diffusionExe;            // Omnis Diffusion.exe pour le bouton du lanceur ; vide = cherché tout seul
     std::vector<std::string> videoStudyQueries;  // vide = recherches par défaut // « prends ma place » : 60 min au plus (10 à 60)
     // En jeu : petit modèle sur CPU, chargé seulement si tu lui parles (VRAM laissée au jeu). Absent :
     // le modèle principal sur CPU (plus lent).
@@ -139,6 +147,7 @@ struct CompanionConfig {
     // --- Auto-entraînement (rapport §4.E) ---
     bool autoTraining = true;               // après 5 min d'inactivité, charge < 25 %
     int autoTrainingEveryMinutes = 120;     // au plus une session automatique par période
+    int atelierEveryMinutes = 15;           // Claude attend ma réponse (atelier) : courte séance « atelier » au plus aussi souvent
     int trainerMemoryLimitMb = 6144;        // plafond RAM du processus d'entraînement (Job Object)
     std::filesystem::path loraAdapter = L"assets/models/lora.gguf";  // appliqué s'il existe
 

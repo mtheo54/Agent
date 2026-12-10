@@ -1,0 +1,213 @@
+/* Omnis Diffusion — application Windows (Electron).
+   Le processus principal sert l'interface (web/), lit et écrit les fichiers, garde la clé API chiffrée,
+   appelle Claude et surveille le dossier des captures brutes. */
+const { app, BrowserWindow, Menu, ipcMain, dialog, protocol, net, safeStorage, Notification, shell } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+
+const WEB = path.join(__dirname, '..', 'web');
+const SET = () => path.join(app.getPath('userData'), 'reglages.json');
+const VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i;
+const MODEL = 'claude-opus-5-5';
+/* prix par million de jetons (entrée, sortie), pour estimer ce que coûte Claude ; à revérifier sur la page des prix d'Anthropic */
+const PRIX = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] };
+const modele = () => { const m = readSet().modele; return PRIX[m] ? m : MODEL; };
+/* coût estimé du mois en cours (les recherches web sont comptées à part : elles sont facturées en plus des jetons) */
+function compter(m, u) {
+  if (!u) return; const s = readSet(), mois = new Date().toISOString().slice(0, 7), [pi, po] = PRIX[m] || PRIX[MODEL];
+  const c = s.cout && s.cout.mois === mois ? s.cout : { mois, usd: 0, appels: 0, recherches: 0 };
+  const entree = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.05;
+  c.usd += (entree * pi + (u.output_tokens || 0) * po) / 1e6; c.appels++; c.recherches += (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
+  s.cout = c; writeSet(s);
+}
+const YT = require('./youtube.cjs');
+const TT = require('./tiktok.cjs');
+const PONT = require('./pont.cjs');
+const TOURNAGE = require('./tournage.cjs');
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
+
+/* ---------- réglages (la clé est chiffrée par Windows via safeStorage) ---------- */
+function readSet() { try { return JSON.parse(fs.readFileSync(SET(), 'utf8')); } catch { return {}; } }
+const enc = v => safeStorage.encryptString(v).toString('base64'), dec = v => safeStorage.decryptString(Buffer.from(v, 'base64'));
+function writeSet(s) { fs.mkdirSync(path.dirname(SET()), { recursive: true }); fs.writeFileSync(SET(), JSON.stringify(s, null, 1)); }
+function apiKey() {
+  const s = readSet();
+  if (s.key && safeStorage.isEncryptionAvailable()) { try { return { key: safeStorage.decryptString(Buffer.from(s.key, 'base64')), src: 'chiffrée sur ce PC' }; } catch { } }
+  if (process.env.ANTHROPIC_API_KEY) return { key: process.env.ANTHROPIC_API_KEY, src: 'variable ANTHROPIC_API_KEY' };
+  return { key: null, src: null };
+}
+
+/* ---------- Claude ---------- */
+let Anthropic = null;
+function client() {
+  if (!Anthropic) { const m = require('@anthropic-ai/sdk'); Anthropic = m.default || m.Anthropic || m; }
+  const { key } = apiKey();
+  /* sans clé enregistrée, le client lit la connexion « ant auth login » si elle existe */
+  return key ? new Anthropic({ apiKey: key }) : new Anthropic();
+}
+/* Vérification des faits sur le web (recherche côté Anthropic), en texte libre : la réponse structurée vient ensuite,
+   dans un second appel (les citations de la recherche ne se combinent pas avec une sortie JSON imposée). */
+async function research(c, prompt) {
+  const messages = [{ role: 'user', content: prompt }];
+  for (let i = 0; i < 4; i++) {
+    const m = modele(), msg = await c.messages.stream({ model: m, max_tokens: 6000, messages, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }], output_config: { effort: 'medium' } }).finalMessage();
+    compter(m, msg.usage);
+    if (msg.stop_reason !== 'pause_turn') return msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+    messages.push({ role: 'assistant', content: msg.content }); /* la recherche a été mise en pause : on la laisse reprendre */
+  }
+  return '';
+}
+async function askClaude({ prompt, images = [], schema = null, web = null }) {
+  let c; try { c = client(); } catch (e) { return { error: 'Aucune clé API Claude', code: 'no_key' }; }
+  const content = [...images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: prompt }];
+  try {
+    if (web) { const notes = await research(c, web).catch(e => { console.warn('recherche web', e.message); return ''; }); content[content.length - 1].text += `\n\n[Vérifications faites sur le web]\n${notes || 'aucune (recherche indisponible) : signale ce qui n\'a pas pu être vérifié.'}`; }
+    const params = { model: modele(), max_tokens: 16000, messages: [{ role: 'user', content }], output_config: { effort: 'medium' } };
+    if (schema) params.output_config.format = { type: 'json_schema', schema };
+    const msg = await c.messages.stream(params).finalMessage();
+    compter(params.model, msg.usage);
+    if (msg.stop_reason === 'refusal') return { error: 'Claude a refusé cette demande', code: 'refusal' };
+    const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+    if (!schema) return { text };
+    try { return { plan: JSON.parse(text) }; } catch { return { error: 'Réponse illisible', code: 'parse' }; }
+  } catch (e) {
+    const st = e && e.status;
+    if (!st && /authentication|api.?key|credentials/i.test(String(e && e.message))) return { error: 'Aucune clé API Claude', code: 'no_key' };
+    return { error: st === 401 ? 'Clé API refusée' : st === 429 ? 'Trop de demandes' : st === 529 ? 'Claude est surchargé' : (e && e.message) || String(e), code: st === 401 ? 'no_key' : st === 429 ? 'rate_limited' : 'api' };
+  }
+}
+
+/* ---------- dossier surveillé ---------- */
+let watcher = null; const seen = new Set();
+function startWatch(win) {
+  if (watcher) { watcher.close(); watcher = null; }
+  const s = readSet(); if (!s.watch || !s.auto || !fs.existsSync(s.watch)) return;
+  (s.done || []).forEach(f => seen.add(f));
+  fs.readdirSync(s.watch).forEach(f => { if (VIDEO.test(f)) seen.add(f); }); /* seules les nouvelles captures sont montées */
+  watcher = fs.watch(s.watch, (ev, f) => {
+    if (!f || !VIDEO.test(f) || seen.has(f)) return; const full = path.join(s.watch, f);
+    /* attendre que l'enregistrement soit terminé (taille stable pendant 3 s) */
+    let last = -1, stable = 0;
+    const poll = setInterval(() => {
+      let size; try { size = fs.statSync(full).size; } catch { clearInterval(poll); return; }
+      if (size === last && size > 0) { if (++stable >= 3) { clearInterval(poll); if (seen.has(f)) return; seen.add(f); const cur = readSet(); cur.done = [...(cur.done || []), f].slice(-500); writeSet(cur); win.webContents.send('capture', { path: full, name: f, data: fs.readFileSync(full).buffer }); } }
+      else { stable = 0; last = size; }
+    }, 1000);
+  });
+}
+/* captures brutes du dossier surveillé, pour préparer les vidéos à l'avance */
+function listCaptures() { const s = readSet(); if (!s.watch || !fs.existsSync(s.watch)) return []; return fs.readdirSync(s.watch).filter(f => VIDEO.test(f)).map(f => { const p = path.join(s.watch, f), st = fs.statSync(p); return { name: f, path: p, size: st.size, at: st.mtimeMs }; }).sort((a, b) => b.at - a.at); }
+const ACCS = ['abrasion', 'omnis', 'perso'];
+/* ancienne connexion unique → compte ABRASION (les pubs des plugins) */
+function migrateYt(s) { const y = s.yt; if (y && y.refresh) { y.accounts = y.accounts || {}; if (!y.accounts.abrasion) y.accounts.abrasion = { refresh: y.refresh, channel: y.channel || null }; delete y.refresh; delete y.channel; } return s; }
+function ttPublic(s) { const t = s.tt || {}, acc = t.accounts || {}; return { clientKey: t.clientKey || '', hasSecret: !!t.secret, auto: t.auto !== false, mode: t.mode === 'direct' ? 'direct' : 'brouillon', privacy: t.privacy || '', accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].user || { title: 'compte connecté' } : null])) }; }
+function exportDir() { const s = readSet(); const d = s.watch ? path.join(s.watch, 'Montages') : path.join(app.getPath('videos'), 'Omnis Diffusion'); fs.mkdirSync(d, { recursive: true }); return d; }
+const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+
+/* ---------- fenêtre ---------- */
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1600, height: 1000, minWidth: 1100, minHeight: 700, backgroundColor: '#111214', title: 'Omnis Diffusion', show: false,
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: false, nodeIntegration: false, backgroundThrottling: false }
+  });
+  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  win.loadURL('app://omnis/index.html#montage');
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  const send = a => () => win.webContents.send('menu', a);
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'Fichier', submenu: [{ label: 'Ouvrir un projet…', accelerator: 'CmdOrCtrl+O', click: send('open') }, { label: 'Enregistrer le projet', accelerator: 'CmdOrCtrl+S', click: send('save') }, { type: 'separator' }, { label: 'Exporter la vidéo…', accelerator: 'CmdOrCtrl+E', click: send('export') }, { type: 'separator' }, { label: 'Réglages…', accelerator: 'CmdOrCtrl+,', click: send('settings') }, { label: 'Ouvrir le dossier des montages', click: () => shell.openPath(exportDir()) }, { type: 'separator' }, { role: 'quit', label: 'Quitter' }] },
+    { label: 'Édition', submenu: [{ label: 'Annuler', accelerator: 'CmdOrCtrl+Z', click: send('undo') }, { label: 'Rétablir', accelerator: 'CmdOrCtrl+Y', click: send('redo') }, { type: 'separator' }, { role: 'cut', label: 'Couper' }, { role: 'copy', label: 'Copier' }, { role: 'paste', label: 'Coller' }, { role: 'selectAll', label: 'Tout sélectionner' }] },
+    { label: 'Affichage', submenu: [{ role: 'reload', label: 'Recharger' }, { role: 'toggleDevTools', label: 'Outils de développement' }, { type: 'separator' }, { role: 'resetZoom', label: 'Taille réelle' }, { role: 'zoomIn', label: 'Zoom avant' }, { role: 'zoomOut', label: 'Zoom arrière' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Plein écran' }] }
+  ]));
+  win.webContents.on('did-finish-load', () => startWatch(win));
+  return win;
+}
+
+app.whenReady().then(() => {
+  protocol.handle('app', req => {
+    const p = decodeURIComponent(new URL(req.url).pathname), f = path.normalize(path.join(WEB, p));
+    if (!f.startsWith(WEB)) return new Response('interdit', { status: 403 });
+    return net.fetch(pathToFileURL(f).toString());
+  });
+  const win = createWindow();
+
+  ipcMain.handle('claude', (_e, req) => askClaude(req));
+  ipcMain.handle('readFile', (_e, p) => toAB(fs.readFileSync(p)));
+  ipcMain.handle('saveFile', async (_e, { name, data }) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(exportDir(), name), filters: [{ name: 'Vidéo', extensions: [path.extname(name).slice(1) || 'mp4'] }] });
+    if (r.canceled || !r.filePath) return null; fs.writeFileSync(r.filePath, Buffer.from(data)); return r.filePath;
+  });
+  ipcMain.handle('saveExport', (_e, { name, data }) => { let f = path.join(exportDir(), name), i = 2; while (fs.existsSync(f)) f = path.join(exportDir(), name.replace(/(\.\w+)$/, ` (${i++})$1`)); fs.writeFileSync(f, Buffer.from(data)); return f; });
+  ipcMain.handle('saveProject', async (_e, { name, json }) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: (name || 'montage').replace(/[\\/:*?"<>|]+/g, '') + '.omnis', filters: [{ name: 'Projet Omnis Diffusion', extensions: ['omnis'] }] });
+    if (r.canceled || !r.filePath) return null; fs.writeFileSync(r.filePath, json); return r.filePath;
+  });
+  ipcMain.handle('openProject', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Projet Omnis Diffusion', extensions: ['omnis'] }] });
+    if (r.canceled || !r.filePaths[0]) return null; const json = fs.readFileSync(r.filePaths[0], 'utf8'), p = JSON.parse(json), files = {};
+    for (const m of p.media || []) if (m.path && fs.existsSync(m.path)) files[m.id] = toAB(fs.readFileSync(m.path));
+    return { json, files };
+  });
+  ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' } }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage }) => {
+    const s = migrateYt(readSet());
+    if (mo !== undefined && PRIX[mo]) s.modele = mo;
+    if (tournage) { s.tournageApps = (tournage.apps || []).map(String).filter(Boolean).slice(0, 30); s.midiPort = String(tournage.midi || '').slice(0, 60); }
+    if (prep !== undefined) s.prep = !!prep; if (ahead !== undefined) s.ahead = Math.max(2, Math.min(14, +ahead || 2));
+    if (login !== undefined) app.setLoginItemSettings({ openAtLogin: !!login });
+    if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
+    s.watch = watch; s.auto = !!auto;
+    if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
+    if (tt) { s.tt = s.tt || {}; if (tt.clientKey !== undefined && tt.clientKey !== s.tt.clientKey) { s.tt.clientKey = tt.clientKey; delete s.tt.accounts; } if (tt.secret) s.tt.secret = enc(tt.secret); if (tt.auto !== undefined) s.tt.auto = !!tt.auto; if (tt.mode !== undefined) s.tt.mode = tt.mode === 'direct' ? 'direct' : 'brouillon'; if (tt.privacy !== undefined) s.tt.privacy = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'].includes(tt.privacy) ? tt.privacy : ''; }
+    writeSet(s); startWatch(win); return true;
+  });
+  /* YouTube : les secrets restent chiffrés dans les réglages, la page ne les voit jamais */
+  const NAMES = { abrasion: 'ABRASION', omnis: 'OMNIS', perso: 'perso' };
+  const ytCred = acc => { const y = migrateYt(readSet()).yt || {}, a = (y.accounts || {})[acc || 'abrasion']; if (!y.clientId || !a || !a.refresh) throw Object.assign(new Error(`La chaîne YouTube du compte ${NAMES[acc] || acc} n'est pas connectée`), { code: 'auth' }); return { clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '', refresh: dec(a.refresh) }; };
+  const wrap = f => async (_e, a) => { try { return { ok: await f(a) }; } catch (e) { return { error: e.message || String(e), code: e.code || 'api' }; } };
+  ipcMain.handle('ytConnect', wrap(async acc => { if (!ACCS.includes(acc)) throw new Error('Compte inconnu'); const s = migrateYt(readSet()), y = s.yt || {}; if (!y.clientId) throw new Error('Renseigne d\'abord l\'identifiant client OAuth'); const r = await YT.connect({ clientId: y.clientId, clientSecret: y.secret ? dec(y.secret) : '' });
+    const other = Object.entries(y.accounts || {}).find(([k, v]) => k !== acc && v.channel && r.channel && v.channel.id === r.channel.id); if (other) throw new Error(`Cette chaîne est déjà reliée au compte ${NAMES[other[0]]} : choisis une autre chaîne Google`);
+    y.accounts = y.accounts || {}; y.accounts[acc] = { refresh: enc(r.refresh), channel: r.channel }; s.yt = y; writeSet(s); return r.channel; }));
+  ipcMain.handle('ytDisconnect', wrap(async acc => { const s = migrateYt(readSet()); if (s.yt && s.yt.accounts) delete s.yt.accounts[acc]; writeSet(s); return true; }));
+  ipcMain.handle('ytUpload', wrap(async o => { const y = readSet().yt || {}; return YT.upload(ytCred(o.acc), { privacy: y.privacy || 'private', ...o }); }));
+  ipcMain.handle('ytComments', wrap(acc => YT.comments(ytCred(acc))));
+  ipcMain.handle('ytReply', wrap(o => YT.reply(ytCred(o.acc), o)));
+  ipcMain.handle('ytStats', wrap(acc => YT.stats(ytCred(acc))));
+  ipcMain.handle('ytUpdate', wrap(o => YT.update(ytCred(o.acc), o)));
+  /* TikTok : brouillons et chiffres ; le jeton de rafraîchissement change à chaque usage, il est réenregistré chiffré */
+  const ttCred = acc => { const t = readSet().tt || {}, a = (t.accounts || {})[acc || 'omnis']; if (!t.clientKey || !a || !a.refresh) throw Object.assign(new Error(`Le compte TikTok ${NAMES[acc] || acc} n'est pas connecté`), { code: 'auth' });
+    return { clientKey: t.clientKey, clientSecret: t.secret ? dec(t.secret) : '', refresh: dec(a.refresh), onRefresh: r => { const s = readSet(); if (s.tt && s.tt.accounts && s.tt.accounts[acc]) { s.tt.accounts[acc].refresh = enc(r); writeSet(s); } } }; };
+  ipcMain.handle('ttConnect', wrap(async acc => { if (!ACCS.includes(acc)) throw new Error('Compte inconnu'); const s = readSet(), t = s.tt || {}; if (!t.clientKey || !t.secret) throw new Error('Renseigne d\'abord la clé client et le secret de ton appli TikTok');
+    const r = await TT.connect({ clientKey: t.clientKey, clientSecret: dec(t.secret) });
+    const other = Object.entries(t.accounts || {}).find(([k, v]) => k !== acc && v.user && r.user && v.user.id === r.user.id); if (other) throw new Error(`Ce compte TikTok est déjà relié à ${NAMES[other[0]]}`);
+    t.accounts = t.accounts || {}; t.accounts[acc] = { refresh: enc(r.refresh), user: r.user, scopes: r.scopes }; s.tt = t; writeSet(s); return r.user; }));
+  ipcMain.handle('ttDisconnect', wrap(async acc => { const s = readSet(); if (s.tt && s.tt.accounts) delete s.tt.accounts[acc]; writeSet(s); return true; }));
+  ipcMain.handle('ttUpload', wrap(o => TT.upload(ttCred(o.acc), o)));
+  ipcMain.handle('ttPost', wrap(o => { const t = readSet().tt || {}; return TT.post(ttCred(o.acc), { ...o, privacy: t.privacy }); }));
+  ipcMain.handle('ttInfo', wrap(acc => TT.creatorInfo(ttCred(acc))));
+  ipcMain.handle('ttStatus', wrap(o => TT.status(ttCred(o.acc), o.publishId)));
+  ipcMain.handle('ttStats', wrap(acc => TT.stats(ttCred(acc))));
+  /* pont avec OMNIS */
+  PONT.init(app.getPath('videos'), readSet().pont || null);
+  PONT.watch(id => win.webContents.send('pont', id));
+  ipcMain.handle('pontList', wrap(() => PONT.list()));
+  ipcMain.handle('pontRetour', wrap(o => PONT.retour(o.id, o.data)));
+  ipcMain.handle('pontDemande', wrap(async t => PONT.demande(t)));
+  ipcMain.handle('pontLabo', wrap(async () => PONT.labo()));
+  ipcMain.handle('pontAtelier', wrap(async o => PONT.atelier(o.id, o.data)));
+  ipcMain.handle('pontPlanche', wrap(async o => PONT.planche(o.id, o.data)));
+  ipcMain.handle('pontVeille', wrap(async () => PONT.veille()));
+  ipcMain.handle('pontBilans', wrap(async () => PONT.bilans()));
+  ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
+  ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
+  ipcMain.handle('listCaptures', () => listCaptures());
+  /* tournage d'OMNIS sur le PC : une fenêtre de logiciel autorisé, jamais le bureau (voir electron/tournage.cjs) */
+  TOURNAGE.setup({ win, ipcMain, readSet, tournageDir: () => { const s = readSet(); return path.join(s.watch || path.join(app.getPath('videos'), 'Omnis Diffusion'), 'Tournages'); } });
+  ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
+});
+app.on('will-quit', () => { try { require('electron').globalShortcut.unregisterAll(); } catch { } });
+app.on('window-all-closed', () => app.quit());

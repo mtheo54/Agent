@@ -165,6 +165,10 @@ endif()
 # ----------------------------------------------------------------------------
 # Exécutable
 # ----------------------------------------------------------------------------
+# Icône de l'exe (assets/omnis.ico, refaite par tools/icon/make_icon.py).
+set(OMNIS_ICON "${CMAKE_SOURCE_DIR}/assets/omnis.ico")
+configure_file(src/app.rc.in ${CMAKE_BINARY_DIR}/app.rc @ONLY)
+
 add_executable(CompanionAI WIN32
     src/main.cpp
     src/audio/OmnisAnalyzer.cpp
@@ -184,6 +188,7 @@ add_executable(CompanionAI WIN32
     src/core/GamePerfMonitor.cpp
     src/modules/GameCoach.cpp
     src/modules/ScreenCapture.cpp
+    src/modules/ContentStudio.cpp
     src/modules/SelfTrainer.cpp
     src/modules/SystemControl.cpp
     src/modules/Soundboard.cpp
@@ -213,6 +218,11 @@ add_executable(CompanionAI WIN32
     src/render/StudioBoard.cpp
     src/ui/ConfigView.cpp
     src/ui/ConfigWindow.cpp
+    src/ui/AbrasionPaint.cpp
+    src/ui/LauncherView.cpp
+    src/ui/LauncherWindow.cpp
+    src/ui/TrayIcon.cpp
+    ${CMAKE_BINARY_DIR}/app.rc
 )
 
 target_include_directories(CompanionAI PRIVATE src)
@@ -250,7 +260,7 @@ target_link_libraries(CompanionAI PRIVATE
     nlohmann_json::nlohmann_json
     sqlite3
     d3d11 dxgi dcomp d2d1 dwrite
-    ole32 oleaut32 uuid avrt pdh shell32 user32 windowscodecs winhttp advapi32
+    ole32 oleaut32 uuid avrt pdh shell32 user32 gdi32 windowscodecs winhttp advapi32
     mfplat mfreadwrite mfuuid bcrypt
     $<$<BOOL:${COMPANION_WITH_LLAMA}>:llama>
     $<$<BOOL:${COMPANION_WITH_LLAMA}>:mtmd>

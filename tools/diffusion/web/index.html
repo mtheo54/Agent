@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omnis Diffusion</title>
+<link href="css/fonts.css" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header><div class="wrap"><div class="brand"><span class="dot"></span>Omnis Diffusion</div>
+<nav><a href="#conduite">Conduite</a><a href="#montage">Montage</a><a href="#selection">Sélection</a><a href="#modeles">Modèles</a><a href="#commentaires">Commentaires</a><a href="#bilan">Bilan</a><a href="#comptes">Comptes</a></nav></div></header>
+
+<section class="band" id="conduite"><div class="wrap">
+<div class="top">
+<div><h1 id="rdTitle">Conduite</h1>
+<p class="lede">Trois comptes séparés. ABRASION et OMNIS : Claude monte, exporte et programme chaque vidéo au moins 2 jours avant sa sortie, en tenant compte du bilan des commentaires et des statistiques. Perso : tes idées, tu publies ; Claude s'occupe des commentaires et de la visibilité.</p></div>
+<div class="figs" id="figs"></div>
+</div>
+<div class="bar"><button class="pri" id="prepAll">Préparer les prochains jours</button><button id="gen">Recalculer les créneaux à préparer</button><button id="pauseAll">Tout mettre en pause</button><label class="sw">Avance minimale <input type="number" id="ahead" min="2" max="14" step="1" style="width:4.2em"> jours</label><span class="sp"></span><button class="sm" id="wkPrev" aria-label="Semaine précédente">‹</button><button class="sm" id="wkNext" aria-label="Semaine suivante">›</button></div>
+<div class="scroll"><div class="rd" id="rd"></div></div>
+<div class="det" id="det" hidden></div>
+<h3 style="margin-top:26px">Produits mis en avant</h3>
+<p class="note">Fiches tirées des pubs RAW 2 et du site ABRASION. Claude s'en sert pour les textes (il n'invente aucune autre caractéristique), le carton de fin et les réponses aux commentaires.</p>
+<div class="prods" id="prods"></div>
+</div></section>
+
+<section class="nleband" id="montage"><div class="wrap">
+<div class="mhead"><div><h2 id="edTitle">Montage</h2>
+<p class="lede">Importe ta capture brute : Claude choisit les meilleurs passages, coupe les blancs, pose l'accroche, les sous-titres, la 3D, les effets, le badge produit et l'écran final, selon le modèle gagnant et le style de tes pubs. Tu retouches ensuite comme dans un logiciel de montage : images clés, vrais modèles 3D, export MP4 image par image.</p></div></div>
+<div class="nle" id="ed">
+<div class="ntop">
+<div class="seg nat" role="group" aria-label="Projet" id="projBtns"><button class="ib" id="bOpen" title="Ouvrir un projet (Ctrl+O)" aria-label="Ouvrir un projet"></button><button class="ib" id="bSave" title="Enregistrer le projet (Ctrl+S)" aria-label="Enregistrer le projet"></button></div>
+<input id="pName" class="pname" aria-label="Nom du montage" value="Montage sans titre">
+<div class="seg" role="group" aria-label="Format"><button data-r="9:16" aria-pressed="true">9:16</button><button data-r="1:1" aria-pressed="false">1:1</button><button data-r="16:9" aria-pressed="false">16:9</button></div>
+<span class="sp"></span>
+<span class="eng" id="engine"></span>
+<button class="ib" id="bUndo" title="Annuler (Ctrl+Z)" aria-label="Annuler"></button><button class="ib" id="bRedo" title="Rétablir (Ctrl+Y)" aria-label="Rétablir"></button>
+<button class="ib" id="bSet" title="Réglages de l'application" aria-label="Réglages" hidden></button>
+<button class="nb ai" id="aiOpen"></button>
+<button class="nb pri" id="bExport"></button>
+</div>
+<div class="nleft">
+<div class="tabs" role="tablist"><button role="tab" data-tab="pMedia" aria-selected="true">Médias</button><button role="tab" data-tab="p3d" aria-selected="false">3D</button><button role="tab" data-tab="pEl" aria-selected="false">Éléments</button><button role="tab" data-tab="pAi" aria-selected="false">Claude</button></div>
+<div class="pane" id="pMedia">
+<label class="drop" id="drop" for="file">Glisse tes captures, sons, images ou modèles 3D<br><span>ou clique pour choisir</span><input type="file" id="file" multiple accept="video/*,image/*,audio/*,.glb,.gltf,.obj,.fbx,.stl,.ply,.usdz,.hdr" hidden></label>
+<div class="grid" id="bin"></div>
+</div>
+<div class="pane" id="p3d" hidden>
+<div class="rec" id="rec3"></div>
+<label class="drop sm" id="drop3" for="file3">Importe un vrai modèle 3D<br><span>GLB, GLTF, FBX, OBJ, STL, PLY, USDZ · ou une HDRI (.hdr) pour l'éclairage</span><input type="file" id="file3" multiple accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.usdz,.hdr" hidden></label>
+<div class="lib" id="lib3"></div>
+<details class="ph" id="phBox"><summary>Bibliothèque en ligne <small>Poly Haven · CC0, libre même en pub</small></summary>
+<div class="phc"><div class="seg" role="group" aria-label="Type"><button data-ph="models" aria-pressed="true">Modèles</button><button data-ph="hdris" aria-pressed="false">HDRI</button></div>
+<input id="phQ" type="search" placeholder="Chercher : chaise, lampe, rocher, studio…" aria-label="Chercher un modèle"><select id="phCat" aria-label="Catégorie"><option value="">Toutes les catégories</option></select></div>
+<div class="phr" id="phRes"></div><p class="note" id="phSt"></p></details>
+<div class="els" id="els3"></div>
+<p class="note">Astuce : un modèle exporté de Blender en GLB garde ses matières et ses animations. Les modèles sont recentrés et mis à l'échelle tout seuls.</p>
+</div>
+<div class="pane" id="pEl" hidden><div class="rec" id="recEl"></div><div class="els" id="els"></div></div>
+<div class="pane" id="pAi" hidden>
+<div class="aif">
+<label>Produit<select id="aiProd"></select></label>
+<label>Modèle gagnant<select id="aiTpl"></select></label>
+<label>Durée visée<select id="aiDur"><option value="15">15 s</option><option value="25" selected>25 s</option><option value="35">35 s</option><option value="60">60 s</option></select></label>
+<div class="lab">Rushes à utiliser</div><div id="aiRush" class="rush"></div>
+<label>Style de tes pubs<textarea id="aiStyle" rows="5"></textarea></label>
+<button class="nb" id="refBtn">Apprendre le style d'une pub existante</button><input type="file" id="refFile" accept="video/*" hidden>
+<label>Consigne pour ce montage<textarea id="aiNote" rows="2" placeholder="Ex. : insiste sur le passage à 0:12, mets le logo 3D au début"></textarea></label>
+<button class="nb ai big" id="aiGo"></button>
+<div class="aist" id="aiSt" role="status"></div>
+</div></div>
+</div>
+<div class="nview">
+<div class="vw" id="vw"><canvas id="cv" width="1080" height="1920"></canvas><div class="rend" id="rend" hidden><b id="rendPc">0 %</b><div class="bar"><i id="rendBar"></i></div><span id="rendSt">Rendu image par image</span><button class="nb" id="rendStop">Annuler</button></div></div>
+<div class="tp">
+<button class="ib" id="tStart" aria-label="Début"></button><button class="ib" id="tPrev" aria-label="Image précédente"></button><button class="ib play" id="play" aria-label="Lecture"></button><button class="ib" id="tNext" aria-label="Image suivante"></button><button class="ib" id="tEnd" aria-label="Fin"></button>
+<span class="tc"><b id="tc">00:00:00:00</b> / <span id="td">00:00:00:00</span></span>
+<span class="vhint" id="vhint">Glisse pour déplacer · Maj+glisse pour tourner · molette pour l'échelle</span>
+<div class="seg" role="group" aria-label="Qualité de l'aperçu"><button data-q="1" aria-pressed="true" title="Aperçu pleine résolution">Plein</button><button data-q="0.5" aria-pressed="false" title="Aperçu allégé, plus fluide (l'export reste en pleine résolution)">½</button></div>
+<button class="ib" id="safe" aria-pressed="false" title="Zones de l'interface TikTok / Shorts" aria-label="Zones de sécurité"></button>
+</div>
+</div>
+<div class="nins" id="ins"></div>
+<div class="ntl">
+<div class="tlbar">
+<div class="seg tools" role="group" aria-label="Outil"><button class="ib" id="toolSel" aria-pressed="true" title="Sélection (V)" aria-label="Sélection"></button><button class="ib" id="toolBlade" aria-pressed="false" title="Lame (C)" aria-label="Lame"></button></div>
+<button class="ib" id="snapT" aria-pressed="true" title="Magnétisme (N)" aria-label="Magnétisme"></button>
+<button class="ib" id="bSplit" title="Couper au curseur (S)" aria-label="Couper au curseur"></button>
+<button class="ib" id="bDel" title="Supprimer (Suppr, Maj+Suppr pour refermer le trou)" aria-label="Supprimer"></button>
+<span class="sp"></span>
+<span class="hint" id="edMsg" role="status"></span>
+<span class="sp"></span>
+<button class="ib" id="zOut" aria-label="Dézoomer">−</button><input type="range" id="zoom" min="10" max="320" value="60" aria-label="Zoom de la timeline"><button class="ib" id="zIn" aria-label="Zoomer">+</button>
+</div>
+<div class="tlw">
+<div class="ths" id="ths"></div>
+<div class="tls" id="tls"><div class="tli" id="tli"><div class="ruler" id="ruler"></div><div class="trk" data-t="x"></div><div class="trk" data-t="t"></div><div class="trk" data-t="e"></div><div class="trk" data-t="d"></div><div class="trk" data-t="v"></div><div class="trk" data-t="m"></div><div class="ph1" id="ph"></div></div></div>
+</div>
+</div>
+</div>
+<p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper · <kbd>K</kbd> image clé sur la position · <kbd>J</kbd> <kbd>L</kbd> image clé précédente / suivante · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> refermer le trou · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliquer · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler</p>
+<div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><select id="dlgAcc" hidden aria-label="Chaîne"></select><button class="nb" id="dlgYt" hidden>Publier sur YouTube</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
+<div class="dlg" id="setDlg" hidden><div class="dlgb scroll-y"><h3>Réglages de l'application</h3>
+<label class="fl">Clé API Claude<input type="password" id="setKey" placeholder="sk-ant-… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>
+<p class="note" id="setKeySt"></p>
+<label class="fl">Dossier surveillé (captures brutes)<span class="row"><input id="setWatch" readonly placeholder="Aucun"><button class="nb" id="setPick">Choisir…</button></span></label>
+<label class="chk"><input type="checkbox" id="setAuto"> Monter automatiquement chaque nouvelle capture avec Claude, l'exporter dans « Montages » et la placer sur le prochain créneau libre</label>
+<h4>YouTube</h4>
+<p class="note">Crée dans Google Cloud un identifiant OAuth de type « Application de bureau » (API YouTube Data v3 activée), puis colle-le ici. Le secret et la connexion sont chiffrés sur ce PC.</p>
+<label class="fl">Identifiant client OAuth<input id="ytId" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></label>
+<label class="fl">Secret client<input type="password" id="ytSecret" placeholder="laisser vide pour garder celui enregistré" autocomplete="off"></label>
+<div class="ytaccs"><span class="row"><b>ABRASION</b><button class="nb" data-ytc="abrasion">Connecter</button><span class="note" data-yts="abrasion"></span></span>
+<span class="row"><b>OMNIS</b><button class="nb" data-ytc="omnis">Connecter</button><span class="note" data-yts="omnis"></span></span>
+<span class="row"><b>Perso</b><button class="nb" data-ytc="perso">Connecter</button><span class="note" data-yts="perso"></span></span></div>
+<p class="note">À chaque connexion, choisis dans Google la chaîne du compte concerné : une chaîne ne peut être reliée qu'à un seul compte.</p>
+<label class="fl">Visibilité des envois<select id="ytPriv"><option value="private">Privée (tu valides toi-même)</option><option value="unlisted">Non répertoriée</option><option value="public">Publique</option></select></label>
+<label class="chk"><input type="checkbox" id="ytAuto"> Programmer sur YouTube les vidéos préparées pour ABRASION et OMNIS, à l'heure de leur créneau (jamais sur ton compte perso)</label>
+<h4>TikTok (compte OMNIS)</h4>
+<p class="note">Crée une appli sur developers.tiktok.com (Login Kit pour ordinateur, Content Posting API, autorisations user.info.basic, video.upload, video.list ; adresse de retour http://127.0.0.1:*/callback/). Les vidéos arrivent dans les BROUILLONS TikTok : tu reçois une notification et tu touches « Publier », avec l'étiquette « contenu généré par IA ».</p>
+<label class="fl">Client key<input id="ttKey" autocomplete="off"></label>
+<label class="fl">Client secret<input type="password" id="ttSecret" placeholder="laisser vide pour garder celui enregistré" autocomplete="off"></label>
+<div class="ytaccs"><span class="row"><b>OMNIS</b><button class="nb" data-ttc="omnis">Connecter</button><span class="note" data-tts="omnis"></span></span></div>
+<label class="chk"><input type="checkbox" id="ttAuto"> Envoyer sur TikTok les vidéos d'OMNIS montées, à l'heure de leur créneau</label>
+<label class="fl">Comment<select id="ttMode"><option value="brouillon">Brouillon (tu publies depuis l'appli TikTok)</option><option value="direct">Publication directe, étiquetée « générée par IA »</option></select></label>
+<label class="fl">Visibilité des publications directes<select id="ttPriv"><option value="">— à choisir —</option><option value="PUBLIC_TO_EVERYONE">Tout le monde</option><option value="FOLLOWER_OF_CREATOR">Abonnés</option><option value="MUTUAL_FOLLOW_FRIENDS">Amis</option><option value="SELF_ONLY">Moi seulement</option></select></label>
+<p class="note">Tant que ton appli TikTok n'a pas passé l'audit, TikTok n'autorise que « Moi seulement » : avec un autre choix, la vidéo part en brouillon à la place. Après l'audit, « Tout le monde » marche.</p>
+<h4>Préparation à l'avance</h4>
+<label class="chk"><input type="checkbox" id="setPrep"> Préparer tout seul les vidéos des comptes ABRASION et OMNIS (vérifié à l'ouverture puis toutes les heures)</label>
+<label class="fl">Avance minimale (jours)<input type="number" id="setAhead" min="2" max="14" step="1"></label>
+<label class="chk"><input type="checkbox" id="setLogin"> Ouvrir Omnis Diffusion au démarrage de Windows, pour que la préparation et le bilan quotidien tournent sans y penser</label>
+<h4>Claude (et ce qu'il coûte)</h4>
+<label class="fl">Modèle<select id="setModele"><option value="claude-opus-5-5">Claude Opus 5.5 : le meilleur juge (4 $ / 20 $ par million de jetons)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 : deux fois moins cher (2 $ / 10 $)</option></select></label>
+<p class="note" id="setCout">L'API Claude se paie à l'usage, à part de l'abonnement Claude Pro ou Max (un abonnement ne donne pas d'accès à l'API).</p>
+<h4>Tournage sur ton PC</h4>
+<p class="note">OMNIS ne filme qu'une fenêtre d'un logiciel de cette liste, jamais le bureau ni ton fond d'écran, et jamais une messagerie (Discord, WhatsApp…) ni l'explorateur, même si tu les ajoutes. Échap arrête tout.</p>
+<label class="fl">Logiciels qu'il peut filmer (séparés par des virgules ; vide = la liste par défaut)<input id="setApps" placeholder="FL Studio, Ableton, After Effects, Blender…"></label>
+<label class="fl">Port MIDI pour jouer des notes (ex. « loopMIDI Port » ; vide = le premier port virtuel trouvé)<input id="setMidi" placeholder="loopMIDI Port"></label>
+<div class="acts"><button class="nb pri" id="setOk">Enregistrer</button><button class="nb" id="setClose">Fermer</button></div></div></div>
+</div></section>
+
+<section class="band alt" id="selection"><div class="wrap">
+<h2 id="selTitle">Ce qui garde l'attention</h2>
+<p class="note" id="selSrc"></p>
+<p class="lede">Chaque point est une vidéo. Une vidéo devient un modèle quand elle dépasse les trois seuils : son schéma, sa direction artistique et sa formule de titre sont réutilisés.</p>
+<div class="sel">
+<div class="fig" id="chart"><svg id="sv" role="img" aria-label="Rétention selon le taux d'interaction"></svg></div>
+<div class="ctl">
+<div class="rg"><label for="rRet">Rétention moyenne minimale <output id="oRet"></output></label><input type="range" id="rRet" min="20" max="80" step="1"><small>Part de la vidéo regardée en moyenne.</small></div>
+<div class="rg"><label for="rInt">Interactions minimales <output id="oInt"></output></label><input type="range" id="rInt" min="1" max="15" step="0.5"><small>(J'aime + commentaires + partages) ÷ vues.</small></div>
+<div class="rg"><label for="rN">Vues avant de juger <output id="oN"></output></label><input type="range" id="rN" min="200" max="10000" step="100"><small>En dessous, la vidéo est trop jeune pour compter.</small></div>
+<div class="rule" id="ruleTxt"></div>
+<button id="resetR">Revenir aux seuils conseillés</button>
+</div></div>
+<div class="scroll" style="margin-top:22px"><table class="stack"><thead><tr><th>Vidéo</th><th>Compte</th><th class="n">Vues</th><th class="n">Rétention</th><th class="n">Interactions</th><th>Verdict</th></tr></thead><tbody id="tb"></tbody></table></div>
+</div></section>
+
+<section class="band" id="modeles"><div class="wrap">
+<h2 id="mdlTitle">Modèles gagnants</h2>
+<p class="lede">Ce que la conduite et le montage réutilisent. Le schéma et la direction artistique restent fixes ; seuls l'accroche et le plugin changent d'une vidéo à l'autre.</p>
+<div class="models" id="models"></div>
+</div></section>
+
+<section class="band alt" id="commentaires"><div class="wrap">
+<div class="top" style="align-items:center"><div><h2 id="cmTitle">Commentaires</h2><p class="lede">Une réponse est préparée pour chaque commentaire. Tu valides, tu corriges, ou tu laisses le site répondre seul aux questions simples.</p></div>
+<label class="sw"><input type="checkbox" id="autoRep"> Répondre seul aux questions simples et aux remerciements</label></div>
+<div class="ytc" id="ytBox" hidden><div class="bar"><b>Commentaires YouTube réels</b><select id="ytAcc" aria-label="Compte"></select><span class="sp"></span><button class="sm" id="ytLoad">Charger les derniers commentaires</button></div><div id="ytCms"></div></div>
+<div class="seg cmaccs" id="cmAccs" role="group" aria-label="Compte"><button data-cmacc="" aria-pressed="true">Tous</button><button data-cmacc="abrasion" aria-pressed="false">ABRASION</button><button data-cmacc="omnis" aria-pressed="false">OMNIS</button><button data-cmacc="perso" aria-pressed="false">Perso</button></div>
+<div id="cms"></div>
+</div></section>
+
+<section class="band" id="bilan"><div class="wrap">
+<h2>Ce que Claude a appris</h2>
+<p class="lede">Chaque jour, Claude relit les commentaires et les statistiques de chaque compte. Ce qu'il en tire sert aux montages suivants, aux titres et aux réponses. Tu peux effacer une leçon d'un clic.</p>
+<div class="learn" id="learn"></div>
+<div class="ytc" id="omBox"><div class="bar"><b>Vidéos d'OMNIS</b><span class="sp"></span><button class="sm" id="omDir">Ouvrir le dossier</button><button class="sm" id="omRun">Juger maintenant</button></div><p class="note">OMNIS écrit ses vidéos tout seul (idée, script, voix). Claude juge le script puis le montage sans complaisance et propose ses corrections ; OMNIS accepte ou conteste chaque point pendant ses entraînements. Ils recommencent jusqu'à ce que Claude n'ait plus rien à redire et qu'OMNIS valide le montage final ; alors seulement elle est publiée. Les chiffres à 12 h ajustent les vidéos suivantes, ceux à 3 jours font foi.</p><div id="omLab"></div><div id="omList"></div></div>
+<div class="ytc" id="visBox" hidden><div class="bar"><b>Visibilité de ta chaîne perso</b><span class="sp"></span><button class="sm" id="visGo">Relire mes dernières vidéos</button></div><p class="note">Claude ne touche jamais au contenu : il propose un titre et des tags, tu appliques si ça te va.</p><div id="visList"></div></div>
+</div></section>
+
+<section class="band alt" id="comptes"><div class="wrap">
+<h2>Comptes et publication</h2>
+<p class="lede">Les trois comptes restent séparés : chaque chaîne se connecte à part dans les Réglages de l'application, avec ses jetons gardés chiffrés sur ton PC.</p>
+<div class="accs" id="accs"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">Aperçu de l'interface avec des vidéos d'exemple sur RAW, RAW 2 et SHARD. Seuils, produits et montage en cours mémorisés dans ce navigateur ; les fichiers importés restent sur ton appareil.</div></footer>
+
+<script src="js/app.js"></script>
+<script src="js/editor.js"></script>
+</body>
+</html>

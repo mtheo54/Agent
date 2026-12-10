@@ -194,9 +194,27 @@ Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME
 FPS ou 10 % de 1 % low, il passe un cran plus léger pour ce jeu et te le dit. Il ne touche jamais à un preset
 que tu as choisi.
 
+## Lanceur : plus besoin de retenir les raccourcis
+
+Une icône d'Omnis reste **près de l'horloge** (zone de notification ; si elle est cachée, la petite flèche ^).
+
+- **Clic gauche** : la fenêtre « Omnis » (le lanceur), au style abrasion. On y voit son état (cerveau, oreilles,
+  voix, Claude, mode d'écoute, vidéos TikTok proposées / à l'atelier / publiées) et six gros boutons :
+  **PARLER** (ou **ENVOYER** pendant qu'il écoute), **MASQUER / AFFICHER** le personnage, **RÉGLAGES**,
+  **OMNIS DIFFUSION**, **AIDE**, **QUITTER**. Case **LANCER AVEC WINDOWS** en bas.
+- **Clic droit** : les mêmes actions dans un menu.
+- **Relancer le raccourci du bureau** alors qu'Omnis tourne déjà rouvre simplement le lanceur.
+- Lancé à la main, Omnis ouvre le lanceur ; lancé avec Windows (`--demarrage`), il ne montre que l'icône.
+- Fermer le lanceur (×, Échap) **ne quitte pas** Omnis. Pour quitter : QUITTER, le menu, ou `Ctrl+Alt+Q`.
+- Le bouton OMNIS DIFFUSION trouve l'appli tout seul (dossier choisi à son installation) ; sinon mets son
+  chemin dans `diffusionExe` (companion.json).
+
+Aperçu sans Windows : `tools/sim/launcherdemo.cpp` rend la fenêtre dans un PNG ; `tools/sim/launchertest.cpp`
+clique chaque bouton d'une vraie fenêtre et teste la 2e instance (MinGW + Wine). L'icône : `tools/icon/make_icon.py`.
+
 ## Réglages
 
-`Ctrl+Alt+O` (ou « ouvre les réglages ») : fenêtre au style du site abrasion — nom, taille, opacité et coin
+Bouton **RÉGLAGES** du lanceur, `Ctrl+Alt+O` ou « ouvre les réglages » : fenêtre au style du site abrasion — nom, taille, opacité et coin
 de l'écran du personnage, grain 8-bit, débit, mode d'écoute, relances, interruption, lecture des émotions,
 expressivité, auto-entraînement, Claude. Aperçu animé avec boutons d'expressions, état du cerveau et de la
 voix, jauge d'émotion en direct. Tout s'applique immédiatement et s'enregistre dans `companion.json`.
@@ -557,6 +575,162 @@ Pendant ce temps, tant que le PC est inactif :
 Il faut un message explicite (« surfer », « naviguer », ou « internet » + « cette nuit ») : « cherche sur internet
 le build de Jinx » n'ouvre pas le surf pour la nuit.
 
+### Sa chaîne TikTok (studio de contenu)
+
+OMNIS a sa propre chaîne : des techs LoL et des tutos logiciels en 30 secondes, des trolls et des histoires de PC.
+Son entraînement TikTok est dans `assets/persona/tiktok.json` : la méthode (accroche dans les 2 premières
+secondes, relance vers 6 à 8 s, texte à l'écran, mots-clés dits, lus et écrits, une seule promesse tenue, étiquette
+IA), 12 modèles d'accroche, 9 formats et 92 idées prêtes (46 tutos FL Studio, After Effects, Premiere, DaVinci,
+CapCut, Blender, OBS, Photoshop, Windows, VS Code et Discord ; 22 techs LoL ; trolls, histoires, séries).
+
+Pendant l'auto-entraînement (PC inactif), une fois les vidéos étudiées, il fait une séance de contenu :
+
+1. il lit les retours d'Omnis Diffusion : ce que Claude a corrigé et pourquoi, ce qui a été refusé, puis les vrais
+   chiffres (vues, % regardé, partages). Il en tire des leçons et ses formats qui marchent sortent plus souvent ;
+2. il étudie l'accroche d'une vidéo courte publique d'un autre créateur et n'en garde que la forme ;
+3. il choisit un sujet : le tien d'abord (« fais un TikTok sur… »), puis les idées demandées en commentaire,
+   puis sa banque d'idées ;
+4. il vérifie les faits sur le web (lecture seule) quand l'idée dépend d'un patch ou d'une version ;
+5. il écrit le script, le contrôle (accroche, durée, texte à l'écran, lignes rouges, formules de robot) et le
+   réécrit jusqu'à trois fois ;
+6. il enregistre la voix-off : la sienne, ou **la tienne** s'il l'a apprise (« prends ma voix ») ;
+7. il dépose la proposition dans `Vidéos\Omnis Diffusion\OMNIS`, et l'**atelier** commence.
+
+**L'atelier avec Claude.** Claude juge sans complaisance le sujet, l'accroche et le script, puis le montage sur ses
+images clés. Il note sur 10 et donne chaque correction. À sa séance suivante, OMNIS relit chaque point : il
+accepte, ou il conteste en disant pourquoi. Il applique ce qu'il accepte et réenregistre sa voix si les mots changent.
+Ils recommencent jusqu'à ce que toutes les notes de Claude soient à 9 et qu'il n'ait plus rien à redire. Ensuite,
+OMNIS regarde le montage final avec sa vision (s'il l'a) et c'est lui qui valide. Sans accord en 8 tours, la vidéo
+ne sort pas. Les points qu'il a acceptés deviennent des leçons (logique : `src/modules/Atelier.hpp`, tests :
+`tools/sim/ateliertest.cpp` et `tools/diffusion/test/atelier.test.cjs`).
+
+**Son bilan : 12 h, puis 3 jours** (`src/modules/Bilan.hpp`, test `tools/sim/bilantest.cpp`). Avant 12 h, il ne
+regarde rien. À 12 h, il juge la vidéo **bonne, moyenne ou mauvaise** en la comparant à ses vidéos précédentes du même
+compte : vues, part regardée, j'aime, partages et commentaires par vue. Pendant ses **10 premières vidéos**, il ne
+compte pas les vues, parce qu'un compte qui démarre en fait peu et que ce n'est pas la faute de la vidéo. Il juge
+alors ce que les gens en ont fait (ils partent tout de suite, ils regardent sans réagir…), avec des repères par
+défaut.
+- **Mauvaise** : il cherche pourquoi. Il part de la cause chiffrée, puis relit son script pour dire ce qui, dedans,
+  l'explique. Ensuite il change :
+  - **accroche** (les gens partent tout de suite) : règle pour ses prochaines accroches, et le sujet est retenté
+    avec une autre accroche ;
+  - **longueur** (ils décrochent avant la fin) : règle pour faire plus court ;
+  - **intérêt** (ils regardent mais ne réagissent pas) : règle sur la chute, et le sujet est retenté ;
+  - **sujet** (peu de vues et personne ne réagit) : le sujet sort trois fois moins pendant 10 jours ;
+  - **diffusion** (ceux qui l'ont vue ont aimé, mais TikTok l'a peu montrée) : règle sur la légende et le mot-clé, et
+    le sujet est retenté.
+
+  Une vidéo n'est retentée qu'une fois, et Claude sait, quand il juge la nouvelle version, ce qui avait raté.
+- **Bonne ou moyenne** : il la revoit **à 3 jours**. Elle est **confirmée** si elle a continué de monter comme ses
+  autres vidéos (rapport vues 3 j / vues 12 h de sa chaîne). Elle est **calée** si elle s'est arrêtée : TikTok l'a
+  testée puis ne l'a plus poussée. Une mauvaise qui décolle tard est notée aussi (**réveil**) : une vidéo ne se juge
+  pas définitivement à 12 h.
+
+Tout s'écrit dans `bilans.json` dans le pont. Omnis Diffusion le montre (page Bilan) et Claude le lit. Le labo, lui,
+compte les vues à 3 jours ; avant, il utilise les 12 premières heures projetées à 3 jours, pour que les vidéos
+suivantes changent sans attendre.
+
+**Sa veille TikTok** (`tools/veille`, double-clic sur `veille.bat`) : Chrome s'ouvre **sans son**, toi tu n'entends
+rien, mais lui entend les vidéos (le son est capté dans la page avant la sortie, puis transcrit si faster-whisper est
+installé). Il regarde le fil « Pour toi » et des recherches sur ses sujets, pendant des heures. Pour chaque vidéo,
+il relève le montage (une image toutes les 0,25 s : nombre de coupes, première coupe, durée des plans), les chiffres
+affichés, la légende, les hashtags et la musique. Il en tire ce qui distingue les vidéos qui marchent
+(`veille/resume.json`). Ça devient des leçons, des sujets chauds et des exemples d'accroches pour lui, et des repères
+pour Claude quand il juge. En retour, OMNIS écrit ce qu'elle doit chercher (`veille/requetes.txt`). Elle n'utilise
+**jamais ton compte** : profil Chrome à part, jamais connecté, aucun j'aime ni abonnement ni commentaire. TikTok
+interdit l'accès automatisé dans ses conditions d'utilisation, et le risque est pour ce profil-là. Il ne peut pas la
+lancer seul pendant son entraînement (processus bridé, arrêté en fin de séance) : il te demande de la relancer quand
+elle date de plus de 3 jours. Testée sur un faux TikTok local (`tools/veille/test/test_veille.py`) ; les sélecteurs
+du vrai TikTok peuvent changer.
+
+**Pour ne pas faire « vidéo d'IA jetable ».** `assets/persona/tiktok.json` lui donne un savoir de départ, tiré de
+recherches (rubriques `humain`, `tournage`, `montage`) : pas de voix plate, pas d'images de banque sans rapport, pas de
+structure récitée ; un vrai écran qui montre une vraie chose (une gamme dans FL Studio, un réglage dans un jeu). Claude
+note 6 au plus un script ou un montage qui sonne comme ça. Il peut **filmer ton PC** : il écrit un plan de tournage,
+Omnis Diffusion te le montre, et quand tu cliques « Tourner maintenant », il filme **une seule fenêtre** d'un logiciel
+autorisé (jamais le bureau ni ton fond d'écran, jamais une messagerie ni l'explorateur), joue ses notes en MIDI par
+loopMIDI, tape ses raccourcis seulement dans cette fenêtre, et Échap arrête tout. Au montage : zoom et anneau sur
+chaque clic, passages longs accélérés, coupes sur les phrases, petits bruitages (détails dans
+`tools/diffusion/README.md`).
+
+Diagnostic sur plusieurs vidéos ratées (`bilan.prudent`, désactivé par défaut) : la leçon n'est tirée que si la cause
+revient, et elle est retirée si les vidéos suivantes ne s'améliorent pas. En simulation, ça ne fait pas mieux que le
+bilan vidéo par vidéo (`tools/sim/bilansim_rapport.md`) : ce qui manque, c'est de l'information, pas la méthode. Claude
+reçoit donc les 5 derniers ratés pour chercher lui-même ce qu'ils ont en commun.
+
+Il ne publie jamais lui-même. Il fait 2 propositions par jour au plus, et pas plus de 4 en attente.
+
+Ce qu'il apprend de l'extérieur passe par ses lignes rouges :
+- un sujet demandé (par toi ou en commentaire) qui cite un groupe protégé ou qui pousse au pire (clash, infos privées, triche, piratage) est refusé ;
+- une correction ou une leçon qui les franchit n'est pas apprise ;
+- une vidéo qui attire surtout de la haine compte comme un échec.
+
+Il écrit ses scripts pour la durée que son public regarde le mieux, telle qu'Omnis Diffusion l'a apprise. Un sujet demandé prend le format des idées voisines : un sujet LoL devient une tech LoL. Test sur 50 vidéos avec un faux TikTok : `tools/sim/tiktoksim_rapport.md`.
+
+#### Son labo : il découvre lui-même ce qui fait percer SA chaîne
+
+Chaque vidéo est une petite expérience sur 9 leviers : le type d'accroche (chiffre choc, erreur du spectateur, résultat d'abord…), la fin (boucle, à garder, question…), la durée, l'heure de publication, la légende, les hashtags, la première image, les bruitages du montage (aucun ou complet : personne ne sait s'ils retiennent ou agacent, il le découvre ; `tools/sim/labsim_bruitages.md`) et l'origine du sujet (sa banque d'idées, un sujet chaud du moment, une demande du public). Il choisit avec un échantillonnage de Thompson sur une régression de ses vues : il tente surtout ce qui marche, un peu ce qu'il connaît mal, et il sépare l'effet de chaque levier de celui des autres.
+
+- Ses mesures : les vues comparées à ses 15 vidéos précédentes, plus la rétention et les partages. Une vidéo qui attire la haine compte comme un échec.
+- Sa veille web, tous les 2 jours, cherche les sujets chauds (patch, mises à jour de logiciels), filtrés comme une demande. Une fois par semaine, il lit ce qui s'écrit sur l'algorithme TikTok. Ce qu'il lit ne lui donne qu'un petit avantage de départ (±0,15), jamais plus que ses propres chiffres.
+- Une découverte est annoncée quand il en est sûr à 90 % et que l'écart dépasse ×1,23. Il l'écrit comme une leçon et te la dit quand tu demandes « t'as découvert quoi sur TikTok ». Omnis Diffusion l'affiche dans le Bilan.
+- Ta demande passe toujours en premier : elle n'est jamais une expérience sur l'origine du sujet.
+
+Simulation avec un faux public aux goûts cachés : ×2,1 de vues par rapport à des choix au hasard sur le dernier quart de 100 vidéos. Quand l'algorithme change en cours de route, il fait mieux qu'une recette figée. Rapport : `tools/sim/labsim_rapport.md`. Comme c'est une simulation, ça montre que la méthode apprend, pas combien de vues tu feras. Sur une vraie chaîne, compte une trentaine de vidéos avant ses premières découvertes.
+
+**Changer de compte quand celui-ci est mort.** Au bout de 60 vidéos au plus tôt, OMNIS juge le compte en cours. Il te conseille d'en ouvrir un autre dans deux cas :
+- le compte ne décolle pas : vidéo médiane sous 300 vues sur les 30 dernières, sans progrès, et même ses meilleures récentes plafonnent ;
+- ses vues se sont effondrées : médiane divisée par 4 par rapport à son meilleur niveau, et 85 % des 40 dernières vidéos sous le tiers de ce niveau. Un bridage passager plus court ne suffit pas.
+
+Il te le dit une seule fois par compte (« Je pense qu'il faut repartir sur un nouveau compte TikTok… »). C'est toi qui crées le compte et qui le connectes dans Omnis Diffusion. Sur le nouveau compte, son labo repart de zéro, avec un petit avantage tiré de l'ancien (±0,15 au plus). Les réglages sont dans `assets/persona/tiktok.json`, rubrique `labo.abandon` (`min_videos`, `fenetre`, `chute`, `vues_min`). Quand sa banque d'idées est épuisée, il en refait un tour, sans reprendre les idées de ses 30 dernières vidéos. Quand le labo fixe la durée d'une vidéo, Omnis Diffusion ne la retouche pas.
+
+Test sur 1000 vidéos, 5 mondes simulés (comptes mort-nés, bridages, changements d'algorithme, raids, brigades) : OMNIS fait ×1,8 de vues par rapport au même OMNIS sans droit d'abandon, et ×3,4 par rapport à des choix au hasard. Il a quitté 3 comptes mort-nés sur 3, repéré le bridage durable 5 fois sur 5, et n'a abandonné aucun compte pendant le bridage passager. Rapport : `tools/sim/grandsim_rapport.md`. Pour le relancer (une graine, un mode : `labo`, `sans-abandon` ou `hasard`) :
+
+```
+node tools/sim/grandsim.mjs run ./omnissim 1000 11 labo resultats
+node tools/sim/grandsim.mjs rapport resultats tools/sim/grandsim_rapport.md
+node tools/sim/grandsim_export.mjs resultats donnees 11
+```
+
+**Quand l'algorithme change.** À chaque séance, son labo teste levier par levier si l'effet d'un choix a changé (rubrique `labo.ruptures`). Si oui, il réapprend ce levier depuis le changement, sans oublier les autres. Le test est prudent : son seuil tient compte du nombre de dates de changement essayées, parce qu'une fausse alerte lui fait jeter ce qu'il savait. Sur une chaîne d'essai propre, il repère un changement 12 fois sur 20, sans fausse alerte. Le Bilan d'Omnis Diffusion affiche « L'algorithme a changé, il réapprend : … ».
+
+**Récompense des cartons.** Une vidéo à 100 000 vues rapporte un bonus de 0,4, une à 1 million un bonus de 1 (`labo.paliers`). Seul le plus haut palier compte, et rien si la vidéo a attiré du toxique. Une vidéo qui cartonne (4 fois la médiane et au moins 20 000 vues) peut avoir jusqu'à 2 « parties 2 » (`labo.suite`). Les sujets de sa banque d'idées sont aussi pondérés par ce qu'ils ont rapporté (`labo.sujets`). Quand il change de compte, ce qu'il a appris sur les autres comptes compte à moitié (`labo.heritage`).
+
+**Test dur : objectif 1 million.** Le faux TikTok est calibré sur 508 000 vrais posts : un créateur qui règle tout au hasard fait 1 vidéo sur 365 au-dessus de 100 000 vues. Ce monde ajoute des changements d'algorithme sans prévenir, de la lassitude, des comptes mort-nés, des bridages, des raids avec signalements en masse jusqu'au bannissement et de faux conseils du web. Sur 8 mondes jamais vus, 1000 vidéos chacun :
+
+| Qualité du contenu (talent) | Vidéos à 1 M | Vidéos à 100 000 | Mondes avec un compte à 20 vidéos à 1 M |
+|---|---|---|---|
+| créateur moyen (0) | 2,1 (0,2 %) | 20,6 | 0 sur 8 |
+| 1 | 12,8 (1,3 %) | 91 | 1 sur 8 |
+| 1,5 | 26,3 (2,6 %) | 131 | 1 sur 8 |
+| 2 | 60,1 (6 %) | 230 | 5 sur 8 |
+
+**Remakes.** Aux tours suivants de sa banque d'idées, une idée qui a fait un flop saute son tour, et celles qui ont cartonné reviennent plus vite. Le sujet moyen de la banque s'améliore (attrait caché +0,12 à +0,14), mais sur les 8 mondes de test le gain en vidéos à 1 M se perd dans le bruit.
+
+**Pourquoi pas 1 sur 20 à 1 million avec un contenu moyen.** Dans ce monde, passer de 0,2 % à 5 % de vidéos à 1 M demande environ +1,7 point de « score » par vidéo. Tous les réglages du labo, du pire au meilleur, en valent environ 0,6. Le choix parfait des sujets, en connaissant leur attrait caché, en vaudrait environ 0,5. L'oracle, qui connaît les vrais meilleurs réglages, fait 0,3 % avec un contenu moyen, autant qu'OMNIS. Il choisit ses sujets comme OMNIS : on ne peut donc pas le battre sur les réglages, seulement l'égaler. Ce qui manque, c'est la qualité du contenu lui-même.
+
+Les réglages seuls ne suffisent pas à faire 1 vidéo sur 20 à 1 million : même un oracle qui connaît les vrais meilleurs réglages fait 0,2 % avec un contenu moyen. Les objectifs ne sont atteints qu'avec un contenu nettement au-dessus de la moyenne (talent 2). L'entraînement (28 jeux de réglages) n'a rien trouvé de mieux que les réglages de départ. Rapport : `tools/sim/dursim_rapport.md`. Pour le relancer :
+
+```
+node tools/sim/durtrain.mjs train ./omnissim entrainement 27 21:0,21:1,22:0,22:1 31:0,31:1,32:0,32:1
+DURSIM_TALENT=2 node tools/sim/durtrain.mjs eval ./omnissim final/t2 labo,ancien,hasard,oracle 41,42,43,44
+node tools/sim/dursim.mjs rapport final tools/sim/dursim_rapport.md entrainement
+```
+
+| Phrase | Ce qui se passe |
+|---|---|
+| « Fais un TikTok sur le wave management » | Le sujet passe en premier à la prochaine séance |
+| « Tes TikTok, ça donne quoi ? » | Propositions, corrections de Claude, meilleures vidéos, sa découverte la plus sûre |
+| « T'as découvert quoi pour percer ? » | Ce que son labo a prouvé sur ta chaîne (ou « pas encore de découverte sûre ») |
+
+Réglages dans `companion.json` :
+
+- `contentStudio` (true) ;
+- `contentPerDay` (2, de 1 à 6) ;
+- `contentVoice` : `auto` (ta voix pour les tutos et les techs, la sienne pour le reste), `omnis` ou `moi` ;
+- `contentWeb` (true) : vérification des faits sur le web ;
+- `contentBridge` : dossier du pont, si ce n'est pas le dossier par défaut.
+
 ### « Prends ma place » (toilettes, repas…)
 
 « Omnis, prends ma place, je vais manger » : il rejoint le call si besoin et garde ta place **60 minutes au plus**
@@ -615,6 +789,8 @@ cmake --install build --config Release --prefix stage
 L'installateur : `iscc /DStage=<stage> /DVcRedist=<vc_redist.x64.exe> installer\omnis.iss` (Inno Setup 6).
 
 ## Raccourcis
+
+Tous facultatifs : le lanceur (icône près de l'horloge) fait la même chose à la souris.
 
 - `Ctrl+Alt+C` : push-to-talk (appuyer pour parler, ré-appuyer pour envoyer)
 - `Ctrl+Alt+V` : bascule push-to-talk ↔ détection de voix (VAD, micro ouvert en continu)

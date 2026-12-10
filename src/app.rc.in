@@ -1,0 +1,3 @@
+// Ressources de CompanionAI.exe : l'icône (explorateur, barre des tâches, près de l'horloge, fenêtre « Omnis »).
+// Le chemin est rempli par CMake (configure_file) pour que rc.exe et windres le trouvent quel que soit le dossier.
+1 ICON "@OMNIS_ICON@"

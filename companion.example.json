@@ -74,6 +74,7 @@
   // Auto-entraînement pendant l'inactivité (processus isolé, tué dès que tu reviens).
   "autoTraining": true,
   "autoTrainingEveryMinutes": 120,
+  "atelierEveryMinutes": 15,
   "trainerMemoryLimitMb": 6144,
 
   // Studio : capture ciblée sur ce processus, alertes niveau 0 (clipping, phase).
@@ -107,5 +108,12 @@
   "cloudEnabled": true,
   "cloudAsksPermission": true,
   "claudeModel": "claude-opus-5-5",
-  "claudeEffort": "medium"
+  "claudeEffort": "medium",
+  "contentStudio": true,
+  "contentPerDay": 2,
+  "contentVoice": "auto",
+  "contentWeb": true,
+  "contentBridge": "",
+  // Bouton « Omnis Diffusion » du lanceur : chemin de l'exe si tu l'as installé ailleurs (vide = cherché tout seul).
+  "diffusionExe": ""
 }
