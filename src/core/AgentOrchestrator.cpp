@@ -172,6 +172,10 @@ void AgentOrchestrator::SetMoodFor(const std::string& clip, int seconds) {
 
 std::string AgentOrchestrator::ToneContext() const {
     std::scoped_lock lock(emotionMutex_);
+    // Mots et voix qui se contredisent (ironie, vanne) : c'est l'indice le plus utile pour comprendre la phrase, et
+    // l'émotion fusionnée, où les mots ont tranché, serait trompeuse.
+    if (std::chrono::steady_clock::now() - emotionAt_ <= std::chrono::seconds(90) && decalage_ != comprehension::Decalage::Aucun)
+        return comprehension::IndiceDecalage(decalage_);
     if (std::chrono::steady_clock::now() - emotionAt_ > std::chrono::seconds(90) || lastEmotion_.confidence < 0.35f ||
         lastEmotion_.label == VoiceEmotion::Neutral)
         return {};
@@ -211,10 +215,21 @@ void AgentOrchestrator::OnTranscript(std::string text, EmotionEstimate emotion) 
         }
     }
 
+    // Intonation : une phrase qui monte à la fin est une question, même sans « ? » dans la transcription.
+    {
+        bool question = false;
+        text = comprehension::AvecIntonation(std::move(text), emotion.features, &question);
+        if (question) log::Info("Écoute : intonation montante ({:+.1f} demi-tons/s), lue comme une question", emotion.features.pitchSlopeSt);
+    }
+    // Le décalage se lit sur la voix SEULE : après la fusion, les mots ont tranché et il n'existe plus.
+    const comprehension::Decalage decalage = comprehension::DecalageMotsVoix(emotion, TextSentiment(text));
+    if (decalage != comprehension::Decalage::Aucun)
+        log::Info("Écoute : les mots et la voix ne collent pas ({})", decalage == comprehension::Decalage::MotsPositifsVoixTendue ? "mots positifs, voix tendue" : "mots négatifs, voix joyeuse");
     // Émotion : la voix donne l'activation, les mots tranchent la tonalité.
     const EmotionEstimate e = FuseWithText(std::move(emotion), text);
     {
         std::scoped_lock lock(emotionMutex_);
+        decalage_ = decalage;
         lastEmotion_ = e;
         emotionAt_ = std::chrono::steady_clock::now();
     }
@@ -497,7 +512,7 @@ std::string AgentOrchestrator::Line(const std::string& key, const std::map<std::
 }
 
 std::string AgentOrchestrator::LiveContext(const std::string& question) const {
-    std::string ctx = ToneContext();
+    std::string ctx = std::string(comprehension::ConsigneOral()) + ToneContext();
     if (auto lol = d_.coach.Latest()) ctx += lol->ToPromptSummary() + "\n";
     if (d_.loopback.Running()) {
         const auto mix = d_.analyzer.Snapshot();
@@ -2554,6 +2569,12 @@ std::string AgentOrchestrator::OpenerHint() const {
     return s + " (tu viens de les dire). Attaque autrement.\n";
 }
 
+// Sa dernière réplique devient le contexte d'écoute : ta phrase suivante y répond souvent (« oui », « non, l'autre »…).
+void AgentOrchestrator::NoteReplique(const std::string& text) {
+    lastOmnisText_ = text;
+    d_.voice.SetSttPrompt(speechFix_.Prompt(comprehension::ContexteEcoute(lastOmnisText_, lastUserText_)));
+}
+
 void AgentOrchestrator::Say(const std::string& text) {
     if (text.empty()) return;
     lastExchangeMs_ = NowMs();  // il parle : la conversation continue, tu peux répondre sans redire son nom
@@ -2561,6 +2582,7 @@ void AgentOrchestrator::Say(const std::string& text) {
     React(expression);
     d_.voice.Speak(text, ReplyStyle(expression, style_.load(), text));
     d_.db.AddMessage("assistant", text);
+    NoteReplique(text);
 }
 
 std::string AgentOrchestrator::GenerateSpoken(const std::vector<ChatTurn>& messages, const char* grammar,
@@ -2688,7 +2710,7 @@ void AgentOrchestrator::Handle(const std::string& text, std::stop_token stop) {
     const auto history = d_.db.RecentMessages(8);  // avant d'ajouter la question courante
     d_.db.AddMessage("user", text);
     lastUserText_ = text;  // contexte pour Whisper : la phrase suivante est souvent dans le même sujet
-    d_.voice.SetSttPrompt(speechFix_.Prompt(lastUserText_));
+    d_.voice.SetSttPrompt(speechFix_.Prompt(comprehension::ContexteEcoute(lastOmnisText_, lastUserText_)));
     if (HandleLevel0(text, stop)) return;
     if (TryFuzzyCommand(text, stop)) return;  // « viens sur discord avec nous », « tu peux te mettre en mode léger »…
 
@@ -2990,6 +3012,7 @@ void AgentOrchestrator::HandleLevel1(const std::string& text, const std::vector<
     if (!escalation) {
         if (!out.empty()) {
             d_.db.AddMessage("assistant", out);
+            NoteReplique(out);
             RememberOpener(out);
         }
         if (playbook_ && !expertActive_) OfferExpert(stop);
@@ -3932,7 +3955,7 @@ void AgentOrchestrator::UpdateSttVocabulary(bool force) {
     sttDomain_ = domain;
     // Hors domaine précis : un peu de tout (musique et jeu d'abord, ce dont il parle le plus).
     speechFix_.SetDomains(domain == "general" ? std::vector<std::string>{"musique", "jeu"} : std::vector<std::string>{domain});
-    d_.voice.SetSttPrompt(speechFix_.Prompt(lastUserText_));
+    d_.voice.SetSttPrompt(speechFix_.Prompt(comprehension::ContexteEcoute(lastOmnisText_, lastUserText_)));
 }
 
 // « Quand je dis fête studio, c'est FL Studio », « retiens le mot Nexus », « oublie le mot Nexus ».
@@ -3970,7 +3993,7 @@ bool AgentOrchestrator::HandleVocabCommand(const std::string& text, const std::s
         if (from.size() >= 2 && to.size() >= 2 && from.size() < 60 && to.size() < 60) {
             speechFix_.AddFix(from, to);
             speechFix_.AddWord(to);
-            d_.voice.SetSttPrompt(speechFix_.Prompt(lastUserText_));
+            d_.voice.SetSttPrompt(speechFix_.Prompt(comprehension::ContexteEcoute(lastOmnisText_, lastUserText_)));
             Say("Noté : quand j'entends " + from + ", je comprends " + to + ".");
             return true;
         }
@@ -3980,7 +4003,7 @@ bool AgentOrchestrator::HandleVocabCommand(const std::string& text, const std::s
             const std::string w = clean(text.substr(p + std::string_view(key).size()));
             if (w.size() < 2) return false;
             speechFix_.AddWord(w);
-            d_.voice.SetSttPrompt(speechFix_.Prompt(lastUserText_));
+            d_.voice.SetSttPrompt(speechFix_.Prompt(comprehension::ContexteEcoute(lastOmnisText_, lastUserText_)));
             Say("Retenu : " + w + ". Je l'écrirai comme ça.");
             return true;
         }
@@ -3988,7 +4011,7 @@ bool AgentOrchestrator::HandleVocabCommand(const std::string& text, const std::s
         if (const auto p = lower.find(key); p != std::string::npos) {
             const std::string w = clean(text.substr(p + std::string_view(key).size()));
             Say(speechFix_.Forget(w) ? "C'est oublié." : "Je l'avais pas, ce mot-là.");
-            d_.voice.SetSttPrompt(speechFix_.Prompt(lastUserText_));
+            d_.voice.SetSttPrompt(speechFix_.Prompt(comprehension::ContexteEcoute(lastOmnisText_, lastUserText_)));
             return true;
         }
     return false;

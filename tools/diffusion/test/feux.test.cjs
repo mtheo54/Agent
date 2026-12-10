@@ -33,6 +33,8 @@ const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a s
     if (fn === 'atelier') return PONT.atelier(a.id, a.data);
     if (fn === 'retour') return PONT.retour(a.id, a.data);
     if (fn === 'validations') return PONT.validations(a);
+    if (fn === 'reponseLue') return PONT.reponseLue(a);
+    if (fn === 'conversation') return PONT.conversation(a.id, a.html);
     if (fn === 'read') return fs.readFileSync(a).toString('base64');
     return PONT[fn]();
   });
@@ -56,6 +58,9 @@ const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a s
       pontPlanche: async o => ({ ok: await window.__pont('planche', { id: o.id, b64: ab(o.data) }) }),
       pontRetour: async o => ({ ok: await window.__pont('retour', o) }),
       pontValidations: async l => ({ ok: await window.__pont('validations', l) }),
+      pontReponses: async () => ({ ok: await window.__pont('reponses') }),
+      pontReponseLue: async f => ({ ok: await window.__pont('reponseLue', f) }),
+      pontConversation: async o => ({ ok: await window.__pont('conversation', o) }),
       readFile: async p => unb(await window.__pont('read', p)),
       claude: req => window.__claude(req),
       geminiEtat: async () => ({ ok: true, parVideo: 1, reste: 4 }),
@@ -106,9 +111,30 @@ const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a s
   const b2 = await page.locator('#omList').innerText();
   check(b2.includes(P_IMG) && /0,03 \$/.test(b2), 'tu vois le prompt exact et le coût avant d\'envoyer');
   if (process.env.SHOT) { const el = page.locator('#omList .ytcm').first(); await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: process.env.SHOT }); }
-  /* 4 : oui -> l'image est générée, arrêt avant le montage */
-  await clic(ID, 'ok');
-  check(gem.length === 1 && gem[0].prompt === P_IMG && await enAttente() === 'montage' && !calls.some(c => c.etape === 'montage'), 'image générée, arrêt avant le montage');
+  /* 4 : oui, cette fois depuis le launcher d'OMNIS (il écrit pont/reponses/<id>__<etape>.json, comme Validations.hpp) -> l'image est générée */
+  const R = path.join(base, 'reponses'); fs.mkdirSync(R, { recursive: true });
+  const repL = (id, etape, rep) => fs.writeFileSync(path.join(R, `${id}__${etape}.json`), JSON.stringify({ schema: 'omnis-pont/1', id, etape, rep, par: 'launcher', le: now }));
+  repL(ID, 'montage', 'sans');          /* « sans » n'existe pas pour le montage : ignoré */
+  repL(ID, 'publication', 'ok');        /* pas encore demandé : ignoré (sinon elle partirait plus tard sans toi) */
+  fs.writeFileSync(path.join(R, 'pas-une-reponse__x.json'), '{');
+  repL(ID, 'generation', 'ok');
+  await run();
+  check(fs.readdirSync(R).length === 0, 'réponses du launcher lues puis effacées (y compris les invalides)');
+  check(!(await page.evaluate(i => (window.ODM.OM.feuEnAttente(i) || {}).rep, ID)) && !JSON.stringify(await page.evaluate(() => JSON.parse(localStorage.getItem('od-omnis') || '{}'))).includes('"publication":{"rep"'), 'une réponse à une étape pas encore demandée n\'est pas gardée');
+  check(gem.length === 1 && gem[0].prompt === P_IMG && await enAttente() === 'montage' && !calls.some(c => c.etape === 'montage'), 'feu vert du launcher : image générée, arrêt avant le montage (le « sans » invalide n\'a rien sauté)');
+  /* la conversation, pour le launcher et l'onglet OMNIS */
+  const cf = path.join(base, 'conversations', ID + '.html'), conv = fs.existsSync(cf) ? fs.readFileSync(cf, 'utf8') : '';
+  check(conv.includes('Claude ↔ OMNIS') && conv.includes('Tour 1') && conv.includes(P_IMG) && conv.includes('Image reçue') && conv.includes('gemini-nano-banana-3'), 'conversation écrite dans le pont : tours Claude ↔ OMNIS et échange avec Gemini');
+  check(conv.includes('Envoyer les prompts acceptés chez Google') && /oui<\/span>/.test(conv) && conv.includes('Monter la vidéo') && conv.includes('attend ta réponse'), 'la conversation montre tes réponses et ce qui t\'attend');
+  check(!/<script/i.test(conv) && conv.includes("default-src 'none'"), 'page de conversation sans script');
+  const x = await page.evaluate(() => window.ODM.OM.conversation({ id: 'z', titre: '<img src=x onerror=alert(1)>', lignes: [{ voix: '</p><script>alert(1)</script>' }] }, { tours: [{ tour: 1, etape: 'script', claude: { avis: '<b>gras</b>', points: [] } }] }));
+  check(!x.includes('<img src=x') && !x.includes('<script>alert') && !x.includes('<b>gras') && x.includes('&lt;img'), 'tout le texte est échappé');
+  await page.evaluate(() => window.ODM.renderOmnis()); await page.waitForTimeout(300);
+  await page.evaluate(i => document.querySelector(`#omList [data-conv="${i}"]`).click(), ID); await page.waitForTimeout(400);
+  const cd = await page.evaluate(() => ({ ouvert: !document.getElementById('convDlg').hidden, html: document.getElementById('convF').srcdoc, sb: document.getElementById('convF').getAttribute('sandbox') }));
+  check(cd.ouvert && cd.html.includes(P_IMG) && cd.sb === '', '« Voir la conversation » dans l\'onglet OMNIS (cadre isolé)');
+  if (process.env.CONV) { const f = page.frameLocator('#convF'); await page.waitForTimeout(300); await page.locator('#convDlg .dlgb').screenshot({ path: process.env.CONV }); }
+  await page.evaluate(() => document.getElementById('convClose').click());
   /* 5 : oui -> montage jugé, OMNIS valide, arrêt avant la publication */
   await clic(ID, 'ok');
   check(calls.at(-1).etape === 'montage' && at().etape === 'final', 'montage fait et jugé, OMNIS doit le valider');

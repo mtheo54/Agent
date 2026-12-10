@@ -43,6 +43,10 @@ int wmain(int argc, wchar_t** argv) {
         s.brainReady = s.stt = s.tts = true;
         s.diffusionFound = true;
         s.videos = L"2 proposées · 0 publiée";
+        s.feuN = 2;
+        s.feuTitre = L"Mon ventilateur me déteste";
+        s.feuQuestion = L"Envoyer les prompts acceptés chez Google ?";
+        s.feuSans = s.feuConversation = true;
         return s;
     };
     const auto action = [&](A a) { got.push_back(a); };
@@ -69,10 +73,14 @@ int wmain(int argc, wchar_t** argv) {
     struct Click { float x, y; A want; const char* name; };
     const float col0 = 32 + 261.f / 2, col1 = 32 + 261 + 14 + 261.f / 2;
     const Click clicks[] = {
-        {col0, 440 + 33, A::Talk, "PARLER"},          {col1, 440 + 33, A::ToggleAvatar, "MASQUER"},
-        {col0, 520 + 33, A::Settings, "REGLAGES"},    {col1, 520 + 33, A::Diffusion, "OMNIS DIFFUSION"},
-        {col0, 600 + 33, A::Help, "AIDE"},            {col1, 600 + 33, A::Quit, "QUITTER"},
-        {100, 692, A::Autostart, "LANCER AVEC WINDOWS"}, {300, 300, A::None, "encadre ETAT (rien)"},
+        {col0, 562 + 33, A::Talk, "PARLER"},          {col1, 562 + 33, A::ToggleAvatar, "MASQUER"},
+        {col0, 642 + 33, A::Settings, "REGLAGES"},    {col1, 642 + 33, A::Diffusion, "OMNIS DIFFUSION"},
+        {col0, 722 + 33, A::Help, "AIDE"},            {col1, 722 + 33, A::Quit, "QUITTER"},
+        {100, 814, A::Autostart, "LANCER AVEC WINDOWS"}, {300, 300, A::None, "encadre ETAT (rien)"},
+        // TON FEU VERT : oui, sans visuels, non (un 1er clic demande « sûr ? »), puis non confirmé, conversation
+        {94, 523, A::FeuOui, "FEU : OUI"},            {214, 523, A::FeuSans, "FEU : SANS VISUELS"},
+        {349, 523, A::None, "FEU : NON (1er clic)"},  {349, 523, A::FeuNon, "FEU : NON (confirme)"},
+        {478, 523, A::Conversation, "FEU : CONVERSATION"}, {300, 470, A::None, "titre du feu (rien)"},
     };
     int fails = 0;
     for (const auto& c : clicks) {

@@ -105,6 +105,7 @@ check(len(recu) == 1, f'un seul prompt envoyé à Gemini (reçus : {len(recu)})'
 check(bool(recu) and recu[0]['mode'] == 'video', 'le mode Vidéo est choisi avant l\'envoi')
 check(bool(recu) and recu[0]['t'].strip() == P1, 'le prompt tapé est exactement celui accepté par OMNIS')
 check(res.get('prompt') == P1 and res.get('par') == 'chrome' and not res.get('erreur'), 'résultat écrit dans veo/faites')
+check('Je crée ta vidéo' in res.get('reponse', '') and P1 not in res.get('reponse', ''), f"la réponse de Gemini est gardée pour la conversation ({res.get('reponse', '')!r})")
 f = Path(res.get('fichier', '/nulle/part'))
 check(f.exists() and f.read_bytes() == clip.read_bytes() and f.parent == pont / 'veo' / 'clips' / 'v123', 'clip téléchargé dans veo/clips/<id>/ (identique)')
 check(not (pont / 'veo' / 'faites' / 'v123__l1.json').exists(), 'une demande en mode API est laissée à Omnis Diffusion')

@@ -16,7 +16,7 @@ using companion::LauncherView;
 
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) {
-        std::fwprintf(stderr, L"usage : launcherdemo <polices> <sortie.png> [normal|ecoute|telechargement|jeu|survol]\n");
+        std::fwprintf(stderr, L"usage : launcherdemo <polices> <sortie.png> [normal|ecoute|telechargement|jeu|survol|feu]\n");
         return 2;
     }
     const std::wstring state = argc > 3 ? argv[3] : L"normal";
@@ -66,6 +66,12 @@ int wmain(int argc, wchar_t** argv) {
         st.diffusionFound = false;
         st.autostart = false;
         st.videos = L"aucune pour l'instant";
+    } else if (state == L"feu") {
+        st.videos = L"5 proposées · 2 à l'atelier · 3 publiées";
+        st.feuN = 3;
+        st.feuTitre = L"Mon ventilateur me déteste";
+        st.feuQuestion = L"Envoyer les prompts acceptés chez Google ?";
+        st.feuSans = st.feuConversation = true;
     } else if (state == L"jeu") {
         st.mode = 1;
         st.avatarVisible = false;
@@ -73,7 +79,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     view.SetStatus(st);
     view.Tick(0.2f);
-    if (state == L"survol") view.MouseMove(150.f, 548.f);  // tuile RÉGLAGES
+    if (state == L"survol") view.MouseMove(150.f, 670.f);  // tuile RÉGLAGES
+    if (state == L"feu") view.MouseMove(94.f, 523.f);      // bouton OUI
 
     rt->BeginDraw();
     view.Render(ctx.Get(), scale);

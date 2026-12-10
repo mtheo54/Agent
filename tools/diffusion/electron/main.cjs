@@ -283,6 +283,9 @@ app.whenReady().then(() => {
   ipcMain.handle('pontVeille', wrap(async () => PONT.veille()));
   ipcMain.handle('pontBilans', wrap(async () => PONT.bilans()));
   ipcMain.handle('pontValidations', wrap(async l => PONT.validations(l)));
+  ipcMain.handle('pontReponses', wrap(async () => PONT.reponses()));
+  ipcMain.handle('pontReponseLue', wrap(async f => PONT.reponseLue(f)));
+  ipcMain.handle('pontConversation', wrap(async o => PONT.conversation(o.id, o.html)));
   ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });
   ipcMain.handle('openPont', () => shell.openPath(PONT.dir()));
   ipcMain.handle('listCaptures', () => listCaptures());

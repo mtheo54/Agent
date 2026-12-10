@@ -11,7 +11,8 @@ namespace {
 
 constexpr float kL = 32.f;                   // marge gauche
 constexpr float kW = LauncherView::kWidth - 2 * kL;  // largeur utile
-constexpr float kTilesTop = 440.f, kTileH = 66.f, kGap = 14.f;
+constexpr float kTilesTop = 562.f, kTileH = 66.f, kGap = 14.f;
+constexpr float kFeuTop = 434.f, kFeuBottom = 548.f;
 
 struct Tile {
     const wchar_t* label;
@@ -26,6 +27,7 @@ void LauncherView::Init(ID2D1Factory1* factory, IDWriteFactory* dwrite, const st
 
 void LauncherView::SetStatus(const LauncherStatus& s) {
     if (s == status_) return;
+    if (s.feuTitre != status_.feuTitre || s.feuQuestion != status_.feuQuestion) confirmNon_ = false;
     status_ = s;
     dirty_ = true;
 }
@@ -46,9 +48,24 @@ D2D1_RECT_F LauncherView::TileRect(int i) const {
     return {x, y, x + w, y + kTileH};
 }
 
+D2D1_RECT_F LauncherView::FeuRect(int hit) const {
+    const auto& s = status_;
+    if (!s.feuN) return {0, 0, 0, 0};
+    const float y0 = kFeuBottom - 38.f, y1 = kFeuBottom - 12.f, x0 = kL + 22.f;
+    const float wOui = 80.f, wSans = 140.f, wNon = 110.f, wConv = 136.f, g = 10.f;
+    if (hit == kFeuOui) return {x0, y0, x0 + wOui, y1};
+    if (hit == kFeuSans) return s.feuSans ? D2D1_RECT_F{x0 + wOui + g, y0, x0 + wOui + g + wSans, y1} : D2D1_RECT_F{0, 0, 0, 0};
+    const float xn = x0 + wOui + g + (s.feuSans ? wSans + g : 0.f);
+    if (hit == kFeuNon) return {xn, y0, xn + wNon, y1};
+    if (hit == kConversation) return {kL + kW - 22.f - wConv, y0, kL + kW - 22.f, y1};
+    return {0, 0, 0, 0};
+}
+
 int LauncherView::HitTest(float x, float y) const {
-    const auto in = [&](const D2D1_RECT_F& r) { return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+    const auto in = [&](const D2D1_RECT_F& r) { return r.right > r.left && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
     if (in(CloseRect())) return kClose;
+    for (int h : {kFeuOui, kFeuSans, kFeuNon, kConversation})
+        if (in(FeuRect(h))) return h;
     for (int i = 0; i < 6; ++i)
         if (in(TileRect(i))) return kTile0 + i;
     if (in(AutostartRect())) return kAutostart;
@@ -72,7 +89,20 @@ void LauncherView::MouseLeave() {
 
 LauncherView::Action LauncherView::MouseDown(float x, float y) {
     dirty_ = true;
-    switch (HitTest(x, y)) {
+    const int h = HitTest(x, y);
+    if (h == kFeuNon) {
+        if (!confirmNon_) {  // premier clic : « sûr ? »
+            confirmNon_ = true;
+            return Action::None;
+        }
+        confirmNon_ = false;
+        return Action::FeuNon;
+    }
+    confirmNon_ = false;
+    switch (h) {
+        case kFeuOui: return Action::FeuOui;
+        case kFeuSans: return Action::FeuSans;
+        case kConversation: return status_.feuConversation ? Action::Conversation : Action::None;
         case kClose: return Action::Close;
         case kTile0 + 0: return Action::Talk;
         case kTile0 + 1: return Action::ToggleAvatar;
@@ -125,6 +155,7 @@ void LauncherView::Render(ID2D1DeviceContext* ctx, float scale) {
     p_.Background();
     Header();
     State();
+    Feu();
     Tiles();
     Footer();
     ctx_ = nullptr;
@@ -177,6 +208,30 @@ void LauncherView::State() {
     row(L"vidéos tiktok", s.videos.empty() ? L"studio coupé" : s.videos, s.videos.empty() ? "dim" : "text");
 }
 
+void LauncherView::Feu() {
+    const auto& s = status_;
+    const D2D1_RECT_F box{kL, kFeuTop, kL + kW, kFeuBottom};
+    p_.Box(box, s.feuN > 1 ? (L"TON FEU VERT · " + std::to_wstring(s.feuN) + L" EN ATTENTE") : std::wstring(L"TON FEU VERT"), s.feuN > 0);
+    const float x = box.left + 22;
+    if (!s.feuN) {
+        p_.Text(L"Rien n'attend ta réponse.", "sans17", x, box.top + 46, "dim", 0.f, kW - 44);
+        return;
+    }
+    p_.Text(L"« " + s.feuTitre + L" »", "sans17", x, box.top + 34, "text", 0.f, kW - 44);
+    p_.Text(s.feuQuestion, "mono11", x, box.top + 58, "amber", 1.f, kW - 44);
+    const auto bouton = [&](int hit, const std::wstring& label, const char* survol, bool actif = true) {
+        const D2D1_RECT_F r = FeuRect(hit);
+        if (r.right <= r.left) return;
+        const bool h = hover_ == hit && actif;
+        ctx_->DrawRectangle(r, p_.Brush(h ? survol : actif ? "line" : "muted"), 1.f);
+        p_.Text(label, "mono11", r.left + 12, r.top + 6, !actif ? "muted" : h ? survol : "text", 1.5f);
+    };
+    bouton(kFeuOui, s.feuQuestion.find(L"Publier") == 0 ? L"PUBLIER" : L"OUI", "green");
+    bouton(kFeuSans, L"SANS VISUELS", "white");
+    bouton(kFeuNon, confirmNon_ ? L"SÛR ? NON" : L"NON", "red");
+    bouton(kConversation, L"CONVERSATION", "white", s.feuConversation);
+}
+
 void LauncherView::Tiles() {
     const auto& s = status_;
     const Tile tiles[6] = {
@@ -216,8 +271,8 @@ void LauncherView::Footer() {
     if (s.autostart) ctx_->FillRectangle({box.left + 3, box.top + 3, box.right - 3, box.bottom - 3}, p_.Brush("green"));
     p_.Text(L"LANCER AVEC WINDOWS", "mono11", r.left + 26, r.top + 4, hover ? "white" : "soft", 2.f);
     p_.Text(s.autostart ? L"discret, près de l'horloge" : L"coupé", "mono11", r.left + 230, r.top + 4, s.autostart ? "dim" : "muted", 1.f);
-    ctx_->DrawLine({kL, 716}, {kWidth - kL, 716}, p_.Brush("line"), 1.f);
-    p_.Text(L"Fermer cette fenêtre ne quitte pas Omnis : il reste près de l'horloge.", "mono11", kL, 726, "muted", 0.5f, kW);
+    ctx_->DrawLine({kL, 838}, {kWidth - kL, 838}, p_.Brush("line"), 1.f);
+    p_.Text(L"Fermer cette fenêtre ne quitte pas Omnis : il reste près de l'horloge.", "mono11", kL, 848, "muted", 0.5f, kW);
 }
 
 }  // namespace companion

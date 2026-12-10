@@ -15,6 +15,7 @@
 //
 // Tout le travail tourne sur un thread dédié en priorité basse ; "pause" interrompt immédiatement.
 
+#include "audio/Comprehension.hpp"
 #include "audio/DiscordBridge.hpp"
 #include "audio/OmnisAnalyzer.hpp"
 #include "audio/SpeakerId.hpp"
@@ -180,6 +181,7 @@ private:
     void React(const std::string& clip);              // geste, filtré par l'expressivité
     void SetMoodFor(const std::string& clip, int seconds);
     std::string ToneContext() const;
+    void NoteReplique(const std::string& text);
 
     OrchestratorDeps d_;
     CompanionConfig cfg_;  // copie propre au thread de l'orchestrateur (mise à jour par UpdateConfig)
@@ -196,6 +198,7 @@ private:
     // Humanisation
     mutable std::mutex emotionMutex_;
     EmotionEstimate lastEmotion_;
+    comprehension::Decalage decalage_ = comprehension::Decalage::Aucun;  // mots et voix qui ne collent pas (même verrou)
     std::chrono::steady_clock::time_point emotionAt_{};
     std::atomic<SpeakingStyle> style_{SpeakingStyle::Normal};
     // Ses dernières façons d'attaquer une réponse : interdites la fois suivante (pas de « Ah ouais ? » en boucle).
@@ -271,6 +274,7 @@ private:
     [[nodiscard]] bool CallsOmnis(const std::string& text) const;
     std::atomic<bool> nameHintGiven_{false};  // « commence par Omnis » expliqué une fois par session
     std::string sttDomain_, lastUserText_;
+    std::string lastOmnisText_;  // sa dernière réplique : contexte d'écoute (ta phrase suivante y répond souvent)
     void UpdateSttVocabulary(bool force = false);
     bool HandleVocabCommand(const std::string& text, const std::string& lower);
     std::optional<std::string> aeForcedBody_;  // compétence After Effects : ce script-là, sans en écrire un autre

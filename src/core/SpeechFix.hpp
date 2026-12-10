@@ -153,7 +153,8 @@ public:
             if (const auto it = domains_.find(d); it != domains_.end())
                 for (size_t i = 0; i < it->second.size() && i < 12; ++i) add(it->second[i]);
         if (p.size() > 2) p.replace(p.size() - 2, 2, ". ");
-        if (!lastUserText.empty()) p += lastUserText.substr(0, 160);
+        // contexte de la conversation (fin de sa dernière réplique + ta dernière phrase, voir Comprehension.hpp)
+        if (!lastUserText.empty()) p += lastUserText.substr(0, 300);
         return p;
     }
 

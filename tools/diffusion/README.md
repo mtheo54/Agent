@@ -61,6 +61,10 @@ Une vidéo d'OMNIS s'arrête avant chaque grande étape et attend ton clic dans 
 
 À chaque étape, « Abandonner la vidéo » l'arrête, et OMNIS apprend que tu l'as refusée. Les allers-retours entre Claude et OMNIS à l'intérieur d'une étape ne te sont pas demandés. Sans ta réponse, la vidéo attend, sans délai. Le tournage garde ses propres boutons (« Tourner maintenant », « Sans tournage »). Réglages → « Tes validations » pour couper tout ça. Test : `node test/feux.test.cjs <dossier atelierstep>`.
 
+**Depuis le launcher d'OMNIS.** Omnis Diffusion écrit dans le pont `validations.json` (ce qui attend) ; le launcher y répond en écrivant `reponses/<id>__<etape>.json` (`{ id, etape, rep: ok|sans|non, par: "launcher" }`). Omnis Diffusion l'applique tout de suite (surveillance du dossier) si ce feu attend toujours, puis efface le fichier. Une réponse à une étape pas encore demandée, ou « sans » au montage, est ignorée.
+
+**La conversation.** Pour chaque vidéo en cours, Omnis Diffusion écrit `conversations/<id>.html` : la proposition d'OMNIS, tes réponses, chaque tour Claude ↔ OMNIS (notes, points demandés, accord ou refus d'OMNIS et pourquoi, ses objections) et les échanges avec Gemini (prompt envoyé, image ou clip reçu, modèle, coût, réponse écrite par Gemini dans Chrome, erreur). Tout le texte est échappé, la page n'a pas de script. Bouton « Voir la conversation » dans l'onglet OMNIS (cadre isolé), bouton CONVERSATION dans le launcher. Aperçu : `test/conversation_apercu.png`.
+
 ## Il s'adapte aux commentaires, sans dériver
 Chaque jour, les commentaires des vidéos d'OMNIS sont triés sur place, sans IA :
 - **écartés** : haine ou sujet sur un groupe protégé (origine, religion, genre, sexualité, handicap), même gentil ; agressions ; tout ce qui pousse au pire (plus méchant, clash d'une personne, infos privées, triche, piratage) ; spam. Ces commentaires ne servent jamais : ni leçon, ni idée, ni réglage, ni réponse automatique. Une vidéo qui en attire beaucoup compte comme un échec, même si elle fait des vues : la polémique ne paie pas ;

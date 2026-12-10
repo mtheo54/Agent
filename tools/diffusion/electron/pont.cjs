@@ -95,12 +95,32 @@ function validations(liste) {
   const l = (Array.isArray(liste) ? liste : []).slice(0, 50).filter(x => x && safeId(x.id)).map(x => ({ id: x.id, titre: String(x.titre || '').slice(0, 120), etape: String(x.etape || '').slice(0, 20), depuis: +x.depuis || 0 }));
   writeJson(path.join(base, 'validations.json'), { schema: SCHEMA, maj: Math.floor(Date.now() / 1000), attente: l }); return l.length;
 }
+/* réponses données depuis le launcher d'OMNIS : pont/reponses/<id>__<etape>.json { id, etape, rep, le }.
+   Omnis Diffusion les applique (si ce feu attend toujours) puis les efface. */
+const ETAPES_FEU = ['script', 'visuels', 'generation', 'montage', 'publication'], REPS = ['ok', 'sans', 'non'];
+function reponses() {
+  const R = sub('reponses'), out = [];
+  for (const f of fs.readdirSync(R)) {
+    if (!f.endsWith('.json') || !f.includes('__')) continue;
+    const j = readJson(path.join(R, f)); if (!j) { out.push({ fichier: f, invalide: true }); continue; }
+    const ok = safeId(j.id) && ETAPES_FEU.includes(j.etape) && REPS.includes(j.rep) && f === `${j.id}__${j.etape}.json`
+      && (j.rep !== 'sans' || j.etape === 'visuels' || j.etape === 'generation');
+    out.push(ok ? { fichier: f, id: j.id, etape: j.etape, rep: j.rep, le: +j.le || 0 } : { fichier: f, invalide: true });
+  }
+  return out;
+}
+function reponseLue(fichier) { const f = String(fichier || ''); if (!/^[\w.-]{1,80}__[a-z]{1,20}\.json$/.test(f)) return false; try { fs.unlinkSync(path.join(sub('reponses'), f)); return true; } catch { return false; } }
+/* la conversation d'une vidéo (Claude ↔ OMNIS, et ce qui a été demandé à Gemini), en HTML déjà échappé, lisible depuis le launcher */
+function conversation(id, html) {
+  id = safeId(id); if (!id) throw new Error('identifiant invalide');
+  const f = path.join(sub('conversations'), id + '.html'), tmp = f + '.tmp'; fs.writeFileSync(tmp, String(html || '').slice(0, 2e6), 'utf8'); fs.renameSync(tmp, f); return f;
+}
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
 
 /* nouvelles propositions : prévient la fenêtre (le fichier est complet, il a été renommé d'un coup) */
-let watcher = null, watcher2 = null, watcher3 = null;
+let watcher = null, watcher2 = null, watcher3 = null, watcher4 = null;
 function watch(onNew) {
-  if (watcher) watcher.close(); if (watcher2) watcher2.close(); if (watcher3) watcher3.close();
+  if (watcher) watcher.close(); if (watcher2) watcher2.close(); if (watcher3) watcher3.close(); if (watcher4) watcher4.close();
   const P = sub('propositions'), A = sub('atelier'), seen = new Set(fs.readdirSync(P)), wait = new Map();
   watcher = fs.watch(P, (_ev, f) => { if (!f || !f.endsWith('.json') || seen.has(f)) return; setTimeout(() => { if (!fs.existsSync(path.join(P, f))) return; seen.add(f); onNew(f.slice(0, -5)); }, 800); });
   /* OMNIS a répondu dans l'atelier : c'est au tour de Claude (ou la vidéo est validée) */
@@ -114,6 +134,12 @@ function watch(onNew) {
     if (!f || !f.endsWith('.json') || !f.includes('__')) return; clearTimeout(wait.get('veo:' + f));
     wait.set('veo:' + f, setTimeout(() => { const id = safeId(f.split('__')[0]); if (id && fs.existsSync(path.join(F, f))) onNew(id); }, 1500));
   });
+  /* tu as répondu depuis le launcher : on applique tout de suite */
+  const R = sub('reponses');
+  watcher4 = fs.watch(R, (_ev, f) => {
+    if (!f || !f.endsWith('.json') || !f.includes('__')) return; clearTimeout(wait.get('rep:' + f));
+    wait.set('rep:' + f, setTimeout(() => { const id = safeId(f.split('__')[0]); if (id && fs.existsSync(path.join(R, f))) onNew(id); }, 600));
+  });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, validations };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, validations, reponses, reponseLue, conversation };

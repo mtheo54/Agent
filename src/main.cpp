@@ -58,6 +58,7 @@
 #include "render/CaptionBar.hpp"
 #include "render/StudioBoard.hpp"
 #include "modules/ContentStudio.hpp"
+#include "modules/Validations.hpp"
 #include "ui/ConfigWindow.hpp"
 #include "ui/LauncherWindow.hpp"
 #include "ui/TrayIcon.hpp"
@@ -842,6 +843,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
     TrayIcon tray;
     std::filesystem::path diffusionExe;
     std::wstring videosLine;
+    std::vector<validations::Attente> feux;  // ce qui attend ta réponse (pont/validations.json)
     auto launcherCacheAt = std::chrono::steady_clock::time_point{};
     const auto refreshLauncherCache = [&](bool force) {  // disque et registre : toutes les 10 s au plus
         const auto now = std::chrono::steady_clock::now();
@@ -849,6 +851,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
         launcherCacheAt = now;
         diffusionExe = FindDiffusionExe(cfg);
         videosLine = log::Widen(ContentResume(cfg));
+        feux = cfg.contentStudio ? validations::Lire(ContentBridgeDir(cfg)) : std::vector<validations::Attente>{};
     };
     const auto launcherStatus = [&]() {
         refreshLauncherCache(false);
@@ -870,6 +873,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
         const SystemMode m = mode.load();
         st.mode = m == SystemMode::Gaming ? 1 : m == SystemMode::Studio ? 2 : m == SystemMode::Idle ? 3 : 0;
         st.videos = videosLine;
+        if (!feux.empty()) {  // la plus ancienne d'abord
+            const auto& f = *std::min_element(feux.begin(), feux.end(), [](const auto& a, const auto& b) { return a.depuis < b.depuis; });
+            st.feuN = static_cast<int>(feux.size());
+            st.feuTitre = log::Widen(f.titre);
+            st.feuQuestion = log::Widen(validations::Question(f.etape));
+            st.feuSans = validations::SansPossible(f.etape);
+            st.feuConversation = !validations::Conversation(ContentBridgeDir(cfg), f.id).empty();
+        }
         return st;
     };
     const auto launcherAction = [&](LauncherView::Action a) {
@@ -894,6 +905,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
                 break;
             }
             case A::Autostart: SetAutostart(!AutostartEnabled()); break;
+            case A::FeuOui:
+            case A::FeuSans:
+            case A::FeuNon:
+            case A::Conversation: {
+                // Même vidéo que celle affichée : la plus ancienne qui attend ta réponse.
+                if (feux.empty()) break;
+                const auto f = *std::min_element(feux.begin(), feux.end(), [](const auto& x, const auto& y) { return x.depuis < y.depuis; });
+                const std::filesystem::path pont = ContentBridgeDir(cfg);
+                if (a == A::Conversation) {
+                    const std::filesystem::path c = validations::Conversation(pont, f.id);
+                    if (!c.empty()) ShellExecuteW(nullptr, L"open", c.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    break;
+                }
+                const char* rep = a == A::FeuOui ? "ok" : a == A::FeuSans ? "sans" : "non";
+                const long long now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+                if (validations::Repondre(pont, f.id, f.etape, rep, now))
+                    log::Info("Launcher : ta réponse « {} » pour « {} » ({}) est dans le pont", rep, f.titre, f.etape);
+                refreshLauncherCache(true);  // la suivante s'affiche tout de suite
+                break;
+            }
             case A::Quit:
                 running = false;
                 launcher.Close();

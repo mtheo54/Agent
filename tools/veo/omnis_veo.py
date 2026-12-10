@@ -63,6 +63,19 @@ def lire(p: Path):
         return None
 
 
+def reponse_gemini(avant: str, apres: str, envoye: str) -> str:
+    """Ce que Gemini a écrit en réponse : les lignes nouvelles de la page, sans le prompt lui-même (au mieux, pour la conversation)."""
+    vues = {l.strip() for l in avant.splitlines()}
+    p = ' '.join(envoye.split())
+    out = []
+    for l in apres.splitlines():
+        l = ' '.join(l.split())
+        if len(l) < 2 or l in vues or l in p or l in out:
+            continue
+        out.append(l)
+    return ' '.join(out)[:600]
+
+
 def pont_defaut() -> Path:
     base = Path(os.environ.get('USERPROFILE') or os.environ.get('HOME') or '.')
     return base / 'Videos' / 'Omnis Diffusion' / 'OMNIS'
@@ -102,6 +115,7 @@ class Veo:
         self.chrome = None
         self.pw = None
         self.browser = None
+        self.reponse = ''
 
     # ---- état partagé avec Omnis Diffusion ----
     def compteur(self) -> dict:
@@ -240,6 +254,8 @@ class Veo:
             page.keyboard.type(texte, delay=self.rng.randint(15, 45) if self.a.pauses else 0)
             self.pause(.8, 2, page)
             avant = page.locator('video').count()
+            texte_avant = page.locator('body').inner_text(timeout=5000)
+            self.reponse = ''
             envoi = self.premier(page, [lambda: page.get_by_role('button', name=RE_ENVOI)])
             if envoi:
                 envoi.click()
@@ -253,12 +269,18 @@ class Veo:
                     src = v.get_attribute('src') or (v.locator('source').first.get_attribute('src') if v.locator('source').count() else None)
                     if src:
                         break
-                corps = page.locator('body').inner_text(timeout=5000)[-3000:]
+                tout = page.locator('body').inner_text(timeout=5000)
+                self.reponse = reponse_gemini(texte_avant, tout, texte)
+                corps = tout[-3000:]
                 if RE_LIMITE.search(corps):
                     raise Erreur('quota', 'Gemini : limite de vidéos atteinte pour aujourd\'hui')
                 if time.time() - t0 > self.a.attente_min * 60:
                     raise Erreur('temps', f'pas de clip au bout de {self.a.attente_min} min')
                 page.wait_for_timeout(3000)
+            try:
+                self.reponse = reponse_gemini(texte_avant, page.locator('body').inner_text(timeout=5000), texte)
+            except Exception:
+                pass
             self.pause(1, 3, page)
             data = self.telecharger(page, ctx, src)
             if len(data) < 1000:
@@ -318,7 +340,7 @@ class Veo:
                     c = self.compteur()
                     c['n'] = int(c.get('n', 0)) + 1
                     ecrire(self.dir / 'compteur.json', c)
-                    self.fait(d, fichier=str(f), modele='Veo (appli Gemini)', usd=0)
+                    self.fait(d, fichier=str(f), modele='Veo (appli Gemini)', usd=0, reponse=self.reponse)
                     print(f'  reçu : {f}')
                 except Erreur as e:
                     print(f'  {e}', file=sys.stderr)
@@ -335,7 +357,7 @@ class Veo:
                         continue
                     else:
                         # interface ou téléchargement : cette demande échoue, Omnis Diffusion monte sans clip
-                        self.fait(d, erreur=str(e), code=e.code)
+                        self.fait(d, erreur=str(e), code=e.code, reponse=self.reponse)
                 except Exception as e:  # Chrome fermé à la main, réseau…
                     print(f'  Chrome : {e.__class__.__name__} {e}', file=sys.stderr)
                     self.fermer()

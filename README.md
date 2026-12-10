@@ -62,6 +62,14 @@ Il a ses animations selon ce qu'il fait :
   énergie et débit, comparés à **ta voix habituelle** (apprise au fil des conversations, mémorisée).
   La voix donne l'agitation, les mots tranchent entre joie et colère. Il adapte alors sa réponse, sa
   diction (plus vive, plus douce ou plus posée) et sa posture.
+- **Il comprend ta phrase dans son contexte** (`src/audio/Comprehension.hpp`) :
+  - la reconnaissance vocale reçoit la fin de sa dernière réplique et ta phrase d'avant : « oui », « non », un prénom
+    ou un mot technique qui répond à sa question sont mieux entendus ;
+  - ta voix qui monte à la fin (intonation de question) remet le « ? » que la transcription oublie souvent ;
+  - quand ta voix et tes mots ne disent pas la même chose (« génial… » d'une voix tendue, « je vais tout casser » en
+    riant), il ne prend plus ça au premier degré : on lui signale une possible ironie ou une vanne ;
+  - on lui rappelle que ta phrase vient de l'oral : un mot qui n'a pas de sens a peut-être été mal entendu, et s'il
+    ne comprend vraiment pas, il te demande en une phrase courte au lieu d'inventer.
 - **Tu peux lui couper la parole** en écoute continue : il se tait et t'écoute (le décodeur s'arrête net).
 - **Voix neuronale** : Qwen3-TTS 0.6B (Apache 2.0) via qwentts.cpp, sur le GPU (Vulkan), en streaming.
   Sa voix part d'un **francophone natif** (corpus CML-TTS, CC-BY 4.0, voir `assets/voice/omnis/SOURCES.md`) :
@@ -644,8 +652,13 @@ elle date de plus de 3 jours. Testée sur un faux TikTok local (`tools/veille/te
 du vrai TikTok peuvent changer.
 
 **Rien ne se fait sans toi.** Avant chaque grande étape d'une vidéo (commencer, visuels, envoi chez Google, montage,
-publication), Omnis Diffusion s'arrête et attend ton clic dans l'onglet OMNIS ; le launcher affiche combien de vidéos
-attendent ton feu vert. Les échanges entre Claude et OMNIS dans une étape ne te sont pas demandés.
+publication), Omnis Diffusion s'arrête et attend ton clic. Tu peux répondre dans l'onglet OMNIS ou **dans le launcher
+d'OMNIS** : l'encadré « Ton feu vert » montre la plus ancienne vidéo qui attend, la question et les boutons OUI (PUBLIER
+pour la publication), SANS VISUELS (quand ça a un sens), NON (deux clics : « SÛR ? NON ») et CONVERSATION. Les échanges
+entre Claude et OMNIS dans une étape ne te sont pas demandés, mais tu peux les lire : **CONVERSATION** ouvre la page de
+la vidéo (pont `conversations/<id>.html`) avec la proposition d'OMNIS, tes réponses, chaque tour (ce que Claude demande,
+ce qu'OMNIS accepte ou refuse et pourquoi) et ce qui a été demandé à Gemini (prompt envoyé, image ou clip reçu, réponse
+de Gemini, erreur). Même page dans Omnis Diffusion (« Voir la conversation »).
 
 **Ses images et clips générés.** Après le script, Claude peut proposer des images (Nano Banana) et des clips de 8 s
 (Veo) pour les phrases qui en ont besoin ; OMNIS accepte ou refuse chaque prompt, et seuls ceux acceptés par les deux

@@ -10,6 +10,7 @@
 import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
+import { conversationHtml } from './conversation.js';
 import * as AD from './adapt.js';
 import { PLAN_SCHEMA, planPrompt, verifierPlan, zoomsClics, ecranClic, passage, AUTORISES } from './tournage.js';
 import { tourner } from './tournage-run.js';
@@ -458,12 +459,12 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
       msg(`Nano Banana dessine la ligne ${v.ligne} de « ${p.titre} »…`);
       const r = await NAT.gemini({ id: p.id, nom: `l${v.ligne}-v${p.version || 1}`, prompt: v.prompt });
       if (r.error) {
-        faites[v.ligne] = { prompt: v.prompt, erreur: r.error };
+        faites[v.ligne] = { prompt: v.prompt, erreur: r.error, le: Math.floor(Date.now() / 1000) };
         msg(`Image de la ligne ${v.ligne} : ${r.error}`);
         if (['budget', 'no_key', 'quota'].includes(r.code)) break;  /* inutile d'insister pour les suivantes */
         continue;
       }
-      faites[v.ligne] = { prompt: v.prompt, fichier: r.ok.fichier, modele: r.ok.modele, usd: Math.round(r.ok.usd * 1000) / 1000 };
+      faites[v.ligne] = { prompt: v.prompt, fichier: r.ok.fichier, modele: r.ok.modele, usd: Math.round(r.ok.usd * 1000) / 1000, le: Math.floor(Date.now() / 1000) };
     }
   }
   /* clips Veo : la demande part (programme Chrome ou API), puis on attend le résultat sans bloquer la vidéo plus de attenteH heures */
@@ -474,7 +475,8 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
       const f = faits[c.ligne], nom = `l${c.ligne}`;
       if (f && f.prompt === c.prompt && (f.fichier || f.erreur)) continue;
       const r = await NAT.veoResultat({ id: p.id, nom, prompt: c.prompt });
-      if (r.ok) { faits[c.ligne] = r.ok.fichier ? { prompt: c.prompt, fichier: r.ok.fichier, modele: r.ok.modele || '', usd: r.ok.usd || 0, par: r.ok.par || 'chrome' } : { prompt: c.prompt, erreur: r.ok.erreur || 'échec', code: r.ok.code || '' };
+      if (r.ok) { const rq = f && f.demande ? { demande: f.demande } : {}, rp = r.ok.reponse ? { reponse: String(r.ok.reponse).slice(0, 600) } : {}, le = +r.ok.le || Math.floor(Date.now() / 1000);
+        faits[c.ligne] = r.ok.fichier ? { prompt: c.prompt, fichier: r.ok.fichier, modele: r.ok.modele || '', usd: r.ok.usd || 0, par: r.ok.par || 'chrome', le, ...rq, ...rp } : { prompt: c.prompt, erreur: r.ok.erreur || 'échec', code: r.ok.code || '', par: r.ok.par || '', le, ...rq, ...rp };
         msg(r.ok.fichier ? `Clip Veo de la ligne ${c.ligne} de « ${p.titre} » reçu.` : `Clip Veo de la ligne ${c.ligne} : ${r.ok.erreur}`); continue; }
       if (!f || f.prompt !== c.prompt || !f.demande) {
         if (!v.ok) { faits[c.ligne] = { prompt: c.prompt, erreur: v.raison }; continue; }
@@ -666,16 +668,37 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     } finally { busy = false; }
     return n;
   }
+  /* tes réponses données depuis le launcher d'OMNIS (pont/reponses) : appliquées si ce feu attend toujours, puis effacées */
+  async function reponsesLauncher() {
+    if (!NAT.pontReponses) return;
+    const r = await NAT.pontReponses().catch(() => null); if (!r || !r.ok) return;
+    for (const x of r.ok) {
+      if (!x.invalide) { const f = feuxDe(x.id)[x.etape];
+        if (f && !f.rep) { repondre(x.id, x.etape, x.rep); msg(`Réponse du launcher : ${ETAPES[x.etape].toLowerCase()} → ${x.rep === 'ok' ? 'oui' : x.rep === 'sans' ? 'sans' : 'non'}.`); } }
+      await NAT.pontReponseLue(x.fichier).catch(() => { });
+    }
+  }
+  /* la conversation de chaque vidéo en cours, pour le launcher (réécrite seulement si elle a changé) */
+  const convVue = new Map();
+  const conversation = (prop, at) => conversationHtml({ prop, at, feux: feuxDe(prop.id), etapes: ETAPES });
+  async function conversations(items) {
+    if (!NAT.pontConversation) return;
+    for (const x of items) { const html = conversation(x.prop, x.atelier); if (convVue.get(x.prop.id) === html) continue;
+      const r = await NAT.pontConversation({ id: x.prop.id, html }).catch(() => null); if (r && r.ok) convVue.set(x.prop.id, html); }
+  }
   async function passe() {
     let n = 0;
     {
+      await reponsesLauncher();
       const r = await NAT.pontList(); if (r.error) { msg('Pont OMNIS : ' + r.error); return 0; }
       for (const item of r.ok.filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide')).reverse()) { /* les plus anciennes d'abord */
         try { const st = await process(item); if (st === 'tour' || st === 'publie' || st === 'abandon') n++; }
         catch (e) { console.error(e); msg(`Vidéo d'OMNIS : ${e.message || e}`); if (e.code === 'no_key') break; }
       }
       /* ce qui attend ta réponse, pour le launcher d'OMNIS (il affiche le nombre) */
-      if (NAT.pontValidations) { const r2 = await NAT.pontList(); const att = (r2.ok || []).filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide')).map(x => ({ id: x.prop.id, titre: x.prop.titre, f: feuEnAttente(x.prop.id) })).filter(x => x.f).map(x => ({ id: x.id, titre: x.titre, etape: x.f.etape, depuis: Math.floor(x.f.depuis / 1000) })); await NAT.pontValidations(att).catch(() => { }); }
+      const r2 = await NAT.pontList(), actifs = (r2.ok || []).filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide'));
+      await conversations(actifs.slice(0, 30)).catch(e => console.warn('conversations', e));
+      if (NAT.pontValidations) { const att = actifs.map(x => ({ id: x.prop.id, titre: x.prop.titre, f: feuEnAttente(x.prop.id) })).filter(x => x.f).map(x => ({ id: x.id, titre: x.titre, etape: x.f.etape, depuis: Math.floor(x.f.depuis / 1000) })); await NAT.pontValidations(att).catch(() => { }); }
       await ttDrafts();
     }
     return n;
@@ -683,5 +706,5 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES };
+  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES, conversation };
 }
