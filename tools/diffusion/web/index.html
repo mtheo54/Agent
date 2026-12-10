@@ -88,6 +88,7 @@
 <button class="ib" id="snapT" aria-pressed="true" title="Magnétisme (N)" aria-label="Magnétisme"></button>
 <button class="ib" id="bSplit" title="Couper au curseur (S)" aria-label="Couper au curseur"></button>
 <button class="ib" id="bBeat" style="width:auto;padding:0 8px;font-weight:600" title="Caler les coupes de la piste Vidéo sur les temps de la musique (B)" aria-label="Caler sur le beat">♪ Beat</button>
+<button class="ib" id="bSt" style="width:auto;padding:0 8px;font-weight:600" title="Sous-titres mot à mot calés sur la voix (T)" aria-label="Sous-titres mot à mot">Aa Sous-titres</button>
 <button class="ib" id="bDel" title="Supprimer (Suppr, Maj+Suppr pour refermer le trou)" aria-label="Supprimer"></button>
 <span class="sp"></span>
 <span class="hint" id="edMsg" role="status"></span>
@@ -102,6 +103,17 @@
 </div>
 <p class="keys"><kbd>Espace</kbd> lecture · <kbd>V</kbd> sélection · <kbd>C</kbd> lame · <kbd>S</kbd> couper · <kbd>K</kbd> image clé sur la position · <kbd>J</kbd> <kbd>L</kbd> image clé précédente / suivante · <kbd>Suppr</kbd> effacer, <kbd>Maj</kbd>+<kbd>Suppr</kbd> refermer le trou · <kbd>←</kbd> <kbd>→</kbd> image par image · <kbd>Ctrl</kbd>+<kbd>D</kbd> dupliquer · <kbd>Ctrl</kbd>+<kbd>Z</kbd> annuler</p>
 <div class="dlg" id="dlg" hidden><div class="dlgb"><h3>Vidéo rendue</h3><video id="dlgV" controls playsinline></video><p class="note" id="dlgT"></p><div class="acts"><button class="nb pri" id="dlgSave">Enregistrer le fichier</button><button class="nb" id="dlgAdd">Ajouter à la conduite</button><select id="dlgAcc" hidden aria-label="Chaîne"></select><button class="nb" id="dlgYt" hidden>Publier sur YouTube</button><button class="nb" id="dlgClose">Fermer</button></div></div></div>
+<div class="dlg" id="stDlg" hidden><div class="dlgb" style="max-width:640px"><h3>Sous-titres mot à mot</h3>
+<p class="note">Colle le texte (paroles, script). Il est posé mot à mot sur la voix du son choisi, d'après son énergie : calcul local, sans IA, en une fraction de seconde. Ajuste ensuite à la main : le monteur retient tes retouches.</p>
+<label class="fl">Texte<textarea id="stTxt" rows="6" placeholder="Le texte dit ou chanté, dans l'ordre"></textarea></label>
+<label class="fl">Son à suivre<select id="stSrc"></select></label>
+<span class="row"><label class="fl">Mots par sous-titre<input type="number" id="stN" min="1" max="8" value="3"></label><label class="fl">Entrée<select id="stAnim"><option value="mot">Mot à mot (chaque mot apparaît quand il est dit)</option><option value="karaoke">Karaoké (le mot dit s'allume)</option></select></label></span>
+<p class="note" id="stAppris"></p>
+<div class="acts"><button class="nb" id="stOubli">Oublier mes retouches</button><span class="sp"></span><button class="nb" id="stClose">Annuler</button><button class="nb pri" id="stGo">Poser les sous-titres</button></div></div></div>
+<div class="dlg" id="serieDlg" hidden><div class="dlgb" style="max-width:560px"><h3>Exporter en série</h3>
+<p class="note" id="serieNote"></p>
+<label class="fl">Nombre de vidéos<input type="number" id="serieN" min="2" max="8" value="3"></label>
+<div class="acts"><button class="nb" id="serieClose">Annuler</button><button class="nb pri" id="serieGo">Exporter</button></div></div></div>
 <div class="dlg" id="convDlg" hidden><div class="dlgb" style="max-width:880px"><h3>Conversation</h3><div id="convBox" style="width:100%;height:70vh"></div><div class="acts"><button class="nb" id="convClose">Fermer</button></div></div></div>
 <div class="dlg" id="setDlg" hidden><div class="dlgb scroll-y"><h3>Réglages de l'application</h3>
 <label class="fl">Clé API Claude<input type="password" id="setKey" placeholder="sk-ant-… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>

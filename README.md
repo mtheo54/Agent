@@ -157,6 +157,21 @@ Dès qu'un jeu est détecté (processus connu ou appli plein écran) :
 
 Tout se rétablit automatiquement à la sortie du jeu. `gameIsolation: false` pour désactiver le confinement.
 
+## Pendant le montage : petit cerveau, la carte est à toi
+
+Dès qu'un logiciel de montage est ouvert (Omnis Diffusion, Premiere Pro, After Effects, DaVinci Resolve, CapCut, Vegas), Omnis passe en **mode montage** (infobulle « Omnis — mode montage (petit cerveau) ») au lieu de rester en plein régime :
+- le gros cerveau quitte la mémoire et un **petit modèle** prend le relais : Qwen 2B par défaut (≈ 1,5 Go), sur le **processeur**, avec la moitié des threads. Il suffit pour discuter, trouver des sujets de vidéos, ouvrir une appli ou piloter le PC vite fait. Le mode expert (35B) est coupé ;
+- la voix neuronale est déchargée (comme en jeu) et l'auto-entraînement, s'il tourne, passe en version légère sur le processeur ;
+- un jeu reste prioritaire : jeu > musique (DAW) > inactif > montage.
+
+Avant, tout chargé pendant un montage, on approchait les 15 Go ; en mode montage, Omnis garde environ 2 Go (estimation, à vérifier dans le moniteur de perfs : ça dépend du modèle téléchargé). Tu n'as plus besoin de le fermer pour monter. « Ouvre Omnis Diffusion » marche à la voix.
+
+Réglages dans `companion.json` :
+- `montageCerveau` : `"0.8b"` (le plus léger), `"2b"` (par défaut), `"4b"` (plus malin, ≈ 2,7 Go) ou `"off"` (pas de mode montage) ;
+- `montageCarte` : `true` pour mettre ce petit modèle sur la carte graphique (plus rapide, mais prend un peu de VRAM au monteur) ; `false` par défaut.
+
+Si le modèle demandé n'est pas téléchargé, Omnis prend le plus gros déjà présent qui ne le dépasse pas.
+
 ### Moniteur de perfs et presets
 
 Pendant chaque partie, Omnis mesure **ce qu'il coûte vraiment à ton jeu** :
@@ -603,6 +618,12 @@ Pendant l'auto-entraînement (PC inactif), une fois les vidéos étudiées, il f
    réécrit jusqu'à trois fois ;
 6. il enregistre la voix-off : la sienne, ou **la tienne** s'il l'a apprise (« prends ma voix ») ;
 7. il dépose la proposition dans `Vidéos\Omnis Diffusion\OMNIS`, et l'**atelier** commence.
+
+**Coupé en plein élan ? Il reprend où il en était.** Si tu touches le PC pendant la séance (ou si tu le fermes), la séance
+s'arrête tout de suite, mais OMNIS a noté où il en était (`studio_en_cours.json` dans ses données : sujet, format,
+recherches faites, meilleur script jusque-là). À la séance suivante, il reprend ce sujet là où il l'avait laissé au lieu
+de tout recommencer. Une reprise de plus de 48 h, ou la 4e reprise du même sujet, est abandonnée et il repart de zéro
+(logique : `src/modules/StudioReprise.hpp`, test : `tools/sim/reprisetest.cpp`).
 
 **L'atelier avec Claude.** Claude juge sans complaisance le sujet, l'accroche et le script, puis le montage sur ses
 images clés. Il note sur 10 et donne chaque correction. À sa séance suivante, OMNIS relit chaque point : il

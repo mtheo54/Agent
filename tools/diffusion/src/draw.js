@@ -70,6 +70,9 @@ function rich(ctx, c, local, w, h) {
   if (c.anim === 'pop') { sc = .7 + .3 * EASE.rebond(k); a = clamp(local / .08, 0, 1); } else if (c.anim === 'monte') { dy = (1 - EASE.out(k)) * px * .8; a = EASE.out(k); } else if (c.anim === 'fondu') a = k;
   a *= clamp((c.l - local) / .12, 0, 1) * V('opacity') / 100;
   const per = c.anim === 'mot' ? Math.max(.08, Math.min(.35, (c.l * .7) / Math.max(1, words.length))) : 0;
+  /* instants des mots (sous-titres calés sur la voix) : le mot apparaît quand il est dit ; karaoké : le mot dit s'allume */
+  const tm = Array.isArray(c.mots) && c.mots.length === words.length ? c.mots.map(x => +x.t || 0) : null;
+  const kara = c.anim === 'karaoke', dit = kara ? (tm ? tm.reduce((n, t, i) => local >= t ? i : n, -1) : Math.min(words.length - 1, Math.floor(local / Math.max(.05, c.l / Math.max(1, words.length))))) : -1;
   const cx = w / 2 + V('x') / 100 * w, cy = h * V('y') / 100 + dy, s2 = sc * V('scale') / 100;
   ctx.save(); ctx.globalAlpha *= a; ctx.translate(cx, cy); ctx.rotate(V('rot') * Math.PI / 180); ctx.scale(s2, s2); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   let maxTw = 0;
@@ -77,8 +80,9 @@ function rich(ctx, c, local, w, h) {
     const tw = ln.reduce((s, o) => s + o.ww, 0) + sp * (ln.length - 1), yy = (i - (L.length - 1) / 2) * lh; let x = -tw / 2; maxTw = Math.max(maxTw, tw);
     if (c.style === 'encadre') { ctx.fillStyle = c.box || '#fff'; ctx.beginPath(); ctx.roundRect(x - px * .3, yy - lh / 2, tw + px * .6, lh, px * .18); ctx.fill(); }
     ln.forEach(o => {
-      const on = hl.has(norm(o.wd));
-      let wa = 1, ws = 1; if (per) { const q = clamp((local - o.i * per) / .14, 0, 1); wa = q; ws = .6 + .4 * EASE.rebond(q); }
+      const on = hl.has(norm(o.wd)) || o.i === dit;
+      let wa = 1, ws = 1; if (per) { const q = clamp((local - (tm ? tm[o.i] : o.i * per)) / .14, 0, 1); wa = q; ws = .6 + .4 * EASE.rebond(q); }
+      if (kara) { const q = o.i === dit ? clamp((local - (tm ? tm[o.i] : 0)) / .12, 0, 1) : 0; ws = 1 + .14 * EASE.rebond(q); wa = o.i <= dit ? 1 : .55; }
       if (wa <= 0) { x += o.ww + sp; return; }
       ctx.save(); ctx.globalAlpha *= wa; ctx.translate(x + o.ww / 2, yy); ctx.scale(ws, ws); ctx.translate(-o.ww / 2, 0);
       if (c.style === 'encadre') { ctx.fillStyle = on ? acc : '#111'; ctx.fillText(o.wd, 0, 0); }

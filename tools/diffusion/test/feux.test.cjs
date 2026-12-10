@@ -72,7 +72,9 @@ const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a s
       listCaptures: async () => [], notify: async n => window.__notif(n),
     }, { get: (t, k) => k in t ? t[k] : (k.startsWith('on') ? () => { } : async () => ({ ok: null })) });
   });
-  await page.goto('file://' + path.resolve(__dirname, '../web/index.html')); await page.waitForTimeout(2500);
+  /* créneaux du jour : la page vit à 9 h du matin, sinon le prochain créneau d'OMNIS dépend de l'heure du test */
+  { const d = new Date(); d.setHours(9, 0, 0, 0); await page.clock.install({ time: d }); }
+  await page.goto('file:///' + path.resolve(__dirname, '../web/index.html')); await page.waitForTimeout(2500);
   const run = () => page.evaluate(() => window.ODM.OM.run());
   const at = id => { try { return JSON.parse(fs.readFileSync(path.join(base, 'atelier', (id || ID) + '.json'), 'utf8')); } catch { return null; } };
   const ret = id => { try { return JSON.parse(fs.readFileSync(path.join(base, 'retours', (id || ID) + '.json'), 'utf8')); } catch { return null; } };

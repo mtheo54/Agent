@@ -56,6 +56,8 @@ const JUGES = [
   });
   await page.exposeFunction('__log', s => console.log('  page>', s));
   const H = 36e5, ages = { yt12: 13, yt3j: 80, yt2: 2 };
+  /* créneaux du jour : la page vit à 9 h du matin, sinon le prochain créneau d'OMNIS dépend de l'heure du test */
+  { const d = new Date(); d.setHours(9, 0, 0, 0); await page.clock.install({ time: d }); }
   await page.addInitScript(ages => {
     const ab = d => { let s = ''; const u = new Uint8Array(d); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
     window.__ret = [];
@@ -78,7 +80,7 @@ const JUGES = [
     for (const [id, h] of Object.entries(ages)) m['old-' + id] = { yt: id, pubAt: new Date(Date.now() - h * 36e5).toISOString(), duree: 20 };
     localStorage.setItem('od-omnis', JSON.stringify(m));
   }, ages);
-  await page.goto('file://' + path.resolve(__dirname, '../web/index.html')); await page.waitForTimeout(2500);
+  await page.goto('file:///' + path.resolve(__dirname, '../web/index.html')); await page.waitForTimeout(2500);
   /* un créneau OMNIS libre (YouTube) pour la publication */
   await page.evaluate(() => { const s = window.OD.slots().find(x => x.acc === 'omnis' && x.on && x.st === 'todo' && x.pf === 'yt'); if (!s) throw new Error('pas de créneau OMNIS YouTube'); });
   const run = () => page.evaluate(() => window.ODM.OM.run());

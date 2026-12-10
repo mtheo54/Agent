@@ -160,12 +160,25 @@ Quand tu importes une musique, son tempo et la position de chaque temps sont cal
 
 Tests : `node test/beat.test.cjs` (tempo de 90 à 174 BPM, temps à moins de 10 ms près, meilleur passage, calage) et `node test/beatpage.test.cjs` (dans la vraie page). Le tempo est cherché entre 70 et 180 BPM : un morceau à 174 BPM est lu à 87, d'où le bouton × 2.
 
+## Sous-titres mot à mot
+Bouton **« Aa Sous-titres »** de la timeline (touche **T**) : colle le texte (paroles, script), choisis le son à suivre, et chaque mot est posé sur la voix. Pas d'IA : l'énergie du son repère les passages où ça parle, et chaque mot y reçoit un instant selon son nombre de syllabes (`src/soustitres.js`, quelques millisecondes, rien n'est envoyé). Les sous-titres sont coupés tous les N mots, sur la ponctuation et sur les silences. Deux entrées : **mot à mot** (chaque mot apparaît quand il est dit) ou **karaoké** (le mot dit s'allume). Reposer des sous-titres sur le même passage remplace les précédents. La précision dépend de la netteté de la voix : sur une musique chargée, retouche à la main.
+
+## Il apprend de tes retouches
+Quand tu corriges un sous-titre posé automatiquement (taille, hauteur, entrée, nombre de mots) ou les coupes calées sur le beat (la longueur que tu laisses à un plan), le monteur le note. Au bout de **3 retouches dans le même sens**, ça devient le réglage par défaut : tes prochains sous-titres et calages partent de là. Ce sont de simples statistiques sur tes choix (médiane, choix le plus fréquent sur les 30 dernières retouches), gardées sur ton PC. La fenêtre des sous-titres montre ce qui a été appris ; **« Oublier mes retouches »** remet à zéro.
+
+## Exporter en série
+Inspecteur du clip musique → **« Exporter en série »** : une vidéo par passage fort de la musique (2 à 8), de la durée du clip, sans recouvrement, la plus forte d'abord. Pour chacune, la musique est calée sur le passage, les coupes sont recalées sur son beat, puis la vidéo est enregistrée dans le dossier des montages (« nom - 1 (0m22s).mp4 »…). Ton montage est remis tel quel à la fin.
+
+Tests : `node test/soustitres.test.cjs` et `node test/soustitrespage.test.cjs` (dans la vraie page : sous-titres sur une voix synthétique, karaoké au rendu, retouches apprises, 3 vidéos exportées).
+
 ## Images Nano Banana (Gemini)
 Pour les vidéos qui gagnent à montrer une image précise (un schéma, une scène, OMNIS en petite IA chromée), l'atelier a une étape **images** entre le script et le montage :
 1. Claude propose au plus 4 images, chacune liée à une ligne du script, avec son prompt (en anglais).
 2. OMNIS relit chaque prompt : il refuse ceux qui sont vagues, qui montrent OMNIS en humain, une vraie personne, un logo, du texte, ou qui franchissent une ligne rouge. Claude réécrit les refusés (3 tours au plus).
 3. **Seuls les prompts acceptés par les deux** partent à Gemini (Nano Banana, le modèle d'images le plus récent est choisi tout seul). Les images (9:16) arrivent dans `OMNIS/images/<id>`.
 4. Au montage, elles passent sur leurs lignes avec un zoom lent ou un « punch ». Ce sont des **images fixes animées**, pas des clips vidéo.
+
+**Un prompt juste du premier coup, une seule génération.** Claude écrit chaque prompt d'après un gabarit (sujet, action, décor précis, cadrage 9:16 avec le bas libre pour les sous-titres, lumière, style de la chaîne, « no text, no real person »). Avant même qu'OMNIS le voie, un **contrôle automatique** le vérifie (`src/prompts.js`) : en anglais, assez détaillé sans être trop long, pas de mots creux (« stunning », « 8k », « masterpiece »), pas de texte dans l'image, pas de marque ; pour un clip, un seul plan et un seul mouvement de caméra, sans dialogue. Un prompt qui échoue est renvoyé **une fois** à Claude avec ses défauts ; s'il échoue encore, il est abandonné. Ensuite, chaque prompt accepté part **une seule fois** chez Google : jamais de nouvel essai automatique. Un prompt déjà généré (même dans une autre vidéo) est **repris** sans rien payer. La page « Voir la conversation » montre ce que le contrôle a corrigé. Test : `node test/prompts.test.cjs`.
 
 **Clé** : l'abonnement Google AI Pro ne donne pas accès à l'API. Crée une clé sur [Google AI Studio](https://aistudio.google.com/apikey) et active la facturation sur son projet ; les crédits Google Cloud mensuels inclus dans l'abonnement Pro peuvent payer ces appels. Colle la clé dans Réglages → « Images Nano Banana » (elle est chiffrée sur ton PC). Compte environ 0,03 à 0,04 $ par image. Réglages : images par vidéo (4 par défaut), budget du mois (5 $ par défaut : au-delà, l'étape est sautée), modèle (`auto`). Sans clé, l'étape est sautée et rien ne change. Test : `node test/images.test.cjs <dossier atelierstep>`. Les vrais appels à Gemini n'ont pas pu être essayés pendant le développement (pas de clé) : fais un premier essai et regarde le coût affiché.
 
