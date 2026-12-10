@@ -61,6 +61,12 @@ function veille() { try { const j = JSON.parse(fs.readFileSync(path.join(sub('ve
 function bilans() { try { const j = JSON.parse(fs.readFileSync(path.join(base, 'bilans.json'), 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } }
 /* ce que le labo d'OMNIS a mesuré (pont/labo.json, écrit par OMNIS) : leviers, meilleurs choix, découvertes */
 function labo() { return readJson(path.join(base, 'labo.json')); }
+/* images Nano Banana d'une vidéo : pont/images/<id>/<nom>.png (OMNIS peut les regarder, Omnis Diffusion les monte) */
+function image(id, nom, data, mime) {
+  id = safeId(id); nom = safeId(nom); if (!id || !nom) throw new Error('identifiant invalide');
+  const ext = /jpe?g/.test(mime || '') ? '.jpg' : '.png', d = path.join(sub('images'), id); fs.mkdirSync(d, { recursive: true });
+  const f = path.join(d, nom + ext), tmp = f + '.tmp'; fs.writeFileSync(tmp, Buffer.from(data)); fs.renameSync(tmp, f); return f;
+}
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
 
 /* nouvelles propositions : prévient la fenêtre (le fichier est complet, il a été renommé d'un coup) */
@@ -76,4 +82,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, atelier, planche, veille, bilans, watch };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch };

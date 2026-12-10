@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('odNative', {
   claude: req => ipcRenderer.invoke('claude', req),
+  gemini: o => ipcRenderer.invoke('gemini', o),
+  geminiEtat: () => ipcRenderer.invoke('geminiEtat'),
   readFile: p => ipcRenderer.invoke('readFile', p),
   saveFile: o => ipcRenderer.invoke('saveFile', o),
   saveExport: o => ipcRenderer.invoke('saveExport', o),

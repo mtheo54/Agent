@@ -9,6 +9,9 @@
 //      rend la main.
 //   3. On recommence jusqu'à ce que Claude ne trouve plus rien sous le seuil ET qu'OMNIS, qui regarde le montage
 //      final, valide tout. Si les deux ne tombent pas d'accord en N tours, la vidéo ne sort pas.
+//   Étape « images » (si une clé Gemini est réglée), entre le script et le montage : Claude propose un prompt par
+//   image utile (cible « image », ligne = la phrase illustrée, après = le prompt). OMNIS accepte ou refuse chacun ;
+//   ceux qu'il accepte vont dans propositions/<id>.json, « visuels », et eux seuls partent chez Nano Banana.
 //
 // Ce fichier ne contient que la logique pure (lecture, prompt, grammaire, fusion), testée par tools/sim/ateliertest.cpp.
 #pragma once
@@ -27,7 +30,8 @@
 
 namespace companion {
 
-// Un point soulevé par Claude. cible : titre, accroche, legende, hashtags, voix, ecran, couper (ligne), style (montage).
+// Un point soulevé par Claude. cible : titre, accroche, legende, hashtags, voix, ecran, couper (ligne), style (montage),
+// image (un prompt d'image pour la ligne, à l'étape « images »).
 struct AtelierPoint {
     int id = 0;
     std::string cible, cle;  // cle : réglage de montage (coupe, mots, accroche, sousTitre, fx) quand cible = style
@@ -38,7 +42,7 @@ struct AtelierPoint {
 
 struct AtelierTour {
     int tour = 0, version = 1;
-    std::string etape;  // script, montage, final
+    std::string etape;  // script, images, montage, final
     std::map<std::string, double> notes;
     std::vector<AtelierPoint> points;
     std::string avis;  // le jugement de Claude, en clair
@@ -153,7 +157,7 @@ inline std::string Ligne(const nlohmann::json& prop, int i) {
     return l[static_cast<std::size_t>(i)].value("voix", std::string{});
 }
 inline std::string Cible(const AtelierPoint& p) {
-    if (p.cible == "voix" || p.cible == "ecran" || p.cible == "couper") return p.cible + " ligne " + std::to_string(p.ligne);
+    if (p.cible == "voix" || p.cible == "ecran" || p.cible == "couper" || p.cible == "image") return p.cible + " ligne " + std::to_string(p.ligne);
     if (p.cible == "style") return "montage (" + p.cle + ")";
     return p.cible;
 }
@@ -165,7 +169,13 @@ inline std::string Cible(const AtelierPoint& p) {
 inline std::string AtelierPrompt(const nlohmann::json& prop, const AtelierTour& t, const std::string& objectionsAvant, bool voixFixe,
                                  const std::string& vu) {
     std::string s;
-    if (t.etape == "final")
+    if (t.etape == "images")
+        s += "Claude propose des images pour ta vidéo TikTok : elles seront dessinées par Nano Banana (Gemini) puis montées sous ta voix. "
+             "Chaque point est le prompt d'UNE image pour UNE phrase. Accepte un prompt s'il montre vraiment ce que tu dis, dans ton "
+             "style. Refuse-le, en disant pourquoi en une phrase, s'il est générique ou hors sujet, s'il te montre autrement que comme "
+             "une petite IA chromée (jamais un humain), s'il met une personne réelle, un logo ou du texte dans l'image, ou s'il franchit "
+             "une de tes lignes rouges. Chaque image coûte de l'argent : refuse aussi une image qui n'apporte rien.\n";
+    else if (t.etape == "final")
         s += "C'est la dernière vérification avant publication. Claude ne trouve plus rien à redire. Regarde ta vidéo telle "
              "qu'elle sortira et dis honnêtement si tu la valides : si quelque chose te gêne encore (le sens, ton humour, ta voix, "
              "un fait, le montage), écris-le dans « objections » et ne valide pas.\n";
@@ -227,7 +237,7 @@ inline std::vector<AtelierPoint> AppliquerAtelier(nlohmann::json& prop, const At
             refuse("ligne rouge : " + CrossesLine(p.apres, {}));
             continue;
         }
-        const bool surLigne = p.cible == "voix" || p.cible == "ecran" || p.cible == "couper";
+        const bool surLigne = p.cible == "voix" || p.cible == "ecran" || p.cible == "couper" || p.cible == "image";
         if (surLigne && (p.ligne < 0 || p.ligne >= n)) {
             refuse("ligne introuvable");
             continue;
@@ -240,6 +250,17 @@ inline std::vector<AtelierPoint> AppliquerAtelier(nlohmann::json& prop, const At
             if (p.apres.empty()) continue;
             lignes[static_cast<std::size_t>(p.ligne)]["voix"] = p.apres;
             motsChanges = true;
+        } else if (p.cible == "image") {
+            // Prompt accepté : il rejoint « visuels » (un par ligne) ; seuls ceux-là partent chez Nano Banana.
+            if (p.apres.size() < 10) {
+                refuse("prompt vide");
+                continue;
+            }
+            nlohmann::json garde = nlohmann::json::array();
+            for (const auto& v : prop.value("visuels", nlohmann::json::array()))
+                if (v.is_object() && v.value("ligne", -1) != p.ligne) garde.push_back(v);
+            garde.push_back({{"ligne", p.ligne}, {"prompt", p.apres}, {"quoi", p.quoi}});
+            prop["visuels"] = garde;
         } else if (p.cible == "ecran") lignes[static_cast<std::size_t>(p.ligne)]["ecran"] = p.apres;
         else if (p.cible == "couper") coupees.insert(p.ligne);
         else if (p.cible == "titre" || p.cible == "legende") prop[p.cible] = p.apres;

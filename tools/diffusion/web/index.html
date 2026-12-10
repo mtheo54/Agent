@@ -132,6 +132,15 @@
 <h4>Claude (et ce qu'il coûte)</h4>
 <label class="fl">Modèle<select id="setModele"><option value="claude-opus-5-5">Claude Opus 5.5 : le meilleur juge (4 $ / 20 $ par million de jetons)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 : deux fois moins cher (2 $ / 10 $)</option></select></label>
 <p class="note" id="setCout">L'API Claude se paie à l'usage, à part de l'abonnement Claude Pro ou Max (un abonnement ne donne pas d'accès à l'API).</p>
+<h4>Images Nano Banana (Gemini)</h4>
+<p class="note">Pour les vidéos d'OMNIS : après le script, Claude écrit un prompt par image utile, OMNIS accepte ou refuse chacun, et seuls les prompts acceptés par les deux partent chez Gemini. Ton abonnement Gemini (Google AI Pro) ne couvre pas l'API : crée une clé sur aistudio.google.com (facturation activée) ; les crédits Google Cloud mensuels de l'abonnement peuvent la payer.</p>
+<label class="fl">Clé API Gemini<input type="password" id="gemKey" placeholder="AIza… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>
+<p class="note" id="gemKeySt"></p>
+<label class="chk"><input type="checkbox" id="gemOn"> Générer des images pour les vidéos d'OMNIS</label>
+<label class="fl">Images par vidéo, au plus<input type="number" id="gemPar" min="1" max="8" step="1"></label>
+<label class="fl">Budget du mois (dollars) : au-delà, plus aucune image jusqu'au mois suivant<input type="number" id="gemBudget" min="0" max="200" step="1"></label>
+<label class="fl">Modèle (« auto » = le Nano Banana le plus récent que ta clé peut appeler)<input id="gemModele" placeholder="auto"></label>
+<p class="note" id="gemCout"></p>
 <h4>Tournage sur ton PC</h4>
 <p class="note">OMNIS ne filme qu'une fenêtre d'un logiciel de cette liste, jamais le bureau ni ton fond d'écran, et jamais une messagerie (Discord, WhatsApp…) ni l'explorateur, même si tu les ajoutes. Échap arrête tout.</p>
 <label class="fl">Logiciels qu'il peut filmer (séparés par des virgules ; vide = la liste par défaut)<input id="setApps" placeholder="FL Studio, Ableton, After Effects, Blender…"></label>

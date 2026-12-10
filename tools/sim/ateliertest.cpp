@@ -158,6 +158,34 @@ int main(int argc, char** argv) {
         CHECK(q.find("fl studio\n") == q.rfind("fl studio\n"));  // pas de doublon
     }
 
+    // --- étape « images » : un prompt accepté rejoint « visuels » (un par ligne), un refusé n'y va pas
+    {
+        nlohmann::json prop = Prop();
+        const Atelier a = ParseAtelier(Tour("images", R"([
+            {"cible":"image","cle":"","ligne":1,"quoi":"OMNIS appuie sur Ctrl B","avant":"","apres":"A small chrome robot pressing two glowing keys, vertical 9:16, no text","pourquoi":"montre le geste","gravite":2},
+            {"cible":"image","cle":"","ligne":2,"quoi":"un décor","avant":"","apres":"A generic city skyline at night, vertical 9:16","pourquoi":"ambiance","gravite":2},
+            {"cible":"image","cle":"","ligne":9,"quoi":"hors script","avant":"","apres":"Something long enough to pass","pourquoi":"?","gravite":2}])"));
+        CHECK(a.Dernier() && a.Dernier()->points.size() == 3);
+        const std::string q = AtelierPrompt(prop, *a.Dernier(), "", false, "");
+        CHECK(q.find("Nano Banana") != std::string::npos && q.find("[image ligne 1]") != std::string::npos);
+        AtelierReponse r = ParseAtelierReponse(R"({"avis":[{"accord":true,"pourquoi":"oui"},{"accord":false,"pourquoi":"générique"},{"accord":true,"pourquoi":"oui"}],"objections":"","valide":true})", 3);
+        bool mots = true;
+        const auto faits = AppliquerAtelier(prop, *a.Dernier(), r, false, mots);
+        CHECK(faits.size() == 1 && !mots && prop["version"] == 2);
+        CHECK(prop["visuels"].size() == 1 && prop["visuels"][0]["ligne"] == 1 && prop["visuels"][0]["prompt"].get<std::string>().starts_with("A small chrome"));
+        CHECK(!r.avis[2].accord && r.avis[2].pourquoi == "ligne introuvable");  // ligne 9 n'existe pas
+        CHECK(prop["lignes"].size() == 4);  // rien d'autre ne bouge
+        // Un prompt réécrit pour la même ligne remplace l'ancien.
+        const Atelier b = ParseAtelier(Tour("images", R"([{"cible":"image","cle":"","ligne":1,"quoi":"mieux","avant":"","apres":"A chrome robot, close-up on glowing Ctrl and B keys, 9:16","pourquoi":"plus net","gravite":2}])"));
+        AtelierReponse r2 = ParseAtelierReponse(R"({"avis":[{"accord":true,"pourquoi":"oui"}],"objections":"","valide":true})", 1);
+        AppliquerAtelier(prop, *b.Dernier(), r2, false, mots);
+        CHECK(prop["visuels"].size() == 1 && prop["visuels"][0]["quoi"] == "mieux");
+        // Ma réponse rend la main à Claude, l'étape reste « images ».
+        nlohmann::json aj = nlohmann::json::parse(Tour("images", "[]"));
+        AtelierConclure(aj, *b.Dernier(), r2, 3, false, 1);
+        CHECK(aj["etat"] == "claude" && aj["etape"] == "images");
+    }
+
     // --- mesure : 3 jours d'abord, sinon les 12 premières heures projetées avec le ratio de la chaîne
     {
         std::vector<Feedback> fb(5);

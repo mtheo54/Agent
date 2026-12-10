@@ -25,6 +25,29 @@ const YT = require('./youtube.cjs');
 const TT = require('./tiktok.cjs');
 const PONT = require('./pont.cjs');
 const TOURNAGE = require('./tournage.cjs');
+const GEMINI = require('./gemini.cjs');
+
+/* ---------- Gemini (Nano Banana) : clé chiffrée, budget du mois ---------- */
+const moisNow = () => new Date().toISOString().slice(0, 7);
+function geminiKey() {
+  const g = readSet().gemini || {};
+  if (g.key && safeStorage.isEncryptionAvailable()) { try { return { key: dec(g.key), src: 'chiffrée sur ce PC' }; } catch { } }
+  if (process.env.GEMINI_API_KEY) return { key: process.env.GEMINI_API_KEY, src: 'variable GEMINI_API_KEY' };
+  return { key: null, src: null };
+}
+function geminiCfg() {
+  const g = readSet().gemini || {}, c = g.cout && g.cout.mois === moisNow() ? g.cout : { mois: moisNow(), usd: 0, images: 0 };
+  const budget = Number.isFinite(+g.budget) ? Math.max(0, Math.min(200, +g.budget)) : 5;
+  return { on: g.on !== false, modele: g.modele || 'auto', budget, parVideo: Math.max(1, Math.min(8, +g.parVideo || 4)), cout: c };
+}
+/* prêt : clé, activé, budget restant */
+function geminiEtat() {
+  const k = geminiKey(), g = geminiCfg();
+  if (!k.key) return { ok: false, raison: 'pas de clé API Gemini' };
+  if (!g.on) return { ok: false, raison: 'images Gemini coupées dans les réglages' };
+  if (g.budget - g.cout.usd <= GEMINI.PRIX_IMAGE) return { ok: false, raison: `budget Gemini du mois atteint (${g.budget} $)` };
+  return { ok: true, parVideo: g.parVideo, reste: g.budget - g.cout.usd };
+}
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
@@ -152,14 +175,23 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' } }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage }) => {
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })() }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini }) => {
     const s = migrateYt(readSet());
     if (mo !== undefined && PRIX[mo]) s.modele = mo;
     if (tournage) { s.tournageApps = (tournage.apps || []).map(String).filter(Boolean).slice(0, 30); s.midiPort = String(tournage.midi || '').slice(0, 60); }
     if (prep !== undefined) s.prep = !!prep; if (ahead !== undefined) s.ahead = Math.max(2, Math.min(14, +ahead || 2));
     if (login !== undefined) app.setLoginItemSettings({ openAtLogin: !!login });
     if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
+    if (gemini) {
+      s.gemini = s.gemini || {};
+      if (gemini.key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.gemini.key = enc(gemini.key); }
+      if (gemini.effacer) delete s.gemini.key;
+      if (gemini.on !== undefined) s.gemini.on = !!gemini.on;
+      if (gemini.budget !== undefined && Number.isFinite(+gemini.budget)) s.gemini.budget = Math.max(0, Math.min(200, +gemini.budget));
+      if (gemini.parVideo !== undefined) s.gemini.parVideo = Math.max(1, Math.min(8, +gemini.parVideo || 4));
+      if (gemini.modele !== undefined) s.gemini.modele = /^[\w.-]{1,60}$/.test(gemini.modele) ? gemini.modele : 'auto';
+    }
     s.watch = watch; s.auto = !!auto;
     if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
     if (tt) { s.tt = s.tt || {}; if (tt.clientKey !== undefined && tt.clientKey !== s.tt.clientKey) { s.tt.clientKey = tt.clientKey; delete s.tt.accounts; } if (tt.secret) s.tt.secret = enc(tt.secret); if (tt.auto !== undefined) s.tt.auto = !!tt.auto; if (tt.mode !== undefined) s.tt.mode = tt.mode === 'direct' ? 'direct' : 'brouillon'; if (tt.privacy !== undefined) s.tt.privacy = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'].includes(tt.privacy) ? tt.privacy : ''; }
@@ -207,6 +239,15 @@ app.whenReady().then(() => {
   ipcMain.handle('listCaptures', () => listCaptures());
   /* tournage d'OMNIS sur le PC : une fenêtre de logiciel autorisé, jamais le bureau (voir electron/tournage.cjs) */
   TOURNAGE.setup({ win, ipcMain, readSet, tournageDir: () => { const s = readSet(); return path.join(s.watch || path.join(app.getPath('videos'), 'Omnis Diffusion'), 'Tournages'); } });
+  /* Nano Banana : appelé seulement par l'atelier, avec un prompt écrit par Claude et accepté par OMNIS */
+  ipcMain.handle('geminiEtat', () => geminiEtat());
+  ipcMain.handle('gemini', wrap(async ({ id, nom, prompt }) => {
+    const e = geminiEtat(); if (!e.ok) throw Object.assign(new Error(e.raison), { code: /budget/.test(e.raison) ? 'budget' : 'no_key' });
+    const g = geminiCfg(), r = await GEMINI.image({ key: geminiKey().key, prompt, modele: g.modele, budget: { max: g.budget, reste: e.reste } });
+    const s = readSet(); s.gemini = s.gemini || {}; const c = geminiCfg().cout; c.usd += r.usd; c.images++; s.gemini.cout = c; writeSet(s);
+    const fichier = PONT.image(id, nom, r.png, r.mime);
+    return { fichier, modele: r.modele, usd: r.usd };
+  }));
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });
 app.on('will-quit', () => { try { require('electron').globalShortcut.unregisterAll(); } catch { } });

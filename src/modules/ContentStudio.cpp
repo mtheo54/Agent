@@ -315,7 +315,7 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
         // Le montage, je le regarde vraiment si j'ai des yeux (module de vision) : la planche des images clés.
         std::vector<unsigned char> rgb;
         int w = 0, h = 0;
-        const bool voit = t.etape != "script" && ctx.brain.HasVision() && ReadPpm(dir / (a.id + ".ppm"), rgb, w, h);
+        const bool voit = (t.etape == "montage" || t.etape == "final") && ctx.brain.HasVision() && ReadPpm(dir / (a.id + ".ppm"), rgb, w, h);
         const std::string prompt = AtelierPrompt(prop, t, avant, voixFixe, {});
         const std::string grammar = AtelierGrammar(t.points.size());
         GenerateOptions o;
@@ -370,7 +370,7 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
         if (aj["etat"] == "valide") ++valides;
         // Un point que je conteste, je m'en souviens : la prochaine fois, je l'écrirai mieux dès le départ ou je saurai pourquoi.
         for (std::size_t k = 0; k < t.points.size() && k < r.avis.size(); ++k)
-            if (r.avis[k].accord && t.points[k].gravite >= 2)
+            if (r.avis[k].accord && t.points[k].gravite >= 2 && t.points[k].cible != "image")
                 ctx.db.AddLesson("tiktok atelier", t.points[k].quoi, "Claude : " + t.points[k].pourquoi + " J'ai accepté : " + r.avis[k].pourquoi);
         WriteAtomic(e.path(), aj.dump(1));
         ++repondus;

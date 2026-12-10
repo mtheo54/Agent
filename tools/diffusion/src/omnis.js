@@ -18,6 +18,12 @@ import { coupes, bruitages, cibles, sfxWav, SFX, SFX_DUREE } from './montage.js'
 const FACTS = new Set(['tech-lol', 'tuto-logiciel', 'top', 'mythe-vrai', 'serie']);
 /* atelier : seuil de « parfait » (chaque note), tours au plus avant d'abandonner, images clés montrées */
 const AT = { seuil: 9, toursMax: 8, images: 6, tournageH: 8, ...(TT.atelier ? { seuil: +TT.atelier.seuil || 9, toursMax: +TT.atelier.tours_max || 8, images: +TT.atelier.images || 6, tournageH: +TT.atelier.attente_tournage_h || 8 } : {}) };
+/* images Nano Banana (Gemini) : prompts écrits par Claude, acceptés par OMNIS, puis seulement générés */
+const IA = { max: 4, toursMax: 3, regles: [], ...((TT.atelier && TT.atelier.images_ia) ? { max: +TT.atelier.images_ia.max || 4, toursMax: +TT.atelier.images_ia.tours_max || 3, regles: TT.atelier.images_ia.regles || [] } : {}) };
+const IMG_SCHEMA = { type: 'object', additionalProperties: false, required: ['avis', 'images'], properties: {
+  avis: { type: 'string' },
+  images: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['ligne', 'quoi', 'prompt', 'pourquoi'], properties: {
+    ligne: { type: 'integer' }, quoi: { type: 'string' }, prompt: { type: 'string' }, pourquoi: { type: 'string' } } } } } };
 const POINT = { type: 'object', additionalProperties: false, required: ['cible', 'cle', 'ligne', 'quoi', 'avant', 'apres', 'pourquoi', 'gravite'], properties: {
   cible: { type: 'string', enum: ['titre', 'accroche', 'legende', 'hashtags', 'voix', 'ecran', 'couper', 'style'] }, cle: { type: 'string', enum: ['', 'coupe', 'mots', 'accroche', 'sousTitre', 'fx'] },
   ligne: { type: 'integer' }, quoi: { type: 'string' }, avant: { type: 'string' }, apres: { type: 'string' }, pourquoi: { type: 'string' }, gravite: { type: 'integer', enum: [1, 2, 3] } } };
@@ -71,7 +77,7 @@ export function makeOmnis(h) {
   const BRUIT = { aucun: 'aucun bruitage (expérience du labo)', complet: 'bruitages très bas sous la voix : souffle sur certaines coupes, pop sur les textes, clic sur les clics filmés' };
   function montageTxt(p, d) {
     const st = d.style;
-    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » coupée sur les phrases (une phrase longue fait 2 ou 3 plans inégaux, ${st.coupe} s au plus), zooms alternés` : `fond génératif calme, coupé sur les phrases`}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; coupes franches, une transition sur trois changements de phrase ; aberration ${st.fx} % deux fois au plus ; grain léger ; ${BRUIT[d.bruit] || BRUIT.complet}.
+    return `Montage rendu (${d.T.toFixed(1)} s, 9:16) : image ${d.tournage ? `tournage fait sur le PC (« ${d.rush} ») : chaque ligne montre son passage filmé, zooms qui suivent les clics, passages longs accélérés` : d.rush ? `capture « ${d.rush} » coupée sur les phrases (une phrase longue fait 2 ou 3 plans inégaux, ${st.coupe} s au plus), zooms alternés` : `fond génératif calme, coupé sur les phrases`}${d.ia && d.ia.length ? `, images générées (Nano Banana) sur les lignes ${d.ia.join(', ')}, zoom lent` : ''}${d.model ? ', modèle 3D d\'OMNIS les 3 premières secondes' : ''} ; ouverture « ${d.ouv} » ; accroche à l'écran taille ${st.accroche} ; un bandeau de texte par ligne ; sous-titres de ${st.mots} mots (taille ${st.sousTitre}) ; coupes franches, une transition sur trois changements de phrase ; aberration ${st.fx} % deux fois au plus ; grain léger ; ${BRUIT[d.bruit] || BRUIT.complet}.
 Réglages que tu peux changer (cible « style », « cle », valeur dans « apres ») : coupe ${AD.BORNES.coupe[0]}–${AD.BORNES.coupe[1]} s, mots ${AD.BORNES.mots[0]}–${AD.BORNES.mots[1]}, accroche ${AD.BORNES.accroche[0]}–${AD.BORNES.accroche[1]}, sousTitre ${AD.BORNES.sousTitre[0]}–${AD.BORNES.sousTitre[1]}, fx ${AD.BORNES.fx[0]}–${AD.BORNES.fx[1]}. Le texte à l'écran se change ligne par ligne (cible « ecran »).
 Images jointes, dans l'ordre : ${d.snaps.map(x => x.t + ' s').join(', ')}.\n`;
   }
@@ -175,7 +181,7 @@ Réponds en JSON :
   }
   const graineDe = id => { let h = 2166136261; for (const ch of String(id || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) || 1; };
   let bruitJoue = 'aucun';
-  function build(p, v, voice, rush, model, style = styleNow(), sfx = null) {
+  function build(p, v, voice, rush, model, style = styleNow(), sfx = null, ia = {}) {
     const st = { ...AD.STYLE0, ...style }, cut = st.coupe, nw = st.mots, ouv = (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse';
     snap(); S.clips = []; S.ratio = '9:16'; setRatio();
     const keep = p.lignes.map((l, i) => ({ ...l, i, ecran: v.ecran[i], voix: v.voix[i] })).filter(l => !v.couper.includes(l.i));
@@ -221,6 +227,9 @@ Réponds en JSON :
       const modes = ['ondes', 'grille'];
       coupes(seg, T, { max: 4, graine: g0 }).forEach((x, k) => { add({ k: 'gen', tr: 'v', s: fr(x.s), l: fr(x.l), mode: modes[k % 2], speed: .7 + (k % 2) * .2, react: 45, p: OD().PROD[0].id }); plans.push(x); });
     }
+    /* images Nano Banana : chacune couvre la phrase qu'elle illustre, par-dessus la capture ou le fond (zoom lent, entrée punch une fois sur deux) */
+    seg.forEach((x, k) => { const m = ia[x.i]; if (!m) return; const s0 = k === 0 ? v0 : x.s, l = (k + 1 < seg.length ? seg[k + 1].s : T) - s0; if (l <= .05) return;
+      add({ k: 'image', tr: 'v', s: fr(s0), l: fr(l), i: 0, m: m.id, zoom: k % 2 ? 'punch' : 'lent', tin: k ? 'glisse' : undefined, tinD: .22 }); if (!plans.some(q => Math.abs(q.s - s0) < .02)) plans.push({ s: s0, l }); });
     if (model) add({ k: 'd3', tr: 'd', k3: 'modele', m: model.id, s: 0, l: fr(Math.min(3.2, T)), mat: 'origine', anim: 'flottement', scale: ouv === 'omnis' ? 150 : 90, x: 0, y: ouv === 'omnis' ? 0 : 8, shadow: true, react: 30, speed3: 1, anim3: 0 });
     /* texte à l'écran : l'accroche en gros, puis un bandeau par ligne ; sous-titres de toute la voix, 3 mots à la fois */
     seg.forEach((x, k) => {
@@ -339,14 +348,91 @@ Réponds en JSON :
     at.tours.push({ tour: at.tours.length + 1, version: p.version || 1, etape, le: Math.floor(Date.now() / 1000), claude: { notes: j.notes, avis: j.avis, points: j.points, compris: j.compris, lecon: j.lecon, titre_youtube: j.titre_youtube, verdict: j.verdict }, ...extra });
     at.etat = 'omnis'; at.etape = etape === 'final' ? 'final' : at.etape; await saveAt(p.id, at);
   }
+  /* ---------- images Nano Banana (Gemini) ---------- */
+  /* Après le script : Claude écrit un prompt par image utile, OMNIS accepte ou conteste chacun pendant sa séance
+     (les prompts acceptés vont dans p.visuels), et rien ne part chez Gemini sans l'accord des deux. */
+  const geminiPret = async () => { if (!NAT || !NAT.geminiEtat) return { ok: false, raison: 'Omnis Diffusion trop ancien' }; return NAT.geminiEtat().catch(() => ({ ok: false, raison: 'réglages illisibles' })); };
+  const visuelsOf = p => (Array.isArray(p.visuels) ? p.visuels : []).filter(v => v && Number.isInteger(v.ligne) && v.ligne >= 0 && v.ligne < p.lignes.length && String(v.prompt || '').trim().length >= 10);
+  function imagesPrompt(p, at, max, deja) {
+    const h = at.tours.filter(t => t.etape === 'images'), last = h[h.length - 1];
+    const repl = last && last.omnis ? (last.claude.points || []).map((x, k) => { const a = (last.omnis.avis || [])[k] || {}; return `- ligne ${x.ligne} : ${a.accord ? 'ACCEPTÉ' : 'REFUSÉ'}${a.pourquoi ? ` (« ${a.pourquoi} »)` : ''}\n  prompt : ${x.apres}`; }).join('\n') : '';
+    return `Tu prépares les images d'une vidéo TikTok verticale d'OMNIS, une IA chromée qui a sa propre chaîne. Les images sont générées par Nano Banana (Gemini) puis montées sous la voix, avec un zoom lent ; textes et sous-titres sont posés par-dessus au montage.
+
+Vidéo : « ${p.titre} » (format ${p.format}, sujet : ${p.sujet}). Visuel prévu par OMNIS : ${p.visuel || '-'}.${voudraitFilmer(p) ? ' Une partie sera filmée sur le vrai logiciel : ne propose une image que pour une phrase qu\'une capture ne peut pas montrer.' : ''}
+Script validé (une ligne = une phrase dite) :
+${lignesTxt(p)}
+
+Règles des images de la chaîne :
+${IA.regles.map(x => '- ' + x).join('\n')}
+Lignes rouges : ${((TT.chaine || {}).lignes_rouges || []).join(' ; ')}.
+
+${deja.length ? `Déjà acceptés par OMNIS (ne les repropose pas) :\n${deja.map(v => `- ligne ${v.ligne} : ${v.prompt}`).join('\n')}\n` : ''}${repl ? `Ton tour précédent et la réponse d'OMNIS :\n${repl}${last.omnis.objections ? `\nCe qui le gêne encore : ${last.omnis.objections}` : ''}\nRéécris seulement les prompts qu'il a refusés, en tenant compte de sa raison (ou abandonne l'image si elle n'est pas indispensable).\n` : ''}
+Choisis au plus ${max - deja.length} image${max - deja.length > 1 ? 's' : ''} en tout, seulement là où une image fait vraiment mieux comprendre ou rire (zéro est une bonne réponse : une vidéo de tuto vit de la capture). Pour chacune : ligne (numéro), quoi (ce qu'on voit, en français, une phrase), prompt (en anglais, détaillé : sujet, cadrage vertical 9:16, lumière, style, ce qu'il ne faut PAS mettre — pas de texte, pas de logo, pas de personne réelle), pourquoi (en quoi elle sert la phrase). avis : ton plan d'images en deux phrases.`;
+  }
+  /* 'tour' (prompts envoyés à OMNIS) ou null (on passe au montage) */
+  async function etapeImages(p, at) {
+    const g = await geminiPret();
+    if (!g.ok) { at.etape = 'montage'; at.images = { saute: g.raison }; return null; }
+    const max = Math.max(0, Math.min(IA.max, g.parVideo || IA.max)), deja = visuelsOf(p).slice(0, max);
+    const h = at.tours.filter(t => t.etape === 'images'), last = h[h.length - 1];
+    const fini = last && last.omnis && (last.omnis.avis || []).every(a => a.accord) && !last.omnis.objections;
+    if (!fini && h.length < IA.toursMax && deja.length < max) {
+      msg(`Claude prépare les images de « ${p.titre} » (Nano Banana)…`);
+      const r = await NAT.claude({ schema: IMG_SCHEMA, prompt: imagesPrompt(p, at, max, deja) });
+      if (r.error) throw new Error(r.error);
+      const prises = new Set(deja.map(v => v.ligne));
+      const imgs = (r.plan.images || []).filter(x => Number.isInteger(x.ligne) && x.ligne >= 0 && x.ligne < p.lignes.length && !prises.has(x.ligne) && String(x.prompt || '').trim().length >= 10)
+        .filter((x, k, a) => a.findIndex(y => y.ligne === x.ligne) === k).slice(0, max - deja.length);
+      if (imgs.length) {
+        const points = imgs.map(x => ({ cible: 'image', cle: '', ligne: x.ligne, quoi: x.quoi, avant: '', apres: String(x.prompt).trim().slice(0, 1500), pourquoi: x.pourquoi, gravite: 2 }));
+        at.tours.push({ tour: at.tours.length + 1, version: p.version || 1, etape: 'images', le: Math.floor(Date.now() / 1000), claude: { notes: {}, avis: r.plan.avis, points, compris: '', lecon: '', titre_youtube: '', verdict: 'a-revoir' } });
+        at.etat = 'omnis'; await saveAt(p.id, at);
+        msg(`Images de « ${p.titre} » : ${imgs.length} prompt${imgs.length > 1 ? 's' : ''} proposé${imgs.length > 1 ? 's' : ''} à OMNIS.`);
+        return 'tour';
+      }
+    }
+    /* d'accord (ou plus rien à proposer) : seuls les prompts acceptés par OMNIS partent chez Gemini */
+    await genererImages(p, at, deja);
+    at.etape = 'montage';
+    return null;
+  }
+  async function genererImages(p, at, visuels) {
+    const faites = at.imagesFaites = at.imagesFaites || {};
+    for (const v of visuels) {
+      const deja = faites[v.ligne];
+      if (deja && deja.prompt === v.prompt && deja.fichier) continue;
+      msg(`Nano Banana dessine la ligne ${v.ligne} de « ${p.titre} »…`);
+      const r = await NAT.gemini({ id: p.id, nom: `l${v.ligne}-v${p.version || 1}`, prompt: v.prompt });
+      if (r.error) {
+        faites[v.ligne] = { prompt: v.prompt, erreur: r.error };
+        msg(`Image de la ligne ${v.ligne} : ${r.error}`);
+        if (['budget', 'no_key', 'quota'].includes(r.code)) break;  /* inutile d'insister pour les suivantes */
+        continue;
+      }
+      faites[v.ligne] = { prompt: v.prompt, fichier: r.ok.fichier, modele: r.ok.modele, usd: Math.round(r.ok.usd * 1000) / 1000 };
+    }
+  }
+  /* les images générées, importées comme médias, par ligne du script */
+  async function imagesIA(at) {
+    const o = {}; if (!at || !at.imagesFaites || !NAT) return o;
+    for (const [ligne, x] of Object.entries(at.imagesFaites)) {
+      if (!x || !x.fichier) continue;
+      let m = S.media.find(q => q.path === x.fichier && q.type === 'image');
+      /* image effacée du pont, ou illisible : la phrase garde la capture ou le fond */
+      if (!m) try { m = await doImport(new File([await NAT.readFile(x.fichier)], x.fichier.split(/[\\/]/).pop(), { type: /\.jpe?g$/i.test(x.fichier) ? 'image/jpeg' : 'image/png' }), x.fichier); } catch { m = null; }
+      if (m) o[ligne] = m;
+    }
+    return o;
+  }
+
   /* rend le montage (et ses images clés) sans le publier */
   async function render(p, at, voice, snaps) {
-    const rush = await pickVisual(p), model = await omnisModel(), style = styleOf(p), sfx = await sfxMedia().catch(() => null);
-    const T = build(p, vOf(p, at), voice, rush, model, style, sfx); renderAll();
+    const rush = await pickVisual(p), model = await omnisModel(), style = styleOf(p), sfx = await sfxMedia().catch(() => null), ia = await imagesIA(at);
+    const T = build(p, vOf(p, at), voice, rush, model, style, sfx, ia); renderAll();
     const times = snaps ? [0.3, ...Array.from({ length: Math.max(1, AT.images - 2) }, (_, k) => (k + 1) * T / (AT.images - 1)), Math.max(0.3, T - 0.6)] : [];
     /* atelier : 6 images suffisent à Claude, pas besoin d'encoder la vidéo entière (elle l'est à la publication) */
     const out = await runExport(snaps ? { snaps: times, imagesSeules: true } : { snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
-    return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), bruit: brArm(p), bruitJoue, model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
+    return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), bruit: brArm(p), bruitJoue, model: !!model, ia: Object.keys(ia).map(Number).sort((a, b) => a - b), ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
   }
   /* un pas d'atelier pour une proposition : 'attente' (au tour d'OMNIS), 'tour' (Claude a jugé), 'publie', 'abandon', 'creneau' (pas de créneau libre) */
   async function process(item) {
@@ -361,7 +447,9 @@ Réponds en JSON :
     /* la voix déjà importée est reprise : la réimporter à chaque passage (toutes les heures) faisait grossir la mémoire sans fin */
     if (item.audio) { voice = S.media.find(m => m.path === item.audio && m.type === 'audio') || null; if (!voice) { const b = await NAT.pontAudio(p.audio); if (b) voice = await doImport(new File([b], p.audio, { type: 'audio/wav' }), item.audio); } }
     if (at.etat === 'valide') return publishValidated(p, at, voice);
-    if (at.tours.length >= AT.toursMax) { await abandon(p, at, `pas d'accord entre Claude et OMNIS après ${at.tours.length} tours`); return 'abandon'; }
+    /* les tours sur les prompts d'images ne comptent pas : ils ont leur propre limite (et ne bloquent jamais la vidéo) */
+    const toursJuges = at.tours.filter(t => t.etape !== 'images').length;
+    if (toursJuges >= AT.toursMax) { await abandon(p, at, `pas d'accord entre Claude et OMNIS après ${toursJuges} tours`); return 'abandon'; }
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
     try {
       if (at.etape === 'script') {
@@ -369,8 +457,9 @@ Réponds en JSON :
         const j = await juge(p, 'script', at, !!voice);
         if (j.verdict === 'refuse') { await abandon(p, at, j.raison || j.avis, j); return 'abandon'; }
         if (!j.parfait) { await tour(p, at, 'script', j); msg(`Script d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`); return 'tour'; }
-        at.etape = 'montage'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
+        at.etape = 'images'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
       }
+      if (at.etape === 'images') { const r = await etapeImages(p, at); if (r) return r; await saveAt(p.id, at); }
       /* en attente du tournage : le script validé est gardé, pour ne pas le refaire juger (et payer) à chaque passage */
       /* sauvé une seule fois (quand le script vient d'être validé) : réécrire l'atelier à chaque passage relançait un passage (le pont le voit) */
       if (await tournageAttend(p)) { if (at.etape === 'montage' && etape0 === 'script') await saveAt(p.id, at); return 'tournage'; }

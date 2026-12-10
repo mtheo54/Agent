@@ -138,6 +138,15 @@ Ces parties-là (capture de fenêtre, curseur, MIDI) n'ont pas pu être essayée
 ## Montage « motion design »
 Pour que le montage n'ait pas l'air sorti d'un générateur : les coupes tombent sur les phrases (une phrase longue fait 2 ou 3 plans inégaux), la capture avance dans l'ordre, les transitions sont rares et variées (plus de flash blanc à chaque coupe), de petits **bruitages** synthétisés (souffle, pop, clic) passent très bas sous la voix, au plus 1,5 par seconde. Sans capture, le fond est calme (ondes, grille). Au plus 2 effets forts par vidéo, une transition sur trois changements de phrase ; le zoom sur un clic ne montre jamais le bord de la capture, et le texte à l'écran se déplace s'il cacherait le clic. Tests : `node test/montage.test.cjs`. Banc d'essai ancien contre nouveau montage, rendu pour de vrai sur un faux tournage : `test/montagesim.cjs`, résultats dans `tools/sim/montagesim_rapport.md` (il vérifie les règles de montage, il ne prédit pas les vues).
 
+## Images Nano Banana (Gemini)
+Pour les vidéos qui gagnent à montrer une image précise (un schéma, une scène, OMNIS en petite IA chromée), l'atelier a une étape **images** entre le script et le montage :
+1. Claude propose au plus 4 images, chacune liée à une ligne du script, avec son prompt (en anglais).
+2. OMNIS relit chaque prompt : il refuse ceux qui sont vagues, qui montrent OMNIS en humain, une vraie personne, un logo, du texte, ou qui franchissent une ligne rouge. Claude réécrit les refusés (3 tours au plus).
+3. **Seuls les prompts acceptés par les deux** partent à Gemini (Nano Banana, le modèle d'images le plus récent est choisi tout seul). Les images (9:16) arrivent dans `OMNIS/images/<id>`.
+4. Au montage, elles passent sur leurs lignes avec un zoom lent ou un « punch ». Ce sont des **images fixes animées**, pas des clips vidéo.
+
+**Clé** : l'abonnement Google AI Pro ne donne pas accès à l'API. Crée une clé sur [Google AI Studio](https://aistudio.google.com/apikey) et active la facturation sur son projet ; les crédits Google Cloud mensuels inclus dans l'abonnement Pro peuvent payer ces appels. Colle la clé dans Réglages → « Images Nano Banana » (elle est chiffrée sur ton PC). Compte environ 0,03 à 0,04 $ par image. Réglages : images par vidéo (4 par défaut), budget du mois (5 $ par défaut : au-delà, l'étape est sautée), modèle (`auto`). Sans clé, l'étape est sautée et rien ne change. Test : `node test/images.test.cjs <dossier atelierstep>`. Les vrais appels à Gemini n'ont pas pu être essayés pendant le développement (pas de clé) : fais un premier essai et regarde le coût affiché.
+
 ## Claude et ce qu'il coûte
 Omnis Diffusion appelle l'**API** Claude, payée à l'usage avec ta clé : c'est à part de l'abonnement Claude Pro ou Max, qui ne donne pas d'accès à l'API (et qu'il n'est pas utile de prendre pour ça). Dans les Réglages, tu choisis le modèle : **Opus 5.5** (le meilleur juge, 4 $ / 20 $ par million de jetons en entrée / sortie) ou **Sonnet 5.5** (deux fois moins cher). Le coût estimé du mois s'affiche dessous ; les recherches web sont comptées à part car facturées en plus. Vérifie les prix sur la page d'Anthropic : ils peuvent changer.
 
