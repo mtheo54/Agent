@@ -55,6 +55,28 @@ int RunTrainerSession(const CompanionConfig& cfg, const std::filesystem::path& d
         coach.DownloadStaticData(dataDir);
     }
 
+    // Séance « atelier » : Claude attend ma réponse sur une vidéo. Seulement le studio (retours, atelier, et une
+    // nouvelle vidéo si le quota le permet) : pas d'étude vidéo ni de fiches, pour répondre vite.
+    const bool atelierSeul = db.GetProfile("training.atelierSeul").value_or("") == "1";
+    if (atelierSeul) db.SetProfile("training.atelierSeul", "");
+    if (atelierSeul && cfg.contentStudio) {
+        LocalBrain brain;
+        LocalBrainConfig bc;
+        bc.model = cfg.llmModel;
+        bc.lora = cfg.loraAdapter;
+        bc.contextTokens = cfg.llmContext;
+        bc.gpuLayers = cfg.llmGpuLayers;
+        bc.threads = cfg.llmThreads;
+        brain.Configure(useGpu, cfg.llmThreads);
+        if (!brain.Load(bc)) return 3;
+        WebSurf surf(http);
+        int pagesLeft = 6;
+        ContentSessionContext cc{cfg, brain, db, surf, pagesLeft, nullptr, dataDir, assetsDir, useGpu};
+        db.SetProfile("training.report", RunContentSession(cc));
+        log::Info("SelfTrainer: séance atelier terminée");
+        return 0;
+    }
+
     // 1) Sujets qui ont bloqué : non appris, ou appris il y a longtemps (patchs), ou échec d'hier.
     const auto topics = db.PendingTrainingTopics(12, cfg.knowledgeMaxAgeDays * 86400LL, 86400);
     log::Info("SelfTrainer: {} sujet(s) à travailler", topics.size());
@@ -93,15 +115,17 @@ int RunTrainerSession(const CompanionConfig& cfg, const std::filesystem::path& d
         BaitBank bank;
         bank.Load(assetsDir / L"persona" / L"baits.json", dataDir / L"learned_baits.json");
         VideoStudy vs(http, dataDir, vc);
-        videoReport = vs.RunSession(brain, db, bank, {});
-        if (const std::string tuto = vs.RunTutorialSession(brain, db, {}); !tuto.empty())
-            videoReport += (videoReport.empty() ? "" : " ") + tuto;
-        // 1c) Studio TikTok : ses retours, une accroche étudiée, puis sa prochaine vidéo (idée, script, voix) pour Omnis Diffusion.
+        // 1c) Studio TikTok d'abord : ses retours, l'atelier avec Claude, sa prochaine vidéo. Avant, il passait après
+        // l'étude vidéo (longue) : si tu touchais au PC entre-temps, la séance s'arrêtait sans avoir répondu à Claude.
         if (cfg.contentStudio) {
             std::string err;
             ContentSessionContext cc{cfg, brain, db, surf, pagesLeft, vs.EnsureTools(err) ? &vs : nullptr, dataDir, assetsDir, useGpu};
-            if (const std::string c = RunContentSession(cc); !c.empty()) videoReport += (videoReport.empty() ? "" : " ") + c;
+            videoReport = RunContentSession(cc);
         }
+        const std::string vu = vs.RunSession(brain, db, bank, {});
+        if (!vu.empty()) videoReport = vu + (videoReport.empty() ? "" : " " + videoReport);
+        if (const std::string tuto = vs.RunTutorialSession(brain, db, {}); !tuto.empty())
+            videoReport += (videoReport.empty() ? "" : " ") + tuto;
     } else if (cfg.contentStudio) {
         ContentSessionContext cc{cfg, brain, db, surf, pagesLeft, nullptr, dataDir, assetsDir, useGpu};
         videoReport = RunContentSession(cc);

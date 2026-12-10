@@ -419,8 +419,9 @@ async function runExport(opts = {}) {
   if (S.playing) setPlay(false);
   const keep = S.selId; S.selId = null; S.exporting = { cancel: false }; $('rend').hidden = false; $('rendPc').textContent = '0 %'; $('rendBar').style.width = '0';
   try {
-    const r = await exportVideo({ snaps: opts.snaps || [], onProgress: (p, st) => { $('rendPc').textContent = Math.round(p * 100) + ' %'; $('rendBar').style.width = p * 100 + '%'; $('rendSt').textContent = st; }, isCancelled: () => S.exporting.cancel });
+    const r = await exportVideo({ snaps: opts.snaps || [], imagesSeules: !!opts.imagesSeules, onProgress: (p, st) => { $('rendPc').textContent = Math.round(p * 100) + ' %'; $('rendBar').style.width = p * 100 + '%'; $('rendSt').textContent = st; }, isCancelled: () => S.exporting.cancel });
     if (!r) { msg('Rendu annulé.'); return null; }
+    if (!r.blob) return r; /* images clés seules (atelier) : pas de fichier */
     outBlob = r.blob; outExt = r.ext; REC.use(S.clips, label).then(renderRecent); return r;
   } catch (err) { console.error(err); msg(err.message === 'codec' ? 'Ce poste ne sait encoder ni H.264 ni VP9.' : 'Le rendu a échoué : ' + (err.message || err)); return null; }
   finally { S.exporting = null; $('rend').hidden = true; S.selId = keep; frame(); }
@@ -670,7 +671,12 @@ Commentaire de ${c.author} : « ${c.text} »`;
   setTimeout(tick, 20000); setInterval(tick, 3600e3);
   setInterval(() => { if (!OM.busy()) OM.ttDrafts().catch(e => console.warn('TikTok OMNIS', e)); }, 5 * 60e3); /* publication TikTok à l'heure, sans toucher à l'éditeur */
   /* nouvelle proposition d'OMNIS : traitée tout de suite si l'éditeur est libre, sinon au prochain passage */
-  NAT.onPont && NAT.onPont(async () => { renderOmnis(); if (!prepBusy && !S.exporting && !S.playing && Date.now() - lastInput > 5 * 60e3 && await OM.run()) renderOmnis(); });
+  /* éditeur occupé (tu montes, un export tourne) : on repasse dans 5 min au lieu d'attendre l'heure suivante */
+  let pontT = null;
+  const pontRun = async () => { clearTimeout(pontT); pontT = null; if (prepBusy || S.exporting || S.playing || Date.now() - lastInput < 5 * 60e3) { pontT = setTimeout(pontRun, 5 * 60e3); return; } if (await OM.run()) renderOmnis(); };
+  NAT.onPont && NAT.onPont(() => { renderOmnis(); pontRun(); });
+  /* au démarrage : un créneau d'OMNIS resté « en préparation » (appli fermée pendant un rendu) redevient libre */
+  setTimeout(() => { if (window.OD && !OM.busy()) for (const s of OD().slots()) if (s.acc === 'omnis' && s.st === 'prep') OD().setSlot(s.id, { st: 'todo', prop: null, err: 'préparation interrompue (appli fermée) : reprise au prochain passage', t: 'Une vidéo d\'OMNIS' }); }, 5000);
 }
 const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 

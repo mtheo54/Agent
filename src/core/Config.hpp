@@ -146,6 +146,7 @@ struct CompanionConfig {
     // --- Auto-entraînement (rapport §4.E) ---
     bool autoTraining = true;               // après 5 min d'inactivité, charge < 25 %
     int autoTrainingEveryMinutes = 120;     // au plus une session automatique par période
+    int atelierEveryMinutes = 15;           // Claude attend ma réponse (atelier) : courte séance « atelier » au plus aussi souvent
     int trainerMemoryLimitMb = 6144;        // plafond RAM du processus d'entraînement (Job Object)
     std::filesystem::path loraAdapter = L"assets/models/lora.gguf";  // appliqué s'il existe
 

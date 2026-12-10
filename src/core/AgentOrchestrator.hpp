@@ -347,6 +347,8 @@ private:
     bool OpenOnScreen1(const std::string& url);
     void SeedRageBaitTraining();
     std::chrono::steady_clock::time_point lastAutoTraining_{};
+    std::chrono::steady_clock::time_point lastAtelier_{}, atelierCheck_{};  // séance « atelier » : dernière, et dernier coup d'œil au pont
+    bool atelierAttend_ = false;
     std::atomic<std::int64_t> listenUntilMs_{0};  // écoute du mix à la demande (hors FL Studio)
     std::atomic<std::int64_t> lastStudioMs_{-1'000'000};  // dernière fois en mode Studio (le mode clignote)
     bool soundsOffered_ = false;

@@ -17,7 +17,7 @@ import { coupes, bruitages, cibles, sfxWav, SFX, SFX_DUREE } from './montage.js'
 
 const FACTS = new Set(['tech-lol', 'tuto-logiciel', 'top', 'mythe-vrai', 'serie']);
 /* atelier : seuil de « parfait » (chaque note), tours au plus avant d'abandonner, images clés montrées */
-const AT = { seuil: 9, toursMax: 8, images: 6, ...(TT.atelier ? { seuil: +TT.atelier.seuil || 9, toursMax: +TT.atelier.tours_max || 8, images: +TT.atelier.images || 6 } : {}) };
+const AT = { seuil: 9, toursMax: 8, images: 6, tournageH: 8, ...(TT.atelier ? { seuil: +TT.atelier.seuil || 9, toursMax: +TT.atelier.tours_max || 8, images: +TT.atelier.images || 6, tournageH: +TT.atelier.attente_tournage_h || 8 } : {}) };
 const POINT = { type: 'object', additionalProperties: false, required: ['cible', 'cle', 'ligne', 'quoi', 'avant', 'apres', 'pourquoi', 'gravite'], properties: {
   cible: { type: 'string', enum: ['titre', 'accroche', 'legende', 'hashtags', 'voix', 'ecran', 'couper', 'style'] }, cle: { type: 'string', enum: ['', 'coupe', 'mots', 'accroche', 'sousTitre', 'fx'] },
   ligne: { type: 'integer' }, quoi: { type: 'string' }, avant: { type: 'string' }, apres: { type: 'string' }, pourquoi: { type: 'string' }, gravite: { type: 'integer', enum: [1, 2, 3] } } };
@@ -106,8 +106,8 @@ Réponds en JSON :
 - compris : en une phrase, ce qu'OMNIS veut faire et pour qui ;
 - notes : tes notes sur 10, entières, honnêtes ;
 - avis : ton jugement en 2 à 4 phrases, direct ;
-- points : chaque correction concrète, une par point : cible (titre, accroche, legende, hashtags, voix, ecran, couper, style), ligne (numéro pour voix, ecran, couper ; -1 sinon), cle (réglage pour style, vide sinon), quoi (le problème), avant, apres (le texte exact qui remplace, ou la valeur ; vide pour couper ; hashtags séparés par des espaces), pourquoi (une règle courte qu'OMNIS pourra réappliquer seul), gravite (1 détail, 2 important, 3 bloquant). Seulement ce qui rend la vidéo vraiment meilleure ;
-- verdict : « parfait » si TOUTES les notes sont à ${AT.seuil} ou plus et qu'il n'y a aucun point ; « a-revoir » sinon (et alors des points qui feraient monter les notes) ; « refuse » si elle est impubliable sans remède (faux, ligne rouge, ou sujet trop faible pour être sauvé) ; raison : pourquoi, en une phrase ;
+- points : chaque correction concrète, une par point : cible (titre, accroche, legende, hashtags, voix, ecran, couper, style), ligne (numéro pour voix, ecran, couper ; -1 sinon), cle (réglage pour style, vide sinon), quoi (le problème), avant, apres (le texte exact qui remplace, ou la valeur ; vide pour couper ; hashtags séparés par des espaces), pourquoi (une règle courte qu'OMNIS pourra réappliquer seul), gravite (1 détail, 2 important, 3 bloquant). Seulement ce qui rend la vidéo vraiment meilleure. Donne TOUTES tes corrections dès ce tour, jamais au compte-gouttes : chaque tour attend la réponse d'OMNIS (des heures), et une vidéo doit sortir toutes les 12 h ;
+- verdict : « parfait » si TOUTES les notes sont à ${AT.seuil} ou plus et qu'il ne reste aucun point important (gravité 2 ou 3) ; les détails (gravité 1) qui restent, OMNIS les applique ou non en validant, sans nouveau tour ; « a-revoir » sinon (et alors des points qui feraient monter les notes) ; « refuse » si elle est impubliable sans remède (faux, ligne rouge, ou sujet trop faible pour être sauvé) ; raison : pourquoi, en une phrase ;
 - titre_youtube : titre du Short YouTube (60 caractères au plus, sans #shorts) ;
 - lecon : une phrase pour OMNIS, la chose la plus importante à retenir de ce tour.`;
   }
@@ -133,7 +133,9 @@ Réponds en JSON :
     j.points = (j.points || []).filter(x => (['voix', 'ecran', 'couper'].includes(x.cible) ? Number.isInteger(x.ligne) && x.ligne >= 0 && x.ligne < n : true) && (x.cible !== 'style' || x.cle))
       .map((x, k) => ({ ...x, id: k, ligne: ['voix', 'ecran', 'couper'].includes(x.cible) ? x.ligne : -1, apres: String(x.apres || '').trim() }));
     const bas = NOTES[etape].filter(k => j.notes[k] < AT.seuil);
-    j.parfait = j.verdict !== 'refuse' && !bas.length && !j.points.length;
+    /* les détails (gravité 1) ne relancent pas un tour (un tour = des heures d'attente) : au montage, OMNIS les applique ou non
+       en validant ; au script, ils sont laissés (le montage sera jugé de toute façon) */
+    j.parfait = j.verdict !== 'refuse' && !bas.length && !j.points.some(x => x.gravite >= 2);
     /* des notes sous le seuil sans rien à corriger : Claude ne voit pas comment la sauver, on ne tourne pas en rond */
     if (j.verdict !== 'refuse' && bas.length && !j.points.length) { j.verdict = 'refuse'; j.raison = j.raison || `${bas.join(', ')} sous ${AT.seuil} sans correction possible : ${j.avis}`; }
     return j;
@@ -267,16 +269,24 @@ Réponds en JSON :
   }
   /* à l'heure d'un créneau TikTok prêt : publication directe (étiquetée IA, visibilité choisie dans les réglages),
      sinon brouillon dans le compte (TikTok envoie une notification pour publier) */
+  /* un seul envoi à la fois : un envoi long (plus de 5 min) relancé par la minuterie publiait la vidéo deux fois */
+  let ttEnvoi = false;
   async function ttDrafts() {
-    if (!NAT || !ttOn('omnis') || !ttAuto()) return;
+    if (!NAT || !ttOn('omnis') || !ttAuto() || ttEnvoi) return;
+    ttEnvoi = true;
+    try { await ttDrafts1(); } finally { ttEnvoi = false; }
+  }
+  async function ttDrafts1() {
     const c = ttCfg(), direct = c.mode === 'direct' && c.privacy;
-    for (const s of OD().slots().filter(x => x.acc === 'omnis' && x.pf === 'tt' && x.st === 'cut' && x.file && x.prop && new Date(x.at) - Date.now() < 10 * 60e3)) {
-      const data = await NAT.readFile(s.file).catch(() => null); if (!data) { OD().setSlot(s.id, { err: 'Fichier introuvable : ' + s.file }); continue; }
+    /* après un échec, on attend avant de réessayer (5 min, 10, 20… jusqu'à 6 h) au lieu de frapper TikTok toutes les 5 min */
+    for (const s of OD().slots().filter(x => x.acc === 'omnis' && x.pf === 'tt' && x.st === 'cut' && x.file && x.prop && new Date(x.at) - Date.now() < 10 * 60e3 && !(x.reessai && x.reessai > Date.now()))) {
+      const data = await NAT.readFile(s.file).catch(() => null); if (!data) { OD().setSlot(s.id, { err: 'Fichier introuvable : ' + s.file, reessai: Date.now() + 3600e3 }); continue; }
       let r = null, how = 'brouillon';
       if (direct) { r = await NAT.ttPost({ acc: 'omnis', data, mime: 'video/mp4', title: s.legende || s.cut, durationSec: (mem()[s.prop] || {}).duree }); how = 'direct'; if (r.error && r.code === 'privacy') { msg(r.error + ' : envoi en brouillon à la place.'); r = null; } }
       if (!r) { r = await NAT.ttUpload({ acc: 'omnis', data, mime: 'video/mp4' }); how = 'brouillon'; }
-      if (r.error) { OD().setSlot(s.id, { err: r.error }); continue; }
-      setMem(s.prop, { tt: r.ok.publishId });
+      if (r.error) { const n = (s.echecs || 0) + 1; OD().setSlot(s.id, { err: r.error, echecs: n, reessai: Date.now() + Math.min(6 * 3600e3, 5 * 60e3 * 2 ** (n - 1)) }); continue; }
+      OD().setSlot(s.id, { echecs: 0, reessai: null });
+      setMem(s.prop, { tt: r.ok.publishId, ttLe: Date.now() });
       if (how === 'direct') { setMem(s.prop, { pubAt: new Date().toISOString() }); OD().setSlot(s.id, { st: 'prog', err: null }); NAT.notify({ title: 'TikTok d\'OMNIS publié', body: `« ${s.cut} » part sur TikTok (${c.privacy === 'SELF_ONLY' ? 'en privé : l\'appli n\'est pas encore auditée' : 'visibilité choisie'}), étiqueté IA.` }); }
       else { OD().setSlot(s.id, { st: 'prog', err: 'Dans tes brouillons TikTok : ouvre la notification, colle la légende, active l\'étiquette IA, publie.' }); NAT.notify({ title: 'TikTok d\'OMNIS prêt', body: `« ${s.cut} » est dans tes brouillons TikTok. Légende : ${s.legende || ''}` }); }
     }
@@ -285,7 +295,8 @@ Réponds en JSON :
   async function stats() {
     if (!NAT) return; const m = mem(), byYt = {}, byTt = {};
     Object.entries(m).forEach(([id, x]) => { if (x.yt) byYt[x.yt] = id; if (x.ttPost) byTt[x.ttPost] = id; });
-    for (const [id, x] of Object.entries(m)) if (x.tt && !x.ttPost && ttOn('omnis')) {
+    /* un brouillon jamais publié n'est plus interrogé au bout de 7 jours (sinon une requête TikTok par heure, sans fin) */
+    for (const [id, x] of Object.entries(m)) if (x.tt && !x.ttPost && ttOn('omnis') && !(x.ttLe && Date.now() - x.ttLe > 7 * 864e5)) {
       const r = await NAT.ttStatus({ acc: 'omnis', publishId: x.tt }); if (r.error) continue;
       if (r.ok.status === 'PUBLISH_COMPLETE' && r.ok.postIds[0]) { setMem(id, { ttPost: r.ok.postIds[0], pubAt: x.pubAt || new Date().toISOString() }); byTt[r.ok.postIds[0]] = id; await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', id: r.ok.postIds[0], le: Math.floor(Date.now() / 1000), ...ttCompte() } } }); }
       if (r.ok.status === 'FAILED') { setMem(id, { tt: null }); await NAT.pontRetour({ id, data: { publication: { publie: false, echec: r.ok.reason } } }); }
@@ -333,7 +344,8 @@ Réponds en JSON :
     const rush = await pickVisual(p), model = await omnisModel(), style = styleOf(p), sfx = await sfxMedia().catch(() => null);
     const T = build(p, vOf(p, at), voice, rush, model, style, sfx); renderAll();
     const times = snaps ? [0.3, ...Array.from({ length: Math.max(1, AT.images - 2) }, (_, k) => (k + 1) * T / (AT.images - 1)), Math.max(0.3, T - 0.6)] : [];
-    const out = await runExport({ snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
+    /* atelier : 6 images suffisent à Claude, pas besoin d'encoder la vidéo entière (elle l'est à la publication) */
+    const out = await runExport(snaps ? { snaps: times, imagesSeules: true } : { snaps: times }); if (!out) throw new Error('export impossible sur ce poste');
     return { out, T, d: { T, style, rush: rush && rush.name, tournage: !!(rush && rush.tournage), bruit: brArm(p), bruitJoue, model: !!model, ouv: (p.diffusion && p.diffusion.ouverture && p.diffusion.ouverture.bras) || 'promesse', snaps: out.snaps || [], planche: out.planche || null } };
   }
   /* un pas d'atelier pour une proposition : 'attente' (au tour d'OMNIS), 'tour' (Claude a jugé), 'publie', 'abandon', 'creneau' (pas de créneau libre) */
@@ -344,8 +356,10 @@ Réponds en JSON :
     if (at && at.etat === 'omnis') return 'attente';
     if (at && at.version !== p.version) return 'attente';  /* sa nouvelle version n'est pas encore écrite */
     at = at || { etat: 'claude', etape: 'script', version: p.version, tours: [] };
+    const etape0 = at.etape;
     let voice = null;
-    if (item.audio) { const b = await NAT.pontAudio(p.audio); if (b) voice = await doImport(new File([b], p.audio, { type: 'audio/wav' }), item.audio); }
+    /* la voix déjà importée est reprise : la réimporter à chaque passage (toutes les heures) faisait grossir la mémoire sans fin */
+    if (item.audio) { voice = S.media.find(m => m.path === item.audio && m.type === 'audio') || null; if (!voice) { const b = await NAT.pontAudio(p.audio); if (b) voice = await doImport(new File([b], p.audio, { type: 'audio/wav' }), item.audio); } }
     if (at.etat === 'valide') return publishValidated(p, at, voice);
     if (at.tours.length >= AT.toursMax) { await abandon(p, at, `pas d'accord entre Claude et OMNIS après ${at.tours.length} tours`); return 'abandon'; }
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
@@ -358,7 +372,8 @@ Réponds en JSON :
         at.etape = 'montage'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
       }
       /* en attente du tournage : le script validé est gardé, pour ne pas le refaire juger (et payer) à chaque passage */
-      if (await tournageAttend(p)) { if (at.etape === 'montage') await saveAt(p.id, at); return 'tournage'; }
+      /* sauvé une seule fois (quand le script vient d'être validé) : réécrire l'atelier à chaque passage relançait un passage (le pont le voit) */
+      if (await tournageAttend(p)) { if (at.etape === 'montage' && etape0 === 'script') await saveAt(p.id, at); return 'tournage'; }
       msg(`Claude juge le montage d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
       const { d } = await render(p, at, voice, true);
       if (d.planche && NAT.pontPlanche) await NAT.pontPlanche({ id: p.id, data: d.planche });  /* pour qu'OMNIS voie son montage */
@@ -372,7 +387,7 @@ Réponds en JSON :
   }
   /* ---------- tournage sur le PC ---------- */
   /* Avant le premier montage : si la vidéo gagnerait à montrer le vrai logiciel, Claude prépare un plan de tournage et
-     OMNIS attend que son créateur lance le tournage (un clic, il peut refuser). Sans réponse en 24 h : montage sans. */
+     OMNIS attend que son créateur lance le tournage (un clic, il peut refuser). Sans réponse en 8 h : montage sans. */
   const tgDe = id => (mem()[id] || {}).tournage || null;
   const voudraitFilmer = p => !!(TT.tournage && (String(p.besoin || '').trim() || /capture|écran|ecran|logiciel|fl studio|piano|daw|mix/i.test(p.visuel || '')));
   async function aDejaTournage(p) { if (!NAT || !NAT.listTournages) return false; const lt = await NAT.listTournages().catch(() => []); return Array.isArray(lt) && lt.some(x => x && x.name && x.name.startsWith(p.id + ' ')); }
@@ -389,7 +404,8 @@ Réponds en JSON :
       if (tg.etat === 'attente') NAT.notify({ title: 'OMNIS veut filmer ton PC', body: `Pour « ${p.titre} » : ${plan.logiciel}. ${plan.avant} Ouvre Omnis Diffusion, onglet Bilan, « Tourner ».` });
     }
     if (tg.etat !== 'attente') return false;
-    if (Date.now() - tg.depuis > 24 * 3600e3) { setMem(p.id, { tournage: { ...tg, etat: 'sans', pourquoi: 'pas de tournage en 24 h' } }); return false; }
+    /* sans tournage en 8 h (atelier.attente_tournage_h), montage sans : 24 h bloquaient la vidéo un jour entier */
+    if (Date.now() - tg.depuis > AT.tournageH * 3600e3) { setMem(p.id, { tournage: { ...tg, etat: 'sans', pourquoi: `pas de tournage en ${AT.tournageH} h` } }); return false; }
     return true;
   }
   async function autorisesNow() { const s = NAT && NAT.getSettings ? await NAT.getSettings().catch(() => ({})) : {}; return (s.tournage && s.tournage.apps && s.tournage.apps.length) ? s.tournage.apps : AUTORISES; }
@@ -433,16 +449,28 @@ Réponds en JSON :
       OD().setSlot(slot.id, { st: 'todo', err: 'OMNIS : ' + (e.message || e), prop: null, t: 'Une vidéo d\'OMNIS' }); throw e;
     } finally { Object.assign(S, { clips: bak.clips, name: bak.name, ratio: bak.ratio, selId: bak.sel }); setRatio(); renderAll(); save(); }
   }
+  /* un signal du pont (OMNIS a répondu) pendant un passage : on refait un passage juste après, au lieu d'attendre l'heure suivante */
+  let encore = false;
   async function run() {
-    if (!NAT || !NAT.pontList || busy || S.exporting) return 0; busy = true; let n = 0;
+    if (!NAT || !NAT.pontList || S.exporting) return 0;
+    if (busy) { encore = true; return 0; }
+    busy = true; let n = 0;
     try {
+      let k = 0; do { encore = false; n += await passe(); } while (encore && ++k < 3);
+      await stats().catch(e => console.warn('stats OMNIS', e));
+    } finally { busy = false; }
+    return n;
+  }
+  async function passe() {
+    let n = 0;
+    {
       const r = await NAT.pontList(); if (r.error) { msg('Pont OMNIS : ' + r.error); return 0; }
       for (const item of r.ok.filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide')).reverse()) { /* les plus anciennes d'abord */
         try { const st = await process(item); if (st === 'tour' || st === 'publie' || st === 'abandon') n++; }
         catch (e) { console.error(e); msg(`Vidéo d'OMNIS : ${e.message || e}`); if (e.code === 'no_key') break; }
       }
-      await ttDrafts(); await stats().catch(e => console.warn('stats OMNIS', e));
-    } finally { busy = false; }
+      await ttDrafts();
+    }
     return n;
   }
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */

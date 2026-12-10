@@ -22,8 +22,9 @@ async function mixAudio(D) {
 
 /* snaps : instants (s) dont on garde l'image, pour faire juger le montage (Claude : une image JPEG par instant ;
    OMNIS : une planche PPM, les images côte à côte). */
-export async function exportVideo({ onProgress, isCancelled, snaps = [] }) {
+export async function exportVideo({ onProgress, isCancelled, snaps = [], imagesSeules = false }) {
   const D = dur(); if (!D) throw new Error('vide');
+  if (imagesSeules) return imagesClees(D, snaps, onProgress, isCancelled);
   const cv = document.createElement('canvas'); [cv.width, cv.height] = DIM(S.ratio); await document.fonts.ready;
   const ctx = cv.getContext('2d', { willReadFrequently: false });
   let fmt = new Mp4OutputFormat({ fastStart: 'in-memory' });
@@ -37,29 +38,66 @@ export async function exportVideo({ onProgress, isCancelled, snaps = [] }) {
   if (mix) { const acod = await getFirstEncodableAudioCodec(fmt.getSupportedAudioCodecs(), { numberOfChannels: 2, sampleRate: 48000, quality: QUALITY_HIGH }); if (acod) { as = new AudioBufferSource({ codec: acod, quality: QUALITY_HIGH }); out.addAudioTrack(as); } }
   await out.start();
   if (as) await as.add(mix);
-  /* décodeurs exacts pour chaque rush vidéo */
-  const sinks = new Map(), frames = new Map();
-  for (const c of S.clips) { const m = c.m && mBy(c.m); if (m && m.type === 'video' && !m.demo && m.file && !sinks.has(m.id)) { const inp = new Input({ source: new BlobSource(m.file), formats: ALL_FORMATS }); const tr = await inp.getPrimaryVideoTrack(); if (tr && await tr.canDecode()) sinks.set(m.id, new CanvasSink(tr, { poolSize: 2 })); } }
-  const N = Math.round(D * FPS);
+  /* décodeurs exacts pour chaque rush vidéo. Chaque plan lit son rush dans l'ordre avec un seul décodeur
+     (canvasesAtTimestamps : chaque paquet décodé une fois) : demander chaque image à part (getCanvas) redécodait depuis
+     l'image clé précédente à chaque image, soit des dizaines de décodages par image sur une capture d'écran. */
+  const tracks = new Map(), frames = new Map(), N = Math.round(D * FPS);
+  for (const c of S.clips) { const m = c.m && mBy(c.m); if (m && m.type === 'video' && !m.demo && m.file && !tracks.has(m.id)) { const inp = new Input({ source: new BlobSource(m.file), formats: ALL_FORMATS }); const tr = await inp.getPrimaryVideoTrack(); tracks.set(m.id, tr && await tr.canDecode() ? tr : null); } }
+  const srcT = (c, t) => clamp(c.i + (t - c.s) * (c.rate || 1), 0, 1e9);
+  const lecteurs = new Map(); /* plan -> itérateur de ses images, dans l'ordre */
+  const lecteur = c => {
+    if (lecteurs.has(c)) return lecteurs.get(c);
+    const tr = tracks.get(c.m); if (!tr) { lecteurs.set(c, null); return null; }
+    /* exactement les images où la boucle de rendu demandera ce plan (même test), dans l'ordre : la vitesse est positive */
+    const ts = []; for (let i = 0; i < N; i++) { const t = i / FPS; if (t >= c.s && t < c.s + c.l) ts.push(srcT(c, t)); }
+    const it = new CanvasSink(tr, { poolSize: 2 }).canvasesAtTimestamps(ts)[Symbol.asyncIterator]();
+    lecteurs.set(c, it); return it;
+  };
   const want = new Map(snaps.map((t, k) => [Math.min(N - 1, Math.max(0, Math.round(t * FPS))), k])), shots = [];
   for (let i = 0; i < N; i++) {
-    if (isCancelled()) { await out.cancel(); return null; }
+    if (isCancelled()) { for (const it of lecteurs.values()) if (it) it.return().catch(() => { }); await out.cancel(); return null; }
     const t = i / FPS;
     frames.clear();
     for (const c of S.clips) {
-      if (c.tr !== 'v' || t < c.s || t >= c.s + c.l) continue; const sk = sinks.get(c.m); if (!sk) continue;
-      const st = c.i + (t - c.s) * (c.rate || 1), w = await sk.getCanvas(clamp(st, 0, 1e9)); if (w) frames.set(c.m + '@' + st.toFixed(3), w.canvas);
+      if (c.tr !== 'v' || !c.m) continue;
+      if (t >= c.s + c.l) { const it = lecteurs.get(c); if (it) { it.return().catch(() => { }); lecteurs.set(c, null); } continue; } /* plan fini : son décodeur est libéré */
+      if (t < c.s) continue; const it = lecteur(c); if (!it) continue;
+      const st = srcT(c, t), w = (await it.next()).value; if (w) frames.set(c.m + '@' + st.toFixed(3), w.canvas);
     }
     render(ctx, t, { clean: true, fetch: (m, srcT) => frames.get(m.id + '@' + srcT.toFixed(3)) || m.el });
     if (want.has(i)) { const sc = document.createElement('canvas'); sc.width = 360; sc.height = Math.round(360 * cv.height / cv.width); sc.getContext('2d').drawImage(cv, 0, 0, sc.width, sc.height); shots[want.get(i)] = { t, cv: sc }; }
     await vs.add(t, 1 / FPS);
     if (i % 3 === 0) onProgress(i / N, 'Rendu des images');
   }
+  for (const it of lecteurs.values()) if (it) it.return().catch(() => { });
   vs.close(); if (as) as.close();
   onProgress(1, 'Finalisation');
   await out.finalize();
   const mime = fmt instanceof Mp4OutputFormat ? 'video/mp4' : 'video/webm';
   return { blob: new Blob([out.target.buffer], { type: mime }), ext: mime === 'video/mp4' ? 'mp4' : 'webm', codec: vc, w: cv.width, h: cv.height, D, ...(snaps.length ? keyframes(shots.filter(Boolean)) : {}) };
+}
+
+/* seulement les images clés, sans encoder la vidéo : pour faire juger un montage à l'atelier. Rendre et encoder toute la
+   vidéo pour en montrer 6 images coûtait un rendu complet à chaque tour (1 à 2 min) ; ici, quelques secondes. */
+async function imagesClees(D, snaps, onProgress, isCancelled) {
+  const cv = document.createElement('canvas'); [cv.width, cv.height] = DIM(S.ratio); await document.fonts.ready;
+  const ctx = cv.getContext('2d'), N = Math.round(D * FPS), sinks = new Map(), frames = new Map(), shots = [];
+  for (const c of S.clips) { const m = c.m && mBy(c.m); if (m && m.type === 'video' && !m.demo && m.file && !sinks.has(m.id)) { const inp = new Input({ source: new BlobSource(m.file), formats: ALL_FORMATS }); const tr = await inp.getPrimaryVideoTrack(); sinks.set(m.id, tr && await tr.canDecode() ? new CanvasSink(tr, { poolSize: 0 }) : null); } }
+  const idx = [...new Set(snaps.map(t => Math.min(N - 1, Math.max(0, Math.round(t * FPS)))))].sort((a, b) => a - b);
+  for (const [n, i] of idx.entries()) {
+    if (isCancelled()) return null;
+    const t = i / FPS; frames.clear();
+    for (const c of S.clips) {
+      if (c.tr !== 'v' || t < c.s || t >= c.s + c.l) continue; const sk = sinks.get(c.m); if (!sk) continue;
+      const st = c.i + (t - c.s) * (c.rate || 1), w = await sk.getCanvas(clamp(st, 0, 1e9)); if (w) frames.set(c.m + '@' + st.toFixed(3), w.canvas);
+    }
+    render(ctx, t, { clean: true, fetch: (m, srcT) => frames.get(m.id + '@' + srcT.toFixed(3)) || m.el });
+    const sc = document.createElement('canvas'); sc.width = 360; sc.height = Math.round(360 * cv.height / cv.width); sc.getContext('2d').drawImage(cv, 0, 0, sc.width, sc.height);
+    shots.push({ t, cv: sc, i }); onProgress((n + 1) / idx.length, 'Images clés');
+  }
+  /* même ordre que les instants demandés */
+  const par = new Map(shots.map(x => [x.i, x])), ord = snaps.map(t => par.get(Math.min(N - 1, Math.max(0, Math.round(t * FPS))))).filter(Boolean);
+  return { blob: null, D, w: cv.width, h: cv.height, ...keyframes(ord) };
 }
 
 /* images clés -> JPEG (base64) pour Claude, planche PPM (P6) pour OMNIS */

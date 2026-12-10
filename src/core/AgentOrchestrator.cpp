@@ -399,11 +399,26 @@ void AgentOrchestrator::WorkerMain(std::stop_token st) {
         // Auto-entraînement : PC inactif (> 5 min, charge < 25 %), des sujets à apprendre, pas trop souvent.
         // Surf autorisé (« cette nuit ») : une séance toutes les 30 min tant que le PC reste inactif.
         const int everyMin = WebSurf::Allowed(d_.db) ? std::min(30, cfg_.autoTrainingEveryMinutes) : cfg_.autoTrainingEveryMinutes;
-        if (cfg_.autoTraining && !d_.trainer.Running() &&
-            std::chrono::steady_clock::now() - lastAutoTraining_ > std::chrono::minutes(everyMin) &&
-            d_.governor.CanStartAutoTraining() &&
-            (cfg_.videoStudy || !d_.db.PendingTrainingTopics(1, cfg_.knowledgeMaxAgeDays * 86400LL, 86400).empty()))
+        // Claude attend ma réponse dans l'atelier : une courte séance « atelier » (toutes les 15 min au plus), sans
+        // attendre la prochaine séance complète ; chaque tour d'atelier coûtait jusqu'à 2 h. Le pont est relu toutes les minutes.
+        const auto nowT = std::chrono::steady_clock::now();
+        if (cfg_.autoTraining && cfg_.contentStudio && nowT - atelierCheck_ > std::chrono::minutes(1)) {
+            atelierCheck_ = nowT;
+            atelierAttend_ = ContentAtelierEnAttente(cfg_);
+        }
+        // Le studio TikTok seul (sans étude vidéo ni sujet à apprendre) compte aussi : sinon OMNIS ne faisait plus de vidéos.
+        const bool complete = nowT - lastAutoTraining_ > std::chrono::minutes(everyMin) &&
+                              (cfg_.videoStudy || cfg_.contentStudio || !d_.db.PendingTrainingTopics(1, cfg_.knowledgeMaxAgeDays * 86400LL, 86400).empty());
+        const bool atelier = atelierAttend_ && nowT - lastAtelier_ > std::chrono::minutes(std::max(5, cfg_.atelierEveryMinutes));
+        if (cfg_.autoTraining && !d_.trainer.Running() && (complete || atelier) && d_.governor.CanStartAutoTraining()) {
+            const auto avant = lastAutoTraining_;
+            if (!complete) d_.db.SetProfile("training.atelierSeul", "1");  // lu (et effacé) par la séance
+            lastAtelier_ = nowT;
+            atelierAttend_ = false;
             StartTraining(/*manual=*/false);
+            if (!complete) lastAutoTraining_ = avant;  // la séance complète (nouvelles vidéos, étude) garde son rythme
+            if (!complete && !d_.trainer.Running()) d_.db.SetProfile("training.atelierSeul", "");  // pas lancée : la prochaine séance complète ne doit pas la prendre pour une séance « atelier »
+        }
 
         // Budget RAM veille (< 80 Mo) : on décharge le modèle après une période sans conversation.
         // Cerveau expert : ~17 Go de RAM. 15 min sans question de pro -> retour au cerveau normal (rechargé à la demande).

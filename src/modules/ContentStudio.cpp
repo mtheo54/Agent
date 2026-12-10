@@ -644,6 +644,14 @@ std::string ContentStatus(const CompanionConfig& cfg) {
     return s;
 }
 
+bool ContentAtelierEnAttente(const CompanionConfig& cfg) {
+    if (!cfg.contentStudio) return false;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(ContentBridgeDir(cfg) / L"atelier", ec))
+        if (e.path().extension() == ".json" && ReadJson(e.path()).value("etat", std::string{}) == "omnis") return true;
+    return false;
+}
+
 std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) {
     if (!ctx.cfg.contentStudio) return {};
     const fs::path bridge = ContentBridgeDir(ctx.cfg), props = bridge / L"propositions", rets = bridge / L"retours", audio = bridge / L"audio";

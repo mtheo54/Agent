@@ -23,12 +23,13 @@ fs.writeFileSync(path.join(base, 'veille', 'resume.json'), JSON.stringify({ vide
   top: { coupes_par_10s: 8, premiere_coupe: 0.6, duree: 21 }, reste: { coupes_par_10s: 3, duree: 34 } }));
 
 /* Claude : un jugement par tour, dans l'ordre */
-const P = (cible, ligne, apres, quoi, cle = '') => ({ cible, cle, ligne, quoi, avant: '', apres, pourquoi: quoi, gravite: 2 });
+const P = (cible, ligne, apres, quoi, cle = '', gravite = 2) => ({ cible, cle, ligne, quoi, avant: '', apres, pourquoi: quoi, gravite });
 const JUGES = [
   { etape: 'script', notes: { sujet: 8, accroche: 6, script: 5 }, points: [P('voix', 3, 'Teste. Si ça marche pas, je te dois un beat.', 'la chute est plate'), P('couper', 2, '', 'ligne vide'), P('legende', -1, 'Tu connaissais Ctrl + B ?', 'légende sans question')] },
   { etape: 'script', notes: { sujet: 9, accroche: 9, script: 9 }, points: [] },
   { etape: 'montage', notes: { montage: 8, rythme: 6, lisibilite: 9, accroche_visuelle: 7 }, points: [P('style', -1, '2.2', 'plans trop longs', 'coupe'), P('ecran', 0, '-10 MIN', 'texte trop long')] },
-  { etape: 'montage', notes: { montage: 9, rythme: 9, lisibilite: 9, accroche_visuelle: 9 }, points: [] },
+  /* il ne reste qu'un détail (gravité 1) : pas de tour de plus, OMNIS l'applique en validant */
+  { etape: 'montage', notes: { montage: 9, rythme: 9, lisibilite: 9, accroche_visuelle: 9 }, points: [P('hashtags', -1, '#flstudio #beatmaking #astuce', 'un hashtag de niche en plus', '', 1)] },
   /* 2e vidéo : sujet trop faible, Claude ne voit rien à corriger -> elle ne sort pas */
   { etape: 'script', notes: { sujet: 4, accroche: 5, script: 6 }, points: [], avis: 'Personne ne cherche ça.' },
   /* 3e vidéo : elle retente un sujet raté à 12 h */
@@ -122,14 +123,14 @@ const JUGES = [
   check(prop().montage && prop().montage.coupe === 2.2 && prop().lignes[0].ecran === '-10 MIN', 'OMNIS applique le rythme et le texte à l\'écran');
   /* tour 4 : Claude ne trouve plus rien -> vérification finale d'OMNIS */
   await run();
-  check(at().etat === 'omnis' && at().etape === 'final' && at().tours.at(-1).claude.points.length === 0, 'tour 4 : Claude satisfait, OMNIS doit valider le montage final');
+  check(at().etat === 'omnis' && at().etape === 'final' && at().tours.at(-1).claude.points.length === 1, 'tour 4 : plus qu\'un détail, Claude satisfait : OMNIS doit valider le montage final (pas de tour de plus)');
   check(!fs.existsSync(path.join(base, 'retours', ID + '.json')), 'rien n\'est publié avant la validation d\'OMNIS');
   omnis('tout');
-  check(at().etat === 'valide', 'OMNIS valide');
+  check(at().etat === 'valide' && prop().hashtags.includes('#astuce'), 'OMNIS valide, avec le détail appliqué');
   /* publication */
   await run();
   const r = JSON.parse(fs.readFileSync(path.join(base, 'retours', ID + '.json'), 'utf8'));
-  check(r.publication.publie && r.verdict === 'corrige' && r.corrections.length === 4 && r.atelier.tours === 3 && r.atelier.jugements === 4,
+  check(r.publication.publie && r.verdict === 'corrige' && r.corrections.length === 5 && r.atelier.tours === 3 && r.atelier.jugements === 4,
     `publié après ${r.atelier.tours} allers-retours avec OMNIS (${r.atelier.jugements} jugements de Claude), ${r.corrections.length} corrections acceptées`);
   check(at().etat === 'publie', 'atelier clos');
   /* chiffres : < 12 h rien, 12 h, 3 jours */

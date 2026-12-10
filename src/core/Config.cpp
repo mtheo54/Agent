@@ -57,6 +57,7 @@ CompanionConfig LoadConfig(const std::filesystem::path& jsonFile) {
         }
         cfg.autoTraining = j.value("autoTraining", cfg.autoTraining);
         cfg.autoTrainingEveryMinutes = j.value("autoTrainingEveryMinutes", cfg.autoTrainingEveryMinutes);
+        cfg.atelierEveryMinutes = j.value("atelierEveryMinutes", cfg.atelierEveryMinutes);
         cfg.trainerMemoryLimitMb = j.value("trainerMemoryLimitMb", cfg.trainerMemoryLimitMb);
         cfg.studioProcess = j.value("studioProcess", cfg.studioProcess);
         cfg.studioAlerts = j.value("studioAlerts", cfg.studioAlerts);
