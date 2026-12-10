@@ -365,6 +365,26 @@ Omnis écoute la sortie de FL Studio directement (pas ton micro), via la capture
    `"studioInput": "Loopback"` (un morceau du nom suffit ; la liste des entrées est dans `omnis.log`, ligne
    « Entrées audio »).
 
+## Arborescence vidéo (décider sans Claude ni Gemini)
+
+`assets/arbre/video.json` : comment une vidéo TikTok se décide, du planning au bilan, en 11 nœuds — Cockpit (on
+publie aujourd'hui ? Lancer / Préparer / Attendre), sujet, format et durée, accroche, script, son, visuels, style,
+montage, publication, bilan. Inspirée du parcours public d'ONIRIQUE (Cockpit et CUT : son, clips, style, texte, image,
+film, publier, et un arbre qui apprend des corrections). Chaque nœud a des règles lues dans l'ordre (`si` / `alors` /
+`pose` / `aller`) ; la première vraie décide et peut noter un fait que les nœuds suivants lisent. Le détail (accroches,
+règles de montage, chiffres du bilan) reste dans `assets/persona/tiktok.json`, que `voir` désigne.
+
+Avant d'écrire un script, OMNIS parcourt l'arbre (`src/core/Arbre.hpp`) et donne les décisions à son petit modèle ;
+le parcours complet (avec la vraie durée, la voix, le nombre de lignes) voyage avec la proposition (`arbre`).
+Un nœud sans règle pour la situation est un **trou** : OMNIS le dépose dans le pont (`arbre/trous/`), Omnis Diffusion
+demande UNE règle à Claude (2 essais, même contrôle que côté OMNIS : condition lisible et vraie pour la situation,
+texte court, pas de lien, pas de boucle) et la dépose dans `arbre/greffes/` ; OMNIS la revérifie à sa séance suivante et
+la garde dans `%LOCALAPPDATA%\CompanionAI\arbre_appris.json` (avant les règles d'origine) ou la refuse en disant
+pourquoi. Pour oublier une règle apprise : l'enlever de ce fichier.
+
+Test et entraînement : `tools/sim/arbretest.cpp` (moteur, greffes, 5 000 situations tirées au hasard, trous comptés
+par nœud) et `tools/diffusion/test/arbre.test.cjs` (boucle complète avec le moteur C++ : `ARBRETEST=<binaire>`).
+
 ## Mode expert : niveau pro par domaine
 
 - **Grand cerveau local** : Qwen3.6 35B-A3B (Apache 2.0, unsloth UD-Q4_K_M, 22 Go + 0,9 Go de vision), téléchargé à la demande (« mode expert ») ou proposé une fois après une question de métier. MoE à 256 experts dont 8 actifs : 3 milliards de paramètres calculés par mot. Les experts des premières couches restent en RAM (comme `--n-cpu-moe` de llama.cpp), la carte garde l'attention et les dernières couches, toujours dans la moitié de la VRAM. Sur 16 Go de VRAM + 32 Go de RAM : ~17 Go d'experts en RAM. Il faut 32 Go de RAM ; jamais en jeu ; retour au cerveau normal après 15 min sans question de pro ou sur « mode normal ».

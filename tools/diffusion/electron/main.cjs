@@ -23,6 +23,7 @@ function compter(m, u) {
 }
 const YT = require('./youtube.cjs');
 const TT = require('./tiktok.cjs');
+const ARBRE = require('./arbre.cjs');
 const PONT = require('./pont.cjs');
 const TOURNAGE = require('./tournage.cjs');
 const GEMINI = require('./gemini.cjs');
@@ -274,6 +275,17 @@ app.whenReady().then(() => {
   /* pont avec OMNIS */
   PONT.init(app.getPath('videos'), readSet().pont || null);
   PONT.watch(id => win.webContents.send('pont', id));
+  /* arborescence vidéo d'OMNIS : Claude comble ses trous (au démarrage, à chaque nouveau trou, et toutes les 30 min) */
+  let arbreEnCours = false, arbreAttente = null;
+  const arbrePasse = async () => {
+    if (arbreEnCours) return; arbreEnCours = true;
+    try { const r = await ARBRE.combler(PONT.dir(), askClaude); if (r.fait.length) win.webContents.send('arbre', r.fait.map(g => ({ id: g.id, noeud: g.noeud, etat: g.etat }))); if (r.erreur) console.warn('arbre', r.erreur); }
+    catch (e) { console.warn('arbre', e.message); } finally { arbreEnCours = false; }
+  };
+  setTimeout(arbrePasse, 20000); setInterval(arbrePasse, 30 * 60000);
+  try { fs.mkdirSync(path.join(PONT.dir(), 'arbre', 'trous'), { recursive: true }); fs.watch(path.join(PONT.dir(), 'arbre', 'trous'), () => { clearTimeout(arbreAttente); arbreAttente = setTimeout(arbrePasse, 3000); }); } catch (e) { console.warn('arbre', e.message); }
+  ipcMain.handle('arbreGreffes', wrap(async () => ARBRE.greffes(PONT.dir())));
+  ipcMain.handle('arbreTrous', wrap(async () => ARBRE.trous(PONT.dir())));
   ipcMain.handle('pontList', wrap(() => PONT.list()));
   ipcMain.handle('pontRetour', wrap(o => PONT.retour(o.id, o.data)));
   ipcMain.handle('pontDemande', wrap(async t => PONT.demande(t)));

@@ -207,6 +207,13 @@ Un clip par vidéo par défaut (3 au plus). Un clip qui n'arrive pas en 6 h : la
 
 **« ✦ Prompt Gemini »** (en haut du monteur) : pour tes propres générations. Tu décris ton idée en français, tu choisis image ou clip, le style (ou « libre » : Claude en invente un pour l'idée) et la durée, et Claude écrit le prompt complet. Le contrôle le vérifie (une réécriture au besoin), Claude explique les choix qu'il a faits là où tu n'avais rien précisé, et tu le copies dans Gemini. Test : `node test/promptpage.test.cjs`.
 
+## Arborescence d'OMNIS : Claude comble les trous
+
+Quand l'arbre vidéo d'OMNIS n'a pas de règle pour une situation, il dépose un trou dans `OMNIS\arbre\trous`.
+Omnis Diffusion (`electron/arbre.cjs`) demande une règle à Claude au démarrage, à chaque nouveau trou et toutes les
+30 min (5 trous au plus par passage), la vérifie et la dépose dans `OMNIS\arbre\greffes` ; OMNIS décide s'il la garde.
+Sans clé Claude, les trous attendent. Test : `node test/arbre.test.cjs`.
+
 ## Claude et ce qu'il coûte
 Omnis Diffusion appelle l'**API** Claude, payée à l'usage avec ta clé : c'est à part de l'abonnement Claude Pro ou Max, qui ne donne pas d'accès à l'API (et qu'il n'est pas utile de prendre pour ça). Dans les Réglages, tu choisis le modèle : **Opus 5.5** (le meilleur juge, 4 $ / 20 $ par million de jetons en entrée / sortie) ou **Sonnet 5.5** (deux fois moins cher). Le coût estimé du mois s'affiche dessous ; les recherches web sont comptées à part car facturées en plus. Vérifie les prix sur la page d'Anthropic : ils peuvent changer.
 
