@@ -70,7 +70,7 @@ const REGLE_SCHEMA = {
 
 function demande(trou, precedent) {
   const faits = Object.entries(trou.faits || {}).map(([k, v]) => `${k} = ${v}`).join(', ') || '(aucun)';
-  const regles = (trou.regles || []).map(r => `- si « ${r.si || '(toujours)'} » : ${r.alors}`).join('\n') || '(aucune)';
+  const regles = (trou.regles || []).map(r => `- si « ${r.si || '(toujours)'} » : ${r.alors}${r.doute ? ' [MISE EN DOUTE par OMNIS : elle a surtout donné des vidéos ratées ; propose autre chose]' : ''}`).join('\n') || '(aucune)';
   return `Tu entraînes OMNIS, une IA locale qui fait des vidéos TikTok sans appeler de grand modèle. Il suit une arborescence : chaque nœud pose une question, ses règles sont lues dans l'ordre et la première dont la condition est vraie décide. Le nœud « ${trou.noeud} » (but : ${trou.but}) n'a AUCUNE règle pour cette situation : ${faits}.
 
 Règles qui existent déjà dans ce nœud :

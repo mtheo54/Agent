@@ -1,99 +1,475 @@
 {
- "_doc": "Arborescence vidéo d'OMNIS : comment une vidéo TikTok se décide, du planning de la semaine au bilan, sans appeler Claude ni Gemini. Inspirée du parcours public d'ONIRIQUE (Cockpit : planifier et trancher Lancer / Préparer / Attendre ; CUT : son, clips, style, texte, image, film, publier, et un arbre qui apprend des corrections). Chaque nœud pose une question ; ses règles sont lues dans l'ordre et la première dont la condition est vraie donne la décision (« alors »), peut noter un fait (« pose ») et dit où aller. Conditions : « cle op valeur » reliés par « et » (op : = != < <= > >=), « cle » seule = le fait existe et n'est pas « non » ni 0, « pas cle » = le contraire. Un nœud où aucune règle ne marche est un TROU : OMNIS le dépose dans le pont (arbre/trous) avec les faits du moment, Claude propose une règle (arbre/greffes), OMNIS la vérifie et la garde (arbre_appris.json). Les détails (accroches, règles de montage, chiffres du bilan) restent dans assets/persona/tiktok.json : « voir » y renvoie.",
+ "_doc": "Arborescence vidéo d'OMNIS : comment une vidéo TikTok se décide, du planning de la semaine au bilan, sans appeler Claude ni Gemini. Inspirée du parcours public d'ONIRIQUE (Cockpit : planifier et trancher Lancer / Préparer / Attendre ; CUT : son, clips, style, texte, image, film, publier, et un arbre qui apprend des corrections). Chaque nœud pose une question ; ses règles sont lues dans l'ordre et la première dont la condition est vraie donne la décision (« alors »), peut noter un fait (« pose ») et dit où aller. Conditions : « cle op valeur » reliés par « et » (op : = != < <= > >=), « cle » seule = le fait existe et n'est pas « non » ni 0, « pas cle » = le contraire. Un nœud où aucune règle ne marche est un TROU : OMNIS le dépose dans le pont (arbre/trous) avec les faits du moment, Claude propose une règle (arbre/greffes), OMNIS la vérifie et la garde (arbre_appris.json). Les règles « labo_… » lisent ce que le labo d'OMNIS a prouvé sur SA chaîne (faits labo_<levier> = bras, ou labo_<levier>_eviter) : c'est par elles que l'arbre s'adapte à ce qui marche vraiment. Les détails (accroches, règles de montage, chiffres du bilan) restent dans assets/persona/tiktok.json : « voir » y renvoie.",
  "version": 1,
  "racine": "cockpit",
  "noeuds": [
-  {"id": "cockpit", "branche": "planning", "titre": "Cockpit : on publie aujourd'hui ?", "but": "décider si une vidéo doit sortir aujourd'hui et avec quelle urgence",
-   "voir": ["bilan"],
+  {
+   "id": "cockpit",
+   "parent": "planning_semaine",
+   "branche": "planning",
+   "titre": "Cockpit : on publie aujourd'hui ?",
+   "but": "décider si une vidéo doit sortir aujourd'hui et avec quelle urgence",
+   "voir": [
+    "bilan"
+   ],
    "regles": [
-    {"si": "jours_sans_post >= 2", "alors": "Lancer : deux jours manqués de suite, c'est la règle à ne jamais casser. Une vidéo simple aujourd'hui vaut mieux qu'une parfaite demain.", "pose": {"verdict": "lancer", "urgence": "oui"}},
-    {"si": "dernier_bilan = mauvaise", "alors": "Préparer : la dernière a raté. On garde le rythme mais on change UNE chose (accroche, durée ou sujet) avant de relancer.", "pose": {"verdict": "preparer", "changer": "oui"}},
-    {"si": "en_attente >= 4", "alors": "Attendre : 4 vidéos attendent déjà la relecture. On finit celles-là avant d'en écrire une autre.", "pose": {"verdict": "attendre"}, "aller": "fin"},
-    {"si": "publiees_aujourdhui >= 2", "alors": "Attendre : 2 vidéos aujourd'hui, c'est le plafond. Prépare celle de demain.", "pose": {"verdict": "attendre"}, "aller": "fin"},
-    {"si": "", "alors": "Lancer : rythme normal, une vidéo par jour au moins.", "pose": {"verdict": "lancer"}}
-   ], "suivant": "sujet"},
-  {"id": "sujet", "branche": "idee", "titre": "Quel sujet ?", "but": "choisir un sujet qui a déjà prouvé qu'il intéresse",
-   "voir": ["idees", "recherche", "labo"],
+    {
+     "si": "jours_sans_post >= 2",
+     "alors": "Lancer : deux jours manqués de suite, c'est la règle à ne jamais casser. Une vidéo simple aujourd'hui vaut mieux qu'une parfaite demain.",
+     "pose": {
+      "verdict": "lancer",
+      "urgence": "oui"
+     }
+    },
+    {
+     "si": "dernier_bilan = mauvaise",
+     "alors": "Préparer : la dernière a raté. On garde le rythme mais on change UNE chose (accroche, durée ou sujet) avant de relancer.",
+     "pose": {
+      "verdict": "preparer",
+      "changer": "oui"
+     }
+    },
+    {
+     "si": "en_attente >= 4",
+     "alors": "Attendre : 4 vidéos attendent déjà la relecture. On finit celles-là avant d'en écrire une autre.",
+     "pose": {
+      "verdict": "attendre"
+     },
+     "aller": "fin"
+    },
+    {
+     "si": "publiees_aujourdhui >= 2",
+     "alors": "Attendre : 2 vidéos aujourd'hui, c'est le plafond. Prépare celle de demain.",
+     "pose": {
+      "verdict": "attendre"
+     },
+     "aller": "fin"
+    },
+    {
+     "si": "",
+     "alors": "Lancer : rythme normal, une vidéo par jour au moins.",
+     "pose": {
+      "verdict": "lancer"
+     }
+    }
+   ],
+   "suivant": "sujet"
+  },
+  {
+   "id": "sujet",
+   "parent": "idee",
+   "branche": "idee",
+   "titre": "Quel sujet ?",
+   "but": "choisir un sujet qui a déjà prouvé qu'il intéresse",
+   "voir": [
+    "idees",
+    "recherche",
+    "labo"
+   ],
    "regles": [
-    {"si": "demande_spectateur", "alors": "Répondre à la demande d'un spectateur (format réponse-commentaire) : le public l'a déjà demandée.", "pose": {"format": "reponse-commentaire"}},
-    {"si": "changer = oui et dernier_format", "alors": "Garder le sujet qui marche sur la chaîne mais changer de format par rapport à la dernière vidéo ratée."},
-    {"si": "serie_en_cours", "alors": "Continuer la série en cours (épisode suivant) : les abonnés attendent la suite.", "pose": {"format": "serie"}},
-    {"si": "", "alors": "Prendre l'idée la mieux notée de la banque d'idées, ou un sujet repéré par la veille cette semaine."}
-   ], "suivant": "format"},
-  {"id": "format", "branche": "idee", "titre": "Quel format et quelle durée ?", "but": "fixer le format et la durée cible",
-   "voir": ["formats", "methode:duree"],
+    {
+     "si": "demande_spectateur",
+     "alors": "Répondre à la demande d'un spectateur (format réponse-commentaire) : le public l'a déjà demandée.",
+     "pose": {
+      "format": "reponse-commentaire"
+     }
+    },
+    {
+     "si": "changer = oui et dernier_format",
+     "alors": "Garder le sujet qui marche sur la chaîne mais changer de format par rapport à la dernière vidéo ratée."
+    },
+    {
+     "si": "serie_en_cours",
+     "alors": "Continuer la série en cours (épisode suivant) : les abonnés attendent la suite.",
+     "pose": {
+      "format": "serie"
+     }
+    },
+    {
+     "si": "",
+     "alors": "Prendre l'idée la mieux notée de la banque d'idées, ou un sujet repéré par la veille cette semaine."
+    }
+   ],
+   "suivant": "format"
+  },
+  {
+   "id": "format",
+   "parent": "formats_courts",
+   "branche": "idee",
+   "titre": "Quel format et quelle durée ?",
+   "but": "fixer le format et la durée cible",
+   "voir": [
+    "formats",
+    "methode:duree"
+   ],
    "regles": [
-    {"si": "format = troll", "alors": "Troll : 10 à 20 s, une seule idée, chute à la fin.", "pose": {"duree_cible": "15"}},
-    {"si": "format = histoire", "alors": "Histoire : 30 à 60 s, tension dès la 1re phrase, relance à 8 s.", "pose": {"duree_cible": "40"}},
-    {"si": "format = tuto-logiciel", "alors": "Tuto : 20 à 40 s, écran filmé, un seul réglage montré.", "pose": {"duree_cible": "30", "besoin": "tournage"}},
-    {"si": "format = top", "alors": "Top : 3 éléments, le meilleur en dernier, 25 à 40 s.", "pose": {"duree_cible": "30"}},
-    {"si": "format = mythe-vrai", "alors": "Mythe ou vrai : la croyance, le suspense, la preuve. 15 à 30 s.", "pose": {"duree_cible": "22"}},
-    {"si": "format = reponse-commentaire", "alors": "Réponse à un commentaire : on montre le commentaire à l'écran 1 s, puis la réponse. 15 à 35 s.", "pose": {"duree_cible": "25"}},
-    {"si": "format = serie", "alors": "Série : même ouverture que les épisodes précédents, « Jour N » à l'écran, 20 à 40 s.", "pose": {"duree_cible": "30"}},
-    {"si": "format = pov", "alors": "POV : texte à l'écran, situation que le public a vécue, 8 à 20 s.", "pose": {"duree_cible": "14"}},
-    {"si": "format = tech-lol", "alors": "Tech LoL : une astuce de jeu, clip de partie, 15 à 35 s.", "pose": {"duree_cible": "25", "besoin": "tournage"}}
-   ], "suivant": "accroche"},
-  {"id": "accroche", "branche": "script", "titre": "Quelle accroche ?", "but": "écrire les 2 premières secondes",
-   "voir": ["accroches", "methode:accroche"],
+    {
+     "si": "format = troll",
+     "alors": "Troll : 10 à 20 s, une seule idée, chute à la fin.",
+     "pose": {
+      "duree_cible": "15"
+     }
+    },
+    {
+     "si": "format = histoire",
+     "alors": "Histoire : 30 à 60 s, tension dès la 1re phrase, relance à 8 s.",
+     "pose": {
+      "duree_cible": "40"
+     }
+    },
+    {
+     "si": "format = tuto-logiciel",
+     "alors": "Tuto : 20 à 40 s, écran filmé, un seul réglage montré.",
+     "pose": {
+      "duree_cible": "30",
+      "besoin": "tournage"
+     }
+    },
+    {
+     "si": "format = top",
+     "alors": "Top : 3 éléments, le meilleur en dernier, 25 à 40 s.",
+     "pose": {
+      "duree_cible": "30"
+     }
+    },
+    {
+     "si": "format = mythe-vrai",
+     "alors": "Mythe ou vrai : la croyance, le suspense, la preuve. 15 à 30 s.",
+     "pose": {
+      "duree_cible": "22"
+     }
+    },
+    {
+     "si": "format = reponse-commentaire",
+     "alors": "Réponse à un commentaire : on montre le commentaire à l'écran 1 s, puis la réponse. 15 à 35 s.",
+     "pose": {
+      "duree_cible": "25"
+     }
+    },
+    {
+     "si": "format = serie",
+     "alors": "Série : même ouverture que les épisodes précédents, « Jour N » à l'écran, 20 à 40 s.",
+     "pose": {
+      "duree_cible": "30"
+     }
+    },
+    {
+     "si": "format = pov",
+     "alors": "POV : texte à l'écran, situation que le public a vécue, 8 à 20 s.",
+     "pose": {
+      "duree_cible": "14"
+     }
+    },
+    {
+     "si": "format = tech-lol",
+     "alors": "Tech LoL : une astuce de jeu, clip de partie, 15 à 35 s.",
+     "pose": {
+      "duree_cible": "25",
+      "besoin": "tournage"
+     }
+    }
+   ],
+   "suivant": "accroche"
+  },
+  {
+   "id": "accroche",
+   "parent": "accroche_art",
+   "branche": "script",
+   "titre": "Quelle accroche ?",
+   "but": "écrire les 2 premières secondes",
+   "voir": [
+    "accroches",
+    "methode:accroche"
+   ],
    "regles": [
-    {"si": "format = mythe-vrai", "alors": "Gabarit « Mythe ou vrai : [croyance]. » écrit à l'écran dès la première image."},
-    {"si": "format = serie", "alors": "Gabarit « Jour [N] : [défi d'OMNIS]. »"},
-    {"si": "format = histoire", "alors": "Gabarit « Il était [heure]. [événement banal raconté comme un drame]. »"},
-    {"si": "format = top", "alors": "Gabarit « Trois [choses]. Tu fais au moins la deuxième. »"},
-    {"si": "", "alors": "Le problème ou la promesse en 12 mots au plus, même texte écrit à l'écran, sans « salut » ni présentation."}
-   ], "suivant": "script"},
-  {"id": "script", "branche": "script", "titre": "Le script tient-il ?", "but": "vérifier la structure avant de produire",
-   "voir": ["methode"],
+    {
+     "si": "labo_accroche = chiffre",
+     "alors": "Ton labo a prouvé que les accroches avec un chiffre marchent le mieux sur ta chaîne : « [Nombre] [unité] pour [résultat] », le chiffre écrit en gros dès l'image 1."
+    },
+    {
+     "si": "labo_accroche = erreur",
+     "alors": "Ton labo a prouvé que l'accroche « erreur » marche le mieux : « Tu fais encore [erreur] ? Arrête. », l'erreur montrée à l'image 1."
+    },
+    {
+     "si": "labo_accroche = resultat",
+     "alors": "Ton labo a prouvé que montrer le résultat d'abord marche le mieux : le résultat final dans les 2 premières secondes, puis « voilà comment »."
+    },
+    {
+     "si": "labo_accroche = question",
+     "alors": "Ton labo a prouvé que la question marche le mieux : une question à laquelle le public veut la réponse, écrite à l'écran."
+    },
+    {
+     "si": "format = mythe-vrai",
+     "alors": "Gabarit « Mythe ou vrai : [croyance]. » écrit à l'écran dès la première image."
+    },
+    {
+     "si": "format = serie",
+     "alors": "Gabarit « Jour [N] : [défi d'OMNIS]. »"
+    },
+    {
+     "si": "format = histoire",
+     "alors": "Gabarit « Il était [heure]. [événement banal raconté comme un drame]. »"
+    },
+    {
+     "si": "format = top",
+     "alors": "Gabarit « Trois [choses]. Tu fais au moins la deuxième. »"
+    },
+    {
+     "si": "",
+     "alors": "Le problème ou la promesse en 12 mots au plus, même texte écrit à l'écran, sans « salut » ni présentation."
+    }
+   ],
+   "suivant": "script"
+  },
+  {
+   "id": "script",
+   "parent": "ecriture",
+   "branche": "script",
+   "titre": "Le script tient-il ?",
+   "but": "vérifier la structure avant de produire",
+   "voir": [
+    "methode"
+   ],
    "regles": [
-    {"si": "duree > 60", "alors": "Trop long : couper jusqu'à 60 s au plus, garder la promesse et la réponse.", "pose": {"corriger": "duree"}},
-    {"si": "duree_cible et duree > 0 et nb_lignes < 3", "alors": "Trop maigre : il faut au moins accroche, relance, réponse (3 lignes).", "pose": {"corriger": "lignes"}},
-    {"si": "duree >= 12", "alors": "Relance vers 6-8 s (chiffre, « et le pire… », changement de plan), réponse avant la fin, dernière phrase qui relance la première si possible."},
-    {"si": "", "alors": "Vidéo courte : une idée, une chute, pas de relance nécessaire."}
-   ], "suivant": "son"},
-  {"id": "son", "branche": "son", "titre": "Quel son ?", "but": "choisir voix, musique et passage",
-   "voir": ["montage"],
+    {
+     "si": "labo_duree = court et duree > 25",
+     "alors": "Ton labo a prouvé que les vidéos courtes marchent mieux sur ta chaîne : couper sous 25 s, garder accroche, preuve, chute.",
+     "pose": {
+      "corriger": "duree"
+     }
+    },
+    {
+     "si": "labo_duree_eviter = long et duree > 40",
+     "alors": "Ton labo a vu que les vidéos longues ratent sur ta chaîne : redescendre sous 40 s.",
+     "pose": {
+      "corriger": "duree"
+     }
+    },
+    {
+     "si": "labo_fin = boucle et duree >= 12",
+     "alors": "Ton labo a prouvé que la fin en boucle marche le mieux : la dernière phrase mène à la première, relance vers 6-8 s."
+    },
+    {
+     "si": "labo_fin = question et duree >= 12",
+     "alors": "Ton labo a prouvé que finir sur une question marche le mieux : question précise en dernière phrase, relance vers 6-8 s."
+    },
+    {
+     "si": "duree > 60",
+     "alors": "Trop long : couper jusqu'à 60 s au plus, garder la promesse et la réponse.",
+     "pose": {
+      "corriger": "duree"
+     }
+    },
+    {
+     "si": "duree_cible et duree > 0 et nb_lignes < 3",
+     "alors": "Trop maigre : il faut au moins accroche, relance, réponse (3 lignes).",
+     "pose": {
+      "corriger": "lignes"
+     }
+    },
+    {
+     "si": "duree >= 12",
+     "alors": "Relance vers 6-8 s (chiffre, « et le pire… », changement de plan), réponse avant la fin, dernière phrase qui relance la première si possible."
+    },
+    {
+     "si": "",
+     "alors": "Vidéo courte : une idée, une chute, pas de relance nécessaire."
+    }
+   ],
+   "suivant": "son"
+  },
+  {
+   "id": "son",
+   "parent": "voix_son",
+   "branche": "son",
+   "titre": "Quel son ?",
+   "but": "choisir voix, musique et passage",
+   "voir": [
+    "montage"
+   ],
    "regles": [
-    {"si": "voix = createur", "alors": "Voix du créateur (clonée avec son accord) : musique 15 à 20 dB sous la voix, coupée sur les mots forts."},
-    {"si": "voix = omnis", "alors": "Voix d'OMNIS : musique basse sous la voix ; pas de silence de plus de 0,6 s ; étiquette IA."},
-    {"si": "musique et bpm >= 60", "alors": "Pas de voix : le passage le plus fort de la musique (8 à 60 s) porte la vidéo, texte à l'écran calé sur les temps.", "pose": {"coupes": "beat"}},
-    {"si": "pas voix", "alors": "Ni voix ni musique choisie : prendre une musique tendance de la bibliothèque TikTok au moment de publier, texte seul à l'écran."}
-   ], "suivant": "visuels"},
-  {"id": "visuels", "branche": "visuels", "titre": "D'où viennent les images ?", "but": "choisir tournage, images IA, clips ou rien",
-   "voir": ["tournage", "atelier:images_ia", "atelier:clips_veo"],
+    {
+     "si": "labo_bruitages = complet et voix",
+     "alors": "Ton labo a prouvé que les bruitages aident : whoosh sur les transitions, clic sur les textes, impact sur la chute, 8 à 12 dB sous la voix."
+    },
+    {
+     "si": "voix = createur",
+     "alors": "Voix du créateur (clonée avec son accord) : musique 15 à 20 dB sous la voix, coupée sur les mots forts."
+    },
+    {
+     "si": "voix = omnis",
+     "alors": "Voix d'OMNIS : musique basse sous la voix ; pas de silence de plus de 0,6 s ; étiquette IA."
+    },
+    {
+     "si": "musique et bpm >= 60",
+     "alors": "Pas de voix : le passage le plus fort de la musique (8 à 60 s) porte la vidéo, texte à l'écran calé sur les temps.",
+     "pose": {
+      "coupes": "beat"
+     }
+    },
+    {
+     "si": "pas voix",
+     "alors": "Ni voix ni musique choisie : prendre une musique tendance de la bibliothèque TikTok au moment de publier, texte seul à l'écran."
+    }
+   ],
+   "suivant": "visuels"
+  },
+  {
+   "id": "visuels",
+   "parent": "art_visuel",
+   "branche": "visuels",
+   "titre": "D'où viennent les images ?",
+   "but": "choisir tournage, images IA, clips ou rien",
+   "voir": [
+    "tournage",
+    "atelier:images_ia",
+    "atelier:clips_veo"
+   ],
    "regles": [
-    {"si": "besoin = tournage", "alors": "Tournage d'UNE fenêtre autorisée (jamais l'écran entier ni le bureau) ; souris et clics notés pour les zooms ; ce qu'OMNIS ne sait pas faire devient une étape « à toi »."},
-    {"si": "cle_gemini et format = histoire", "alors": "Images IA (Nano Banana) : une par moment clé, prompt long et précis, un seul style par vidéo ; un clip Gemini de 3 à 15 s seulement pour le plan le plus fort.", "pose": {"ia_visuels": "oui"}},
-    {"si": "cle_gemini et format = pov", "alors": "Un clip Gemini de la durée de la scène (3 à 15 s, son coupé) ; texte à l'écran par-dessus.", "pose": {"ia_visuels": "oui"}},
-    {"si": "cle_gemini", "alors": "Images IA seulement si elles montrent ce que dit la phrase ; un visuel déjà généré se réutilise (0 $).", "pose": {"ia_visuels": "oui"}},
-    {"si": "", "alors": "Pas de clé Gemini : texte cinétique sur fond animé, captures et formes ; aucune image de banque sans rapport."}
-   ], "suivant": "style"},
-  {"id": "style", "branche": "montage", "titre": "Quel style ?", "but": "choisir le style de texte et d'image (comme les préréglages de CUT)",
-   "voir": ["montage"],
+    {
+     "si": "besoin = tournage",
+     "alors": "Tournage d'UNE fenêtre autorisée (jamais l'écran entier ni le bureau) ; souris et clics notés pour les zooms ; ce qu'OMNIS ne sait pas faire devient une étape « à toi »."
+    },
+    {
+     "si": "cle_gemini et format = histoire",
+     "alors": "Images IA (Nano Banana) : une par moment clé, prompt long et précis, un seul style par vidéo ; un clip Gemini de 3 à 15 s seulement pour le plan le plus fort.",
+     "pose": {
+      "ia_visuels": "oui"
+     }
+    },
+    {
+     "si": "cle_gemini et format = pov",
+     "alors": "Un clip Gemini de la durée de la scène (3 à 15 s, son coupé) ; texte à l'écran par-dessus.",
+     "pose": {
+      "ia_visuels": "oui"
+     }
+    },
+    {
+     "si": "cle_gemini",
+     "alors": "Images IA seulement si elles montrent ce que dit la phrase ; un visuel déjà généré se réutilise (0 $).",
+     "pose": {
+      "ia_visuels": "oui"
+     }
+    },
+    {
+     "si": "",
+     "alors": "Pas de clé Gemini : texte cinétique sur fond animé, captures et formes ; aucune image de banque sans rapport."
+    }
+   ],
+   "suivant": "style"
+  },
+  {
+   "id": "style",
+   "parent": "sous_titres",
+   "branche": "montage",
+   "titre": "Quel style ?",
+   "but": "choisir le style de texte et d'image (comme les préréglages de CUT)",
+   "voir": [
+    "montage"
+   ],
    "regles": [
-    {"si": "coupes = beat", "alors": "Style « mot par mot » : un mot fort par temps, zoom léger sur le temps fort, flash rare (3 au plus)."},
-    {"si": "format = histoire", "alors": "Style « carte paroles » : phrases entières en bas, sobres, pour laisser l'histoire respirer."},
-    {"si": "format = troll", "alors": "Style « gros mots » : 1 à 3 mots géants, secousse sur la chute seulement."},
-    {"si": "", "alors": "Style « classique » : sous-titres mot par mot, mot fort en couleur et plus gros, 6 mots à l'écran au plus."}
-   ], "suivant": "montage"},
-  {"id": "montage", "branche": "montage", "titre": "Comment couper ?", "but": "fixer le rythme des coupes",
-   "voir": ["montage"],
+    {
+     "si": "coupes = beat",
+     "alors": "Style « mot par mot » : un mot fort par temps, zoom léger sur le temps fort, flash rare (3 au plus)."
+    },
+    {
+     "si": "format = histoire",
+     "alors": "Style « carte paroles » : phrases entières en bas, sobres, pour laisser l'histoire respirer."
+    },
+    {
+     "si": "format = troll",
+     "alors": "Style « gros mots » : 1 à 3 mots géants, secousse sur la chute seulement."
+    },
+    {
+     "si": "",
+     "alors": "Style « classique » : sous-titres mot par mot, mot fort en couleur et plus gros, 6 mots à l'écran au plus."
+    }
+   ],
+   "suivant": "montage"
+  },
+  {
+   "id": "montage",
+   "parent": "art_montage",
+   "branche": "montage",
+   "titre": "Comment couper ?",
+   "but": "fixer le rythme des coupes",
+   "voir": [
+    "montage"
+   ],
    "regles": [
-    {"si": "coupes = beat", "alors": "Coupes sur les temps (CUT) : un plan neuf par temps fort, jamais deux coupes à moins de 0,4 s."},
-    {"si": "besoin = tournage", "alors": "Zoom avant ×1,6 à ×2,2 sur le clic AVANT qu'il arrive, tenu pendant l'action, puis dézoom ; coupe les temps morts de chargement."},
-    {"si": "duree >= 20", "alors": "Un changement visuel toutes les 2 à 4 s (plan, zoom, texte) ; le plus fort à la relance."},
-    {"si": "", "alors": "Vidéo courte : peu de coupes, l'accroche à l'image 1, la chute nette."}
-   ], "suivant": "publier"},
-  {"id": "publier", "branche": "publication", "titre": "Comment publier ?", "but": "légende, hashtags, heure, étiquette",
-   "voir": ["labo"],
+    {
+     "si": "coupes = beat",
+     "alors": "Coupes sur les temps (CUT) : un plan neuf par temps fort, jamais deux coupes à moins de 0,4 s."
+    },
+    {
+     "si": "besoin = tournage",
+     "alors": "Zoom avant ×1,6 à ×2,2 sur le clic AVANT qu'il arrive, tenu pendant l'action, puis dézoom ; coupe les temps morts de chargement."
+    },
+    {
+     "si": "duree >= 20",
+     "alors": "Un changement visuel toutes les 2 à 4 s (plan, zoom, texte) ; le plus fort à la relance."
+    },
+    {
+     "si": "",
+     "alors": "Vidéo courte : peu de coupes, l'accroche à l'image 1, la chute nette."
+    }
+   ],
+   "suivant": "publier"
+  },
+  {
+   "id": "publier",
+   "parent": "publication",
+   "branche": "publication",
+   "titre": "Comment publier ?",
+   "but": "légende, hashtags, heure, étiquette",
+   "voir": [
+    "labo"
+   ],
    "regles": [
-    {"si": "ia_visuels = oui", "alors": "Étiquette « contenu IA » obligatoire (voix ou images générées) ; légende courte qui pose une question ; 3 à 5 hashtags précis.", "pose": {"etiquette_ia": "oui"}},
-    {"si": "voix", "alors": "Étiquette « contenu IA » (voix de synthèse) ; légende courte qui pose une question ; 3 à 5 hashtags précis.", "pose": {"etiquette_ia": "oui"}},
-    {"si": "", "alors": "Légende courte qui pose une question ; 3 à 5 hashtags précis ; heure : celle que le labo a trouvée la meilleure."}
-   ], "suivant": "bilan"},
-  {"id": "bilan", "branche": "bilan", "titre": "Après la sortie", "but": "relire les chiffres à 12 h puis 3 jours",
-   "voir": ["bilan"],
+    {
+     "si": "labo_heure et voix",
+     "alors": "Publier à l'heure que le labo a trouvée la meilleure (labo_heure) ; étiquette « contenu IA » (voix de synthèse) ; légende courte avec question ; 3 à 5 hashtags précis.",
+     "pose": {
+      "etiquette_ia": "oui"
+     }
+    },
+    {
+     "si": "ia_visuels = oui",
+     "alors": "Étiquette « contenu IA » obligatoire (voix ou images générées) ; légende courte qui pose une question ; 3 à 5 hashtags précis.",
+     "pose": {
+      "etiquette_ia": "oui"
+     }
+    },
+    {
+     "si": "voix",
+     "alors": "Étiquette « contenu IA » (voix de synthèse) ; légende courte qui pose une question ; 3 à 5 hashtags précis.",
+     "pose": {
+      "etiquette_ia": "oui"
+     }
+    },
+    {
+     "si": "",
+     "alors": "Légende courte qui pose une question ; 3 à 5 hashtags précis ; heure : celle que le labo a trouvée la meilleure."
+    }
+   ],
+   "suivant": "bilan"
+  },
+  {
+   "id": "bilan",
+   "parent": "analyse",
+   "branche": "bilan",
+   "titre": "Après la sortie",
+   "but": "relire les chiffres à 12 h puis 3 jours",
+   "voir": [
+    "bilan"
+   ],
    "regles": [
-    {"si": "", "alors": "À 12 h : bonne, moyenne ou mauvaise par rapport aux vidéos précédentes du compte ; mauvaise = chercher LA cause (accroche, longueur, intérêt, sujet, diffusion) ; à 3 jours : confirmée ou calée."}
-   ], "suivant": "fin"}
+    {
+     "si": "",
+     "alors": "À 12 h : bonne, moyenne ou mauvaise par rapport aux vidéos précédentes du compte ; mauvaise = chercher LA cause (accroche, longueur, intérêt, sujet, diffusion) ; à 3 jours : confirmée ou calée."
+    }
+   ],
+   "suivant": "fin"
+  }
  ]
 }

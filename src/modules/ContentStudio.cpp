@@ -1,7 +1,7 @@
 #include "modules/ContentStudio.hpp"
 
 #include "audio/NeuralVoice.hpp"
-#include "core/Arbre.hpp"
+#include "core/ArbreVivant.hpp"
 #include "core/LocalBrain.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
@@ -29,6 +29,9 @@
 namespace companion {
 namespace {
 namespace fs = std::filesystem;
+
+void ApprendreDansArbre(const ContentSessionContext& ctx, const fs::path& bridge, const std::string& defaut, const std::string& texte,
+                        const std::string& source, long long now);
 
 long long Now() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -373,7 +376,10 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
         // Un point que je conteste, je m'en souviens : la prochaine fois, je l'écrirai mieux dès le départ ou je saurai pourquoi.
         for (std::size_t k = 0; k < t.points.size() && k < r.avis.size(); ++k)
             if (r.avis[k].accord && t.points[k].gravite >= 2 && t.points[k].cible != "image" && t.points[k].cible != "video")
+            {
                 ctx.db.AddLesson("tiktok atelier", t.points[k].quoi, "Claude : " + t.points[k].pourquoi + " J'ai accepté : " + r.avis[k].pourquoi);
+                ApprendreDansArbre(ctx, bridge, "ecriture", t.points[k].quoi + " : " + t.points[k].pourquoi, "atelier", Now());
+            }
         WriteAtomic(e.path(), aj.dump(1));
         ++repondus;
         log::Info("ContentStudio: atelier {} ({}) : {} point(s) accepté(s), {} contesté(s){}", a.id, t.etape, faits.size(),
@@ -412,7 +418,10 @@ VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, cons
         const std::string maj = ReadJson(dir / L"resume.json").value("maj", std::string{});
         if (ctx.db.GetProfile("content.veille").value_or("") != maj) {
             ctx.db.SetProfile("content.veille", maj);
-            for (const auto& l : v.lecons) ctx.db.AddLesson("tiktok veille", "ce qui marche sur TikTok", l);
+            for (const auto& l : v.lecons) {
+                ctx.db.AddLesson("tiktok veille", "ce qui marche sur TikTok", l);
+                ApprendreDansArbre(ctx, bridge, "idee", l, "veille", now);
+            }
             int n = 0;
             for (const auto& s : v.sujetsChauds) {
                 bool dup = false;
@@ -437,6 +446,126 @@ inline constexpr const char* kPourquoiGrammar = R"(root ::= "{" ws "\"pourquoi\"
 str ::= "\"" ([^"\\\n] | "\\" ["\\/nt])* "\""
 ws ::= [ \n]*
 )";
+
+// --- Skill tree vidéo (assets/arbre/*.json + arbre_appris.json) ---------------------------------------------------
+// Il décide sans Claude ; il apprend sur le tas (bilans, atelier, retours, labo, veille) ; il met en doute ce qui rate ;
+// ses trous partent chez Claude par le pont (arbre/trous -> arbre/greffes) ; un arbre écrit ailleurs (Gemini…) se dépose
+// dans arbre/import et y est vérifié avant d'être greffé. L'état (niveaux) est écrit dans arbre/etat.json.
+struct ArbreSession {
+    Arbre a;
+    nlohmann::json m;
+    fs::path fichier;
+};
+
+ArbreSession ChargerArbre(const ContentSessionContext& ctx) {
+    ArbreSession s{LoadArbreDossier(ctx.assetsDir / L"arbre"), ReadJson(ctx.dataDir / L"arbre_appris.json"), ctx.dataDir / L"arbre_appris.json"};
+    if (!s.a.Empty()) ArbreAppliquer(s.a, s.m);
+    return s;
+}
+void GarderArbre(const ArbreSession& s, const fs::path& bridge) {
+    WriteAtomic(s.fichier, s.m.dump(1));
+    std::error_code ec;
+    fs::create_directories(bridge / L"arbre", ec);
+    WriteAtomic(bridge / L"arbre" / L"etat.json", ArbreEtat(s.a, s.m).dump(1));
+}
+
+// OMNIS range une chose apprise dans la bonne compétence (trouvée par ses mots, sinon « defaut »).
+void ApprendreDansArbre(const ContentSessionContext& ctx, const fs::path& bridge, const std::string& defaut, const std::string& texte,
+                        const std::string& source, long long now) {
+    ArbreSession s = ChargerArbre(ctx);
+    if (s.a.Empty()) return;
+    const std::string noeud = ArbreNoeudPour(s.a, texte, defaut);
+    if (ArbreApprendre(s.m, &s.a, noeud, texte, source, now)) GarderArbre(s, bridge);
+}
+
+// Verdict à 12 h d'une vidéo -> statistiques des règles qui l'ont décidée -> l'arbre se revoit. Renvoie ce qui a changé.
+std::string NoterDansArbre(const ContentSessionContext& ctx, const fs::path& bridge, const std::string& id, const std::string& verdict, long long now) {
+    const nlohmann::json prop = ReadJson(bridge / L"propositions" / (id + ".json"));
+    if (!prop.is_object() || !prop.contains("arbre") || !prop["arbre"].contains("etapes")) return {};
+    ArbreSession s = ChargerArbre(ctx);
+    if (s.a.Empty() || !ArbreNoterVideo(s.m, id, prop["arbre"]["etapes"], verdict)) return {};
+    std::string dit;
+    for (const auto& c : ArbreAdapter(s.a, s.m, now)) dit += (dit.empty() ? "Mon arbre vidéo : " : " ; ") + c;
+    GarderArbre(s, bridge);
+    return dit.empty() ? dit : dit + ".";
+}
+
+ArbreSession ArbreDeSeance(const ContentSessionContext& ctx, const fs::path& bridge, long long now, std::string& dit) {
+    ArbreSession s = ChargerArbre(ctx);
+    if (s.a.Empty()) return s;
+    std::error_code ec;
+    const fs::path gdir = bridge / L"arbre" / L"greffes", tdir = bridge / L"arbre" / L"trous", idir = bridge / L"arbre" / L"import";
+    for (const auto& d : {gdir, tdir, idir}) fs::create_directories(d, ec);
+    int nouvelles = 0;
+    for (const auto& e : fs::directory_iterator(gdir, ec)) {
+        if (e.path().extension() != ".json") continue;
+        nlohmann::json g = ReadJson(e.path());
+        if (!g.is_object() || g.value("schema", std::string{}) != kArbreSchema || g.value("etat", std::string{}) != "proposee") continue;
+        const std::string noeud = g.value("noeud", std::string{});
+        ArbreRegle r = RegleDeJson(g.value("regle", nlohmann::json::object()));
+        r.par = "claude";
+        const std::string pb = VerifierGreffe(s.a, noeud, r);
+        if (pb.empty()) {
+            s.m["greffes"].push_back({{"noeud", noeud}, {"regle", RegleJson(r)}, {"trou", g.value("id", std::string{})}, {"le", now}});
+            auto& rs = s.a.Noeud(noeud)->regles;
+            rs.insert(rs.begin(), r);
+            ++nouvelles;
+            g["etat"] = "gardee";
+        } else {
+            g["etat"] = "refusee";
+            g["raison"] = pb;
+        }
+        g["vu"] = now;
+        WriteAtomic(e.path(), g.dump(1));
+        fs::remove(tdir / e.path().filename(), ec);  // le trou est traité (gardé ou refusé : il reviendra s'il le faut)
+    }
+    if (nouvelles) dit += std::format("Claude a complété mon arbre vidéo de {} règle{}.", nouvelles, nouvelles > 1 ? "s" : "");
+    // Arbres écrits ailleurs (au format d'OMNIS, voir assets/arbre/LISEZMOI.md) : vérifiés, greffés, le fichier est marqué lu.
+    for (const auto& e : fs::directory_iterator(idir, ec)) {
+        if (e.path().extension() != ".json") continue;
+        const nlohmann::json doc = ReadJson(e.path());
+        std::vector<std::string> refus;
+        const std::string par = doc.is_object() ? doc.value("par", std::string{"importé"}) : std::string{"importé"};
+        const int n = ArbreImporter(s.a, s.m, doc, par.substr(0, 20), e.path().filename().string(), now, refus);
+        nlohmann::json rapport{{"schema", kArbreSchema}, {"fichier", e.path().filename().string()}, {"gardes", n}, {"refus", refus}, {"le", now}};
+        WriteAtomic(fs::path(e.path()).replace_extension(".rapport.txt"), rapport.dump(1));
+        fs::rename(e.path(), fs::path(e.path()).replace_extension(".lu"), ec);
+        dit += (dit.empty() ? "" : " ") + std::format("J'ai greffé {} élément{} de l'arbre {} ({} refusé{}).", n, n > 1 ? "s" : "", par, refus.size(),
+                                                      refus.size() > 1 ? "s" : "");
+    }
+    GarderArbre(s, bridge);
+    return s;
+}
+
+void DeposerTrous(const fs::path& bridge, const ArbreParcours& p, long long now) {
+    std::error_code ec;
+    const fs::path tdir = bridge / L"arbre" / L"trous";
+    fs::create_directories(tdir, ec);
+    for (const auto& t : p.trous) {
+        const fs::path f = tdir / (TrouId(t) + ".json");
+        if (!fs::exists(f, ec)) WriteAtomic(f, TrouJson(t, now).dump(1));
+    }
+}
+
+// Ce qu'OMNIS sait de sa séance, sous la forme que lit l'arbre.
+ArbreFaits FaitsSeance(const std::vector<Feedback>& mine, const fs::path& bridge, const std::string& format, const std::string& source,
+                       int pending, int madeToday, long long now) {
+    ArbreFaits f{{"format", format}, {"en_attente", std::to_string(pending)}, {"publiees_aujourdhui", std::to_string(madeToday)}};
+    if (source == "demande") f["demande_spectateur"] = "oui";
+    if (source == "suite") f["serie_en_cours"] = "oui";
+    const Feedback* dernier = nullptr;
+    for (const auto& x : mine)
+        if (x.publie && (!dernier || x.publieLe > dernier->publieLe)) dernier = &x;
+    if (dernier) {
+        f["jours_sans_post"] = std::to_string(std::max(0LL, (now - dernier->publieLe) / 86400));
+        f["dernier_format"] = dernier->format;
+        const nlohmann::json all = ReadJson(bridge / L"bilans.json");
+        if (all.is_object() && all.contains(dernier->id) && all[dernier->id].contains("a12h"))
+            f["dernier_bilan"] = all[dernier->id]["a12h"].value("verdict", std::string{});
+    }
+    return f;
+}
+
 
 std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const std::vector<Feedback>& fb, const std::vector<Feedback>& mine,
                       long long now, std::stop_token stop) {
@@ -527,6 +656,14 @@ std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const 
             e["a12h"]["mesures"] = mes;
             const std::string texte = Bilan12Texte(f, b);
             ctx.db.AddLesson("tiktok bilan", f.titre + " à 12 h", texte + (llm.empty() ? "" : " " + llm));
+            {
+                // Le skill tree : la règle tirée de l'échec va dans la compétence de sa cause ; le verdict compte pour les règles utilisées.
+                const std::string c = b.cause;
+                const std::string noeud = c == "accroche" ? "accroche_art" : c == "longueur" ? "relance_fin" : c == "sujet" || c == "interet" ? "idee"
+                                        : c == "diffusion" ? "publication" : "analyse";
+                if (b.verdict == "mauvaise" && !b.regle.empty()) ApprendreDansArbre(ctx, bridge, noeud, b.regle, "bilan 12 h", now);
+                dire(NoterDansArbre(ctx, bridge, f.id, b.verdict, now));
+            }
             std::string suite;
             if (b.verdict == "mauvaise") {
                 if (b.action == "refaire" && !refaits.contains(f.id)) {
@@ -597,73 +734,6 @@ std::string BilanRegles(const fs::path& bridge) {
         for (const auto& r : all["_regles"])
             if (r.is_string()) s += "- " + r.get<std::string>() + "\n";
     return s.empty() ? s : "Ce que mes vidéos ratées m'ont appris (chiffres à 12 h) :\n" + s;
-}
-
-// --- Arborescence vidéo (assets/arbre/video.json) : décide sans Claude ; ses trous partent chez Claude par le pont. ---
-// Les greffes proposées par Claude (pont/arbre/greffes/<id>.json) sont vérifiées puis gardées dans arbre_appris.json.
-Arbre ArbreDeSeance(ContentSessionContext& ctx, const fs::path& bridge, long long now, int& nouvelles) {
-    nouvelles = 0;
-    Arbre a = LoadArbre(ctx.assetsDir / L"arbre" / L"video.json");
-    if (a.Empty()) return a;
-    const fs::path appFile = ctx.dataDir / L"arbre_appris.json";
-    nlohmann::json appris = ReadJson(appFile);
-    if (!appris.is_object() || !appris.contains("greffes") || !appris["greffes"].is_array()) appris = {{"schema", kArbreSchema}, {"greffes", nlohmann::json::array()}};
-    GrefferArbre(a, appris);
-    std::error_code ec;
-    const fs::path gdir = bridge / L"arbre" / L"greffes", tdir = bridge / L"arbre" / L"trous";
-    for (const auto& e : fs::directory_iterator(gdir, ec)) {
-        if (e.path().extension() != ".json") continue;
-        nlohmann::json g = ReadJson(e.path());
-        if (!g.is_object() || g.value("schema", std::string{}) != kArbreSchema || g.value("etat", std::string{}) != "proposee") continue;
-        const std::string noeud = g.value("noeud", std::string{});
-        ArbreRegle r = RegleDeJson(g.value("regle", nlohmann::json::object()));
-        r.par = "claude";
-        const std::string pb = VerifierGreffe(a, noeud, r);
-        if (pb.empty()) {
-            appris["greffes"].push_back({{"noeud", noeud}, {"regle", RegleJson(r)}, {"trou", g.value("id", std::string{})}, {"le", now}});
-            auto& rs = a.Noeud(noeud)->regles;
-            rs.insert(rs.begin(), r);
-            ++nouvelles;
-            g["etat"] = "gardee";
-        } else {
-            g["etat"] = "refusee";
-            g["raison"] = pb;
-        }
-        g["vu"] = now;
-        WriteAtomic(e.path(), g.dump(1));
-        fs::remove(tdir / e.path().filename(), ec);  // le trou est traité (gardé ou refusé : Claude peut le reposer autrement)
-    }
-    if (nouvelles) WriteAtomic(appFile, appris.dump(1));
-    return a;
-}
-
-void DeposerTrous(const fs::path& bridge, const ArbreParcours& p, long long now) {
-    std::error_code ec;
-    const fs::path tdir = bridge / L"arbre" / L"trous";
-    fs::create_directories(tdir, ec);
-    for (const auto& t : p.trous) {
-        const fs::path f = tdir / (TrouId(t) + ".json");
-        if (!fs::exists(f, ec)) WriteAtomic(f, TrouJson(t, now).dump(1));
-    }
-}
-
-// Ce qu'OMNIS sait de sa séance, sous la forme que lit l'arbre.
-ArbreFaits FaitsSeance(const std::vector<Feedback>& mine, const fs::path& bridge, const std::string& format, const std::string& source,
-                       int pending, int madeToday, long long now) {
-    ArbreFaits f{{"format", format}, {"en_attente", std::to_string(pending)}, {"publiees_aujourdhui", std::to_string(madeToday)}};
-    if (source == "demande") f["demande_spectateur"] = "oui";
-    if (source == "suite") f["serie_en_cours"] = "oui";
-    const Feedback* dernier = nullptr;
-    for (const auto& x : mine)
-        if (x.publie && (!dernier || x.publieLe > dernier->publieLe)) dernier = &x;
-    if (dernier) {
-        f["jours_sans_post"] = std::to_string(std::max(0LL, (now - dernier->publieLe) / 86400));
-        f["dernier_format"] = dernier->format;
-        const nlohmann::json all = ReadJson(bridge / L"bilans.json");
-        if (all.is_object() && all.contains(dernier->id) && all[dernier->id].contains("a12h"))
-            f["dernier_bilan"] = all[dernier->id]["a12h"].value("verdict", std::string{});
-    }
-    return f;
 }
 
 }  // namespace
@@ -765,6 +835,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         if (learned.contains(key)) continue;
         const std::string fiche = FeedbackFiche(f);
         ctx.db.AddLesson("tiktok " + f.format, f.titre, fiche);
+        if (!f.lecon.empty()) ApprendreDansArbre(ctx, bridge, "ecriture", f.lecon, "retour d'Omnis Diffusion", now);
         learned.insert(key);
         ++newLessons;
     }
@@ -797,6 +868,12 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             if (known.contains(key)) continue;
             known.insert(key);
             ctx.db.AddLesson("tiktok labo", d.lever + " " + d.arm, d.texte);
+            {
+                const std::string& l = d.lever;
+                const std::string noeud = l == "accroche" ? "accroche_art" : l == "fin" ? "relance_fin" : l == "duree" ? "formats_courts" : l == "bruitages" ? "bruitages"
+                                        : l == "source" ? "idee" : "publication";
+                ApprendreDansArbre(ctx, bridge, noeud, d.texte, "labo", now);
+            }
             if (news.empty()) news = d.texte;
         }
         ctx.db.SetProfile("content.decouvertes", JoinSet(known));
@@ -1028,14 +1105,19 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     studio::Ecrire(enCours, rp);
     // L'arborescence décide d'abord (planning, accroche, son, visuels, style, montage, publication) : le petit modèle
     // écrit en suivant ces décisions au lieu de tout réinventer. Ses trous partent chez Claude par le pont.
-    int greffes = 0;
-    const Arbre arbre = ArbreDeSeance(ctx, bridge, now, greffes);
-    if (greffes) report += (report.empty() ? "" : " ") + std::format("Claude a complété mon arborescence vidéo de {} règle{}.", greffes, greffes > 1 ? "s" : "");
-    const ArbreFaits faitsSeance = FaitsSeance(mine, bridge, format, source, pending, static_cast<int>(made.size()), now);
+    std::string ditArbre;
+    const ArbreSession arbreS = ArbreDeSeance(ctx, bridge, now, ditArbre);
+    const Arbre& arbre = arbreS.a;
+    if (!ditArbre.empty()) report += (report.empty() ? "" : " ") + ditArbre;
+    ArbreFaits faitsSeance = FaitsSeance(mine, bridge, format, source, pending, static_cast<int>(made.size()), now);
+    if (!lab.Empty())  // ce que le labo a prouvé sur MA chaîne devient un fait que l'arbre lit (labo_accroche = chiffre…)
+        for (const auto& d : Discoveries(lab, belief)) faitsSeance["labo_" + d.lever + (d.aEviter ? "_eviter" : "")] = d.arm;
     std::string system = ScriptSystem(training, *spec);
     if (!arbre.Empty()) {
         const ArbreParcours avant = Parcourir(arbre, faitsSeance);
-        system += "\n\nCe que ton arborescence vidéo a décidé pour cette vidéo (suis-le) :\n" + ParcoursTexte(avant);
+        system += "\n\nCe que ton arbre vidéo a décidé pour cette vidéo (suis-le) :\n" + ParcoursTexte(avant);
+        const std::string savoir = ArbreSavoirDuParcours(arbre, avant, {"sujet", "format", "accroche", "script", "son"}, 1800);
+        if (!savoir.empty()) system += "\nCe que tu sais (ton skill tree, ce que tu as appris d'abord) :\n" + savoir;
     }
     const std::string prompt = ScriptPrompt(idea, freeTopic, research, CorrectionRules(fb), PerformanceNotes(fb) + BilanRegles(bridge), hooks.Sample(4, rng()),
                                             [&] {

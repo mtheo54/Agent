@@ -1,0 +1,25 @@
+{
+  "_doc": "Arbre « émulateur Veo » écrit par Gemini (schema_version 4.0.0), gardé tel quel pour référence. Il n'est PAS chargé directement : son contenu, relu et converti au format d'OMNIS, est dans assets/arbre/video_ia.json.",
+  "schema_version": "4.0.0",
+  "engine_name": "OMNIS_VEO_EMULATOR",
+  "hardware_profile": {"gpu": "AMD RX 9060 XT 16GB", "execution_mode": "SEQUENTIAL_STAGE_UNLOAD", "vram_safety_cap_gb": 13.5, "target_render_time_min": 8},
+  "evolution_config": {"exploration_rate_epsilon": 0.20, "min_views_to_validate": 10000, "checkpoint_hours": [12, 72], "weight_bounds": [0.1, 2.5], "pruning_threshold": 0.25, "rule": "80% exploitation des nœuds à poids élevé, 20% exploration de nouveaux nœuds ou mutations."},
+  "branches": {
+    "B1_GRAMMAIRE_CINEMATOGRAPHIQUE": {"role": "Force Qwen à découper un script comme un réalisateur et non comme un générateur de diaporama.", "nodes": {
+      "N1_1_HOOK_VISUEL_0_2S": {"weight": 1.5, "unlocked": true, "rules": ["Frame 0 doit contenir un mouvement déjà amorcé (in-media-res).", "Contraste luminance sujet/fond > 40%.", "Zéro titre générique ou fondu au noir au démarrage."], "variants": ["macro_detail_reveal", "fast_dolly_in_subject", "glitch_crt_snap"]},
+      "N1_2_LOI_ALTERNANCE_PLANS": {"weight": 1.2, "unlocked": true, "matrix_interdite": ["WIDE->WIDE", "CLOSE->CLOSE"], "cadence_coupes_sec": {"hook": [0.8, 1.4], "body": [1.5, 2.6], "climax": [0.6, 1.1]}, "ancrage_visuel": "Conserver au moins 1 couleur dominante ou 1 vecteur de mouvement (gauche->droite) entre le plan N et N+1."},
+      "N1_3_STRUCTURE_PROMPT_VEO": {"weight": 1.4, "unlocked": true, "template_strict": "[CAMERA_MOVEMENT] + [SHOT_SIZE] of [SUBJECT_AND_MICRO_ACTION], [ENVIRONMENT_DETAILS], lit by [SINGLE_KEY_LIGHT_SOURCE], shot on [OPTICS_PROFILE], [COLOR_PALETTE], hyper-detailed texture, no morphing, no plastic skin."}}},
+    "B2_PHYSIQUE_OPTIQUE_ET_MOUVEMENT": {"role": "Reproduit la physique de caméra de Veo 3 via des courbes mathématiques (Bezier) et de la parallaxe 2.5D.", "nodes": {
+      "N2_1_COURBES_MOUVEMENT": {"weight": 1.3, "unlocked": true, "interdit": ["linear_zoom", "static_frame_over_1s"], "easing_functions": ["cubic-bezier(0.22, 1, 0.36, 1)", "ease_in_out_expo"], "micro_physics": {"handheld_noise": "Perlin noise 1D sur X/Y (amplitude 3-6px, fréquence 0.8Hz)", "lens_breathing": "Micro-variation de FOV (1.5%) lors des changements de focus"}},
+      "N2_2_PARALLAXE_PROFONDEUR": {"weight": 1.6, "unlocked": true, "pipeline": "Depth-Anything-V2 (Small/Base) -> Mesh Displacement / OpenCV Warp", "avantages": "Crée un vrai déplacement 3D autour du sujet en 4 secondes par plan sans déformation IA."},
+      "N2_3_PROFILES_OPTIQUES": {"weight": 1.0, "unlocked": true, "presets": {"cinema_dark": "35mm anamorphic, f/1.8, volumetric haze, tungsten key + cyan rim", "retro_crt_abrasion": "24mm vintage lens, subtle VHS chroma bleed, scanlines 15%, phosphor glow", "studio_clean": "50mm prime, softbox 45deg, crisp focus, subtle film grain 8%"}}}},
+    "B3_SYNCHRONISATION_AUDIO_DIEGETIQUE": {"role": "Simule la génération audio native de Veo 3 en liant chaque cut et pic de mouvement à un événement sonore.", "nodes": {
+      "N3_1_FOLEY_SUR_IMPACT": {"weight": 1.5, "unlocked": true, "triggers": {"cut_rapide": "sub_thump_80hz + short_whoosh (-8dB)", "apparition_texte": "mechanical_click_or_crt_hum (-12dB)", "mouvement_camera": "air_rush_filtered_bandpass"}},
+      "N3_2_MIXAGE_BROADCAST_TIKTOK": {"weight": 1.4, "unlocked": true, "specs": {"loudness_target": "-14 LUFS (True Peak -1.0 dBTP)", "sidechain_ducking": "Musique réduite de -6dB avec attack 15ms / release 180ms dès détection voix (VAD)", "voix_chain": "High-pass 90Hz -> Compresseur 4:1 -> Présence +2.5dB @ 3.5kHz -> Limiter"}}}},
+    "B4_UNIFICATION_ET_ANTI_SLOP_GATE": {"role": "Filtre qualité obligatoire avant publication pour éliminer l'aspect 'IA cheap'.", "nodes": {
+      "N4_1_UNIFICATION_PELLICULE": {"weight": 1.3, "unlocked": true, "ffmpeg_chain": ["Application d'une LUT .cube unique sur 100% des plans", "Grain organique 35mm généré en post-prod (évite le grain figé)", "Directional motion blur sur les 3 dernières frames avant chaque cut"]},
+      "N4_2_QUALITY_GATE_AUTO": {"weight": 2.0, "unlocked": true, "checks": ["Détection de frames noires ou figées > 0.3s -> REJET", "Vérification lisibilité sous-titres (zone de sécurité TikTok : marges bas 22%, droite 15%) -> REJET si chevauchement", "Score de netteté Laplacien minimum -> RE-GENERATION du plan défectueux uniquement"]}}},
+    "B5_MUTATION_ET_APPRENTISSAGE": {"role": "Traduit les captures TikTok Studio en mises à jour mathématiques des poids.", "nodes": {
+      "N5_1_REGLES_UPDATE": {"si_retention_3s_inferieure_60pct": "Baisser poids du variant N1_1 de -0.3, forcer mutation du Hook.", "si_retention_3s_ok_mais_drop_milieu": "Raccourcir cadence_coupes_sec (N1_2) de 20% et augmenter densité Foley (N3_1).", "si_taux_completion_superieur_35pct": "Augmenter poids de toute la chaîne utilisée de +0.4 et sauvegarder comme 'Modèle Gagnant'."}}}
+  }
+}

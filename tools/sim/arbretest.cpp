@@ -4,7 +4,7 @@
 // 2) « entraînement » : fait passer des milliers de situations tirées au hasard (format, voix, musique, clé Gemini,
 //    bilan, retard…) dans l'arbre et compte les trous par nœud. Un arbre prêt n'en a aucun ; sinon il les liste,
 //    exactement comme OMNIS les déposerait dans le pont pour que Claude les comble.
-#include "core/Arbre.hpp"
+#include "core/ArbreVivant.hpp"
 
 #include <cstdio>
 #include <random>
@@ -163,6 +163,109 @@ int main(int argc, char** argv) {
     }
     CHECK(finis == parcours);
     CHECK(trous.empty());
+
+    // --- skill tree vivant (src/core/ArbreVivant.hpp) ---
+    const std::filesystem::path dossier = std::filesystem::path(chemin).parent_path();
+    Arbre t = LoadArbreDossier(dossier);
+    std::printf("skill tree : %zu compétences chargées\n", t.noeuds.size());
+    CHECK(t.noeuds.size() >= 40 && t.Noeud("video_ia") && t.Noeud("accroche_art") && t.Noeud("cockpit"));
+    for (const auto& n : t.noeuds) {
+        if (!n.parent.empty() && !t.Noeud(n.parent)) std::printf("parent inconnu : %s -> %s\n", n.id.c_str(), n.parent.c_str()), ++fails;
+        for (const auto& q : n.pour) CHECK(t.Noeud(q) && !t.Noeud(q)->regles.empty());
+    }
+    CHECK(ArbreNoeudPour(t, "Comment faire un bon hook ?", "x") == "accroche_art");
+    CHECK(ArbreNoeudPour(t, "la parallaxe 2.5D", "x") == "parallaxe");
+    CHECK(ArbreNoeudPour(t, "rien à voir", "x") == "x");
+
+    // apprendre sur le tas : gardé, rangé, dédoublonné, borné, liens refusés
+    nlohmann::json m = ArbreMemoireVide();
+    CHECK(ArbreApprendre(m, &t, "accroche_art", "Sur ma chaîne, les accroches qui montrent le résultat font 2 fois plus de vues.", "labo", 1));
+    CHECK(!ArbreApprendre(m, &t, "accroche_art", "sur ma chaîne, les accroches qui montrent le résultat font 2 fois plus de vues.", "labo", 2));
+    CHECK(!ArbreApprendre(m, &t, "accroche_art", "voir https://exemple.fr pour la suite des idées", "x", 2));
+    CHECK(!ArbreApprendre(m, &t, "inconnu", "une leçon assez longue pour passer", "x", 2));
+    for (int i = 0; i < 20; ++i) ArbreApprendre(m, &t, "accroche_art", "Leçon numéro " + std::to_string(i) + " apprise en vidéo", "bilan", 10 + i);
+    int nAcc = 0;
+    for (const auto& x : m["savoirs"]) nAcc += x["noeud"] == "accroche_art";
+    CHECK(nAcc == static_cast<int>(kSavoirsParNoeud));
+    CHECK(m["savoirs"].back()["texte"] == "Leçon numéro 19 apprise en vidéo");
+    auto pv = Parcourir(t, {{"format", "troll"}, {"duree", "15"}, {"nb_lignes", "4"}});
+    const std::string sv = ArbreSavoirDuParcours(t, pv, {"accroche"}, 4000);
+    CHECK(sv.find("Leçon numéro 19") != std::string::npos && sv.find("Leçon numéro 19") < sv.find("Accroches] L'accroche est vue"));
+    CHECK(ArbreSavoirPour(t, "un bon hook", 2000).find("Leçon numéro 19") != std::string::npos);
+
+    // la mémoire se recharge à l'identique sur un arbre neuf
+    Arbre t2 = LoadArbreDossier(dossier);
+    nlohmann::json m2 = m;
+    ArbreAppliquer(t2, m2);
+    CHECK(t2.Noeud("accroche_art")->savoir.size() == t.Noeud("accroche_art")->savoir.size());
+
+    // stats -> doute : la règle par défaut de « publier » rate 6 fois sur 7 -> ignorée -> trou -> Claude
+    const ArbreFaits pubF{{"format", "troll"}, {"duree", "15"}, {"nb_lignes", "4"}};
+    pv = Parcourir(t2, pubF);
+    std::string siPub = "?";
+    for (const auto& e : pv.etapes)
+        if (e.noeud == "publier") siPub = e.si;
+    CHECK(siPub.empty());  // pas de voix, pas d'images IA : la règle par défaut
+    const auto pj = ParcoursJson(pv);
+    for (int i = 0; i < 7; ++i) CHECK(ArbreNoterVideo(m2, "v" + std::to_string(i), pj["etapes"], i == 0 ? "moyenne" : "mauvaise"));
+    CHECK(!ArbreNoterVideo(m2, "v1", pj["etapes"], "mauvaise"));  // une vidéo ne compte qu'une fois
+    auto ch = ArbreAdapter(t2, m2, 100);
+    bool douteBilan = false, doutePub = false;
+    for (const auto& c : ch) douteBilan |= c.find("Après la sortie") != std::string::npos, doutePub |= c.find("Comment publier") != std::string::npos;
+    CHECK(doutePub && douteBilan);
+    pv = Parcourir(t2, pubF);
+    bool trouPub = false;
+    for (const auto& x : pv.trous) trouPub |= x.noeud == "publier";
+    CHECK(trouPub);
+    CHECK(ArbreAdapter(t2, m2, 101).empty());  // déjà en doute : rien de neuf
+    Arbre t3 = LoadArbreDossier(dossier);
+    ArbreAppliquer(t3, m2);  // le doute survit au rechargement
+    CHECK(!Parcourir(t3, pubF).trous.empty());
+
+    // greffe confirmée après 5 vidéos qui marchent
+    nlohmann::json m3 = ArbreMemoireVide();
+    m3["greffes"].push_back({{"noeud", "format"}, {"regle", {{"si", "format = unboxing"}, {"alors", "Unboxing : l'objet visible dès l'image 1, 15 à 30 s."}}}});
+    Arbre t4 = LoadArbreDossier(dossier);
+    ArbreAppliquer(t4, m3);
+    const auto pu = ParcoursJson(Parcourir(t4, {{"format", "unboxing"}, {"duree", "20"}, {"nb_lignes", "5"}}));
+    for (int i = 0; i < 5; ++i) ArbreNoterVideo(m3, "u" + std::to_string(i), pu["etapes"], i < 3 ? "bonne" : "moyenne");
+    bool confirme = false;
+    for (const auto& c : ArbreAdapter(t4, m3, 5)) confirme |= c.find("Unboxing") != std::string::npos && c.find("marche") != std::string::npos;
+    CHECK(confirme);
+
+    // import d'un arbre écrit ailleurs : compétences vérifiées, enfant après parent, greffe vérifiée
+    const nlohmann::json doc = nlohmann::json::parse(R"({"par": "gemini", "noeuds": [
+        {"id": "lumiere_led", "parent": "eclairage", "titre": "LED RGB", "savoir": ["Une LED RGB en contre-jour détache le sujet du fond."]},
+        {"id": "eclairage", "parent": "art_visuel", "titre": "Éclairage", "mots": ["éclairage"], "pour": ["visuels", "inconnu"], "savoir": ["Une source principale, une de remplissage, un contre-jour."]},
+        {"id": "Mauvais ID", "titre": "x", "savoir": ["un savoir suffisant ici"]},
+        {"id": "spam", "titre": "Lien", "savoir": ["va voir https://exemple.fr tout de suite"]},
+        {"id": "cockpit", "titre": "doublon", "savoir": ["un savoir suffisant ici"]}],
+      "greffes": [
+        {"noeud": "visuels", "regle": {"si": "format = pov et pas cle_gemini", "alors": "POV sans clé : photo du créateur + parallaxe légère, texte par-dessus."}},
+        {"noeud": "visuels", "regle": {"si": "", "alors": "masque tout le nœud"}}]})");
+    Arbre t5 = LoadArbreDossier(dossier);
+    nlohmann::json m5 = ArbreMemoireVide();
+    std::vector<std::string> refus;
+    CHECK(ArbreImporter(t5, m5, doc, "gemini", "test.json", 1, refus) == 3);
+    CHECK(refus.size() == 4);
+    CHECK(t5.Noeud("lumiere_led") && t5.Noeud("lumiere_led")->parent == "eclairage" && t5.Noeud("eclairage")->pour.size() == 1);
+    CHECK(ArbreNoeudPour(t5, "quel éclairage ?", "") == "eclairage");
+    Arbre t6 = LoadArbreDossier(dossier);
+    ArbreAppliquer(t6, m5);  // l'import est gardé dans la mémoire
+    CHECK(t6.Noeud("lumiere_led") && Parcourir(t6, {{"format", "pov"}, {"duree", "12"}, {"nb_lignes", "3"}}).etapes.size() > 5);
+    bool greffeGemini = false;
+    for (const auto& e : Parcourir(t6, {{"format", "pov"}, {"duree", "12"}, {"nb_lignes", "3"}}).etapes) greffeGemini |= e.par == "gemini";
+    CHECK(greffeGemini);
+
+    // niveaux : une compétence qui sert et apprend monte
+    const auto etat = ArbreEtat(t2, m2);
+    int nivAcc = -1, nivParallaxe = -1;
+    for (const auto& n : etat["noeuds"]) {
+        if (n["id"] == "accroche_art") nivAcc = n["niveau"];
+        if (n["id"] == "parallaxe") nivParallaxe = n["niveau"];
+    }
+    std::printf("niveaux : accroches %d, parallaxe %d, moyen %.1f, %d savoirs appris\n", nivAcc, nivParallaxe, etat["niveau_moyen"].get<double>(), etat["appris"].get<int>());
+    CHECK(nivAcc > nivParallaxe && nivParallaxe <= 1);
 
     std::printf(fails ? "%d échec(s)\n" : "arbre : tout est bon\n", fails);
     return fails ? 1 : 0;

@@ -28,12 +28,18 @@ inline constexpr const char* kArbreSchema = "omnis-arbre/1";
 struct ArbreRegle {
     std::string si, alors, aller;             // condition, décision, nœud suivant (vide = le « suivant » du nœud)
     std::map<std::string, std::string> pose;  // faits notés quand la règle décide
-    std::string par;                          // "" = d'origine, "claude" = greffe apprise
+    std::string par;                          // "" = d'origine, "claude" = greffe apprise, "gemini" = importée
+    bool doute = false;                       // mise en doute par OMNIS (trop de vidéos ratées) : ignorée au parcours
 };
 
 struct ArbreNoeud {
     std::string id, branche, titre, but, suivant;
+    std::string parent;                // place dans le skill tree (vide = une racine de branche)
+    std::string par;                   // "" = d'origine, sinon qui l'a ajouté (« gemini », « claude »…)
     std::vector<std::string> voir;
+    std::vector<std::string> mots;     // mots du domaine (minuscules) : trouver la compétence d'une question
+    std::vector<std::string> pour;     // nœuds de décision où ce savoir sert (« accroche », « montage »…)
+    std::vector<std::string> savoir;   // ce qu'un pro sait : d'origine, puis appris sur le tas (« (appris) … »)
     std::vector<ArbreRegle> regles;
 };
 
@@ -163,10 +169,38 @@ inline ArbreRegle RegleDeJson(const nlohmann::json& r) {
 
 inline nlohmann::json RegleJson(const ArbreRegle& r) {
     nlohmann::json j{{"si", r.si}, {"alors", r.alors}};
+    if (r.doute) j["doute"] = true;
     if (!r.aller.empty()) j["aller"] = r.aller;
     if (!r.pose.empty()) j["pose"] = r.pose;
     if (!r.par.empty()) j["par"] = r.par;
     return j;
+}
+
+inline std::vector<std::string> Chaines(const nlohmann::json& x, const char* k) {
+    std::vector<std::string> v;
+    if (x.contains(k) && x[k].is_array())
+        for (const auto& s : x[k])
+            if (s.is_string()) v.push_back(s.get<std::string>());
+    return v;
+}
+
+inline ArbreNoeud NoeudDeJson(const nlohmann::json& x) {
+    ArbreNoeud n;
+    if (!x.is_object()) return n;
+    n.id = x.value("id", std::string{});
+    n.branche = x.value("branche", std::string{});
+    n.titre = x.value("titre", std::string{});
+    n.but = x.value("but", std::string{});
+    n.suivant = x.value("suivant", std::string{});
+    n.parent = x.value("parent", std::string{});
+    n.par = x.value("par", std::string{});
+    n.voir = Chaines(x, "voir");
+    n.mots = Chaines(x, "mots");
+    n.pour = Chaines(x, "pour");
+    n.savoir = Chaines(x, "savoir");
+    if (x.contains("regles") && x["regles"].is_array())
+        for (const auto& r : x["regles"]) n.regles.push_back(RegleDeJson(r));
+    return n;
 }
 
 inline Arbre LoadArbre(const std::filesystem::path& file) {
@@ -176,18 +210,8 @@ inline Arbre LoadArbre(const std::filesystem::path& file) {
     try {
         const auto j = nlohmann::json::parse(in);
         a.racine = j.value("racine", std::string{});
-        for (const auto& x : j.at("noeuds")) {
-            ArbreNoeud n;
-            n.id = x.value("id", std::string{});
-            n.branche = x.value("branche", std::string{});
-            n.titre = x.value("titre", std::string{});
-            n.but = x.value("but", std::string{});
-            n.suivant = x.value("suivant", std::string{});
-            for (const auto& v : x.value("voir", nlohmann::json::array()))
-                if (v.is_string()) n.voir.push_back(v.get<std::string>());
-            for (const auto& r : x.value("regles", nlohmann::json::array())) n.regles.push_back(RegleDeJson(r));
-            if (!n.id.empty()) a.noeuds.push_back(std::move(n));
-        }
+        for (const auto& x : j.at("noeuds"))
+            if (ArbreNoeud n = NoeudDeJson(x); !n.id.empty()) a.noeuds.push_back(std::move(n));
     } catch (...) {
         return {};
     }
@@ -220,7 +244,7 @@ inline int GrefferArbre(Arbre& a, const nlohmann::json& appris) {
         if (!g.is_object()) continue;
         const std::string noeud = g.value("noeud", std::string{});
         ArbreRegle r = RegleDeJson(g.value("regle", nlohmann::json::object()));
-        r.par = "claude";
+        r.par = g.value("par", r.par.empty() ? std::string{"claude"} : r.par);
         if (!VerifierGreffe(a, noeud, r).empty()) continue;
         auto& rs = a.Noeud(noeud)->regles;
         rs.insert(rs.begin(), std::move(r));
@@ -230,7 +254,7 @@ inline int GrefferArbre(Arbre& a, const nlohmann::json& appris) {
 }
 
 struct ArbreEtape {
-    std::string noeud, titre, decision, par;
+    std::string noeud, titre, decision, par, si;
 };
 struct ArbreTrou {
     std::string noeud, but;
@@ -254,7 +278,7 @@ inline ArbreParcours Parcourir(const Arbre& a, ArbreFaits faits) {
         std::set<std::string> lus;
         const ArbreRegle* choisie = nullptr;
         for (const auto& r : n->regles)
-            if (Evaluer(r.si, faits, &lus)) {
+            if (!r.doute && Evaluer(r.si, faits, &lus)) {
                 choisie = &r;
                 break;
             }
@@ -269,7 +293,7 @@ inline ArbreParcours Parcourir(const Arbre& a, ArbreFaits faits) {
             continue;
         }
         for (const auto& [k, v] : choisie->pose) faits[k] = v;
-        p.etapes.push_back({n->id, n->titre, choisie->alors, choisie->par});
+        p.etapes.push_back({n->id, n->titre, choisie->alors, choisie->par, choisie->si});
         id = choisie->aller.empty() ? n->suivant : choisie->aller;
     }
     p.fin = id == "fin";
@@ -297,7 +321,7 @@ inline nlohmann::json TrouJson(const ArbreTrou& t, long long cree) {
 inline nlohmann::json ParcoursJson(const ArbreParcours& p) {
     nlohmann::json e = nlohmann::json::array();
     for (const auto& s : p.etapes) {
-        nlohmann::json x{{"noeud", s.noeud}, {"decision", s.decision}};
+        nlohmann::json x{{"noeud", s.noeud}, {"si", s.si}, {"decision", s.decision}};
         if (!s.par.empty()) x["par"] = s.par;
         e.push_back(std::move(x));
     }
