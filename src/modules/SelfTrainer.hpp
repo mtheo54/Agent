@@ -51,7 +51,8 @@ public:
 
     // Lance la session. `token` vient de ResourceGovernor::BeginBackgroundWork : sa révocation tue
     // le processus enfant immédiatement. onFinished est appelé une fois, sur un thread interne.
-    bool Start(std::stop_token token, bool useGpu, FinishedFn onFinished);
+    // leger : petit cerveau (celui du mode montage) sur le processeur ; OMNIS reste utile pendant que tu montes.
+    bool Start(std::stop_token token, bool useGpu, FinishedFn onFinished, bool leger = false);
     void Kill();
     [[nodiscard]] bool Running() const noexcept { return running_.load(); }
 

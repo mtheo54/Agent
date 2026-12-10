@@ -21,7 +21,7 @@ struct LauncherStatus {
     bool listening = false, speaking = false, voiceActivity = false;
     bool training = false, avatarVisible = true;
     bool autostart = false, diffusionFound = false;
-    int mode = 0;         // 0 normal, 1 jeu, 2 studio, 3 PC inactif
+    int mode = 0;         // 0 normal, 1 jeu, 2 studio, 3 PC inactif, 4 montage
     std::wstring videos;  // « 3 proposées · 1 publiée » ; vide = studio TikTok coupé
     // la plus ancienne vidéo qui attend ta réponse (feuN = 0 : rien n'attend)
     int feuN = 0;

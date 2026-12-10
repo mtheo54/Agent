@@ -118,6 +118,8 @@ public:
     static std::optional<VisionModule> VisionFor(const std::string& brainFile);
     static const std::vector<ModelInfo>& Brains();  // du plus petit au plus gros
     static const ModelInfo* FindByFile(const std::string& file);
+    // Cerveau du mode montage : « 0.8b », « 2b » (défaut) ou « 4b ». Assez pour les sujets de vidéo et piloter le PC.
+    static const ModelInfo* MontageBrain(std::string_view taille);
 
     static constexpr double kNeuralVoiceGiB = 1.5;
     static constexpr double kNormalShare = 0.5;    // hors jeu : moitié de la VRAM au plus (cerveau + voix)

@@ -131,6 +131,10 @@ struct CompanionConfig {
     bool llmGamingAuto = true;   // (non enregistré) en jeu, cerveau re-choisi selon la VRAM libre du moment
     int avatarInGame = 1;        // en jeu : 0 caché, 1 seulement quand il parle / t'écoute, 2 toujours
     bool gameIsolation = true;   // en jeu : confiné au dernier cœur, priorité et mémoire basses
+    // Mode montage (Omnis Diffusion ou un logiciel de montage ouvert) : petit cerveau « 0.8b », « 2b » ou « 4b »,
+    // « off » pour garder le cerveau normal. Sur le processeur par défaut : la carte graphique reste au montage.
+    std::string montageCerveau = "2b";
+    bool montageCarte = false;
     int llmUnloadAfterMinutes = 10;  // retour sous 80 Mo de RAM en veille (rapport §2)
 
     // --- Recherche web locale (0 token Claude) ---

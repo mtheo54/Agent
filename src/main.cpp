@@ -462,7 +462,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
         }
         if (cfg.llmModel.is_relative()) cfg.llmModel = root / cfg.llmModel;
         if (cfg.loraAdapter.is_relative()) cfg.loraAdapter = root / cfg.loraAdapter;
-        const bool gpu = std::wstring_view(cmdLine).find(L"--gpu") != std::wstring_view::npos;
+        bool gpu = std::wstring_view(cmdLine).find(L"--gpu") != std::wstring_view::npos;
+        // Séance légère (Omnis Diffusion ouvert) : le cerveau du mode montage, sur le processeur, sans LoRA du gros modèle.
+        if (std::wstring_view(cmdLine).find(L"--leger") != std::wstring_view::npos && cfg.montageCerveau != "off") {
+            const auto petit = root / L"assets" / L"models" / ModelPlanner::MontageBrain(cfg.montageCerveau)->file;
+            if (std::filesystem::exists(petit)) {
+                cfg.llmModel = petit;
+                cfg.loraAdapter.clear();
+                gpu = false;
+            }
+        }
         const int code = RunTrainerSession(cfg, DataDir(), gpu, root / L"assets");
         CoUninitialize();
         return code;
@@ -723,6 +732,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
     ClaudeClient claude(http, cfg.claudeModel, cfg.claudeEffort);
     GameCoach coach(http);
     ResourceGovernor governor;
+    // « Ouvre Omnis Diffusion » / « lance le monteur » : OMNIS l'ouvre, puis passe tout seul en mode montage (petit cerveau).
+    if (const auto od = FindDiffusionExe(cfg); !od.empty() && std::ranges::none_of(cfg.apps, [](const AppShortcut& a) { return a.name == "omnis diffusion"; }))
+        cfg.apps.push_back({"omnis diffusion", {"diffusion", "monteur"}, log::Narrow(od.wstring()), ""});
     SystemControl system(governor, cfg.apps);
     WasapiLoopback loopback;
     OmnisAnalyzer analyzer;
@@ -736,7 +748,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
     governor.SetModeListener([&](SystemMode previous, SystemMode current) {
         mode = current;
         if (previous == SystemMode::Idle && current != SystemMode::Idle) orchestrator.OnComeback();
-        voice.SetGamingMode(current == SystemMode::Gaming);
+        voice.SetGamingMode(ModeLeger(current));  // jeu ou montage : voix et reconnaissance légères, carte rendue
         orchestrator.OnModeChanged(current);
         SetEcoQoS(current == SystemMode::Gaming);
         if (cfg.gameIsolation) SetGameIsolation(current == SystemMode::Gaming);
@@ -871,7 +883,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
         st.autostart = AutostartEnabled();
         st.diffusionFound = !diffusionExe.empty();
         const SystemMode m = mode.load();
-        st.mode = m == SystemMode::Gaming ? 1 : m == SystemMode::Studio ? 2 : m == SystemMode::Idle ? 3 : 0;
+        st.mode = m == SystemMode::Gaming ? 1 : m == SystemMode::Studio ? 2 : m == SystemMode::Idle ? 3 : m == SystemMode::Montage ? 4 : 0;
         st.videos = videosLine;
         if (!feux.empty()) {  // la plus ancienne d'abord
             const auto& f = *std::min_element(feux.begin(), feux.end(), [](const auto& a, const auto& b) { return a.depuis < b.depuis; });
@@ -1110,6 +1122,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
                                  : downloading.load() ? L"Omnis — je télécharge mes modèles"
                                  : sys.backgroundWorkActive ? L"Omnis — je m'entraîne"
                                  : m == SystemMode::Gaming ? L"Omnis — mode jeu"
+                                 : m == SystemMode::Montage ? L"Omnis — mode montage (petit cerveau)"
                                                            : L"Omnis — en ligne";
             tray.SetTooltip(tip);
         }

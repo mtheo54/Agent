@@ -224,14 +224,14 @@ int RunTrainerSession(const CompanionConfig& cfg, const std::filesystem::path& d
 // ---------------------------------------------------------------------------
 #if defined(_WIN32)
 
-bool SelfTrainer::Start(std::stop_token token, bool useGpu, FinishedFn onFinished) {
+bool SelfTrainer::Start(std::stop_token token, bool useGpu, FinishedFn onFinished, bool leger) {
     std::scoped_lock lock(mutex_);
     if (running_.load()) return false;
     if (monitor_.joinable()) monitor_.join();  // session précédente terminée
 
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --trainer" + (useGpu ? L" --gpu" : L"");
+    std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --trainer" + (useGpu ? L" --gpu" : L"") + (leger ? L" --leger" : L"");
 
     // Job Object : RAM plafonnée, priorité IDLE imposée, tué si CompanionAI se ferme.
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -266,7 +266,7 @@ bool SelfTrainer::Start(std::stop_token token, bool useGpu, FinishedFn onFinishe
     job_ = job;
     process_ = pi.hProcess;
     running_ = true;
-    log::Info("SelfTrainer: session lancée ({})", useGpu ? "GPU" : "CPU");
+    log::Info("SelfTrainer: session lancée ({}{})", useGpu ? "GPU" : "CPU", leger ? ", petit cerveau" : "");
 
     monitor_ = std::jthread([this, token, onFinished = std::move(onFinished), job, proc = pi.hProcess] {
         log::SetCurrentThreadName(L"Companion.TrainerMonitor");
@@ -308,7 +308,7 @@ void SelfTrainer::Kill() {
 
 #else  // Hors Windows : pas de processus isolé (la session reste testable via RunTrainerSession).
 
-bool SelfTrainer::Start(std::stop_token, bool, FinishedFn) { return false; }
+bool SelfTrainer::Start(std::stop_token, bool, FinishedFn, bool) { return false; }
 void SelfTrainer::Kill() {}
 
 #endif

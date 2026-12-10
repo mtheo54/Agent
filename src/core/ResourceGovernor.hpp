@@ -10,6 +10,8 @@
 //
 // Aucune injection, aucun hook bas niveau, aucune lecture mémoire d'un autre processus.
 
+#include "core/ModeChoix.hpp"
+
 #include <windows.h>
 #include <pdh.h>
 
@@ -27,13 +29,6 @@
 
 namespace companion {
 
-enum class SystemMode : std::uint8_t {
-    Interactive,  // utilisateur présent, aucun jeu ni DAW
-    Gaming,       // jeu détecté : budget ressources minimal
-    Studio,       // FL Studio (ou DAW) au premier plan / lancé
-    Idle,         // inactif depuis idleThreshold
-};
-
 enum class InterruptReason : std::uint8_t { UserInput, GameLaunched, DawLaunched, VoicePause, Shutdown };
 
 const char* ToString(SystemMode m) noexcept;
@@ -48,6 +43,9 @@ struct GovernorConfig {
     std::vector<std::wstring> gameProcesses{
         L"cyberpunk2077.exe", L"cs2.exe", L"valorant-win64-shipping.exe", L"league of legends.exe"};
     std::vector<std::wstring> dawProcesses{L"fl64.exe", L"fl.exe"};
+    // Montage vidéo : Omnis Diffusion et les logiciels de montage courants.
+    std::vector<std::wstring> montageProcesses{L"omnis diffusion.exe", L"adobe premiere pro.exe", L"afterfx.exe", L"resolve.exe",
+                                               L"capcut.exe", L"vegas220.exe", L"vegas210.exe", L"vegas200.exe"};
     // Toute appli D3D plein écran (exclusif ou "presentation mode") est traitée comme un jeu.
     bool treatFullscreenAsGame = true;
 };
@@ -79,6 +77,8 @@ public:
 
     [[nodiscard]] SystemMode Mode() const noexcept { return mode_.load(std::memory_order_acquire); }
     [[nodiscard]] bool IsGaming() const noexcept { return Mode() == SystemMode::Gaming; }
+    // Omnis Diffusion (ou un logiciel de montage) est ouvert, même si tu es inactif : l'entraînement reste léger.
+    [[nodiscard]] bool MontageOuvert() const noexcept { return montageOuvert_.load(std::memory_order_relaxed); }
     // Exécutable du jeu détecté (minuscules, ex. "cyberpunk2077.exe"), vide sinon.
     [[nodiscard]] std::wstring ActiveGame() const;
     // Processus du jeu : celui de la liste, sinon (jeu détecté en plein écran) celui de la fenêtre au premier plan.
@@ -121,6 +121,8 @@ private:
     GovernorConfig cfg_;
     std::unordered_set<std::wstring> games_;
     std::unordered_set<std::wstring> daws_;
+    std::unordered_set<std::wstring> montages_;
+    std::atomic<bool> montageOuvert_{false};
 
     std::jthread thread_;
     HANDLE wakeEvent_ = nullptr;

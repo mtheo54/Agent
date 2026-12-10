@@ -51,6 +51,9 @@ CompanionConfig LoadConfig(const std::filesystem::path& jsonFile) {
         }
         cfg.avatarInGame = std::clamp(j.value("avatarInGame", cfg.avatarInGame), 0, 2);
         cfg.gameIsolation = j.value("gameIsolation", cfg.gameIsolation);
+        cfg.montageCerveau = j.value("montageCerveau", cfg.montageCerveau);
+        if (cfg.montageCerveau != "0.8b" && cfg.montageCerveau != "2b" && cfg.montageCerveau != "4b" && cfg.montageCerveau != "off") cfg.montageCerveau = "2b";
+        cfg.montageCarte = j.value("montageCarte", cfg.montageCarte);
         if (j.contains("llmMmproj")) {
             const auto utf8 = j["llmMmproj"].get<std::string>();
             cfg.llmMmproj = std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));

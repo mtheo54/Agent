@@ -378,7 +378,7 @@ void AgentOrchestrator::WorkerMain(std::stop_token st) {
         CheckSubstitute();
         CheckWatch();
         if (deviceDirty_.exchange(false)) {
-            const bool gaming = mode_.load() == SystemMode::Gaming;
+            const bool gaming = ModeLeger(mode_.load());  // jeu ou montage : la carte est rendue tout de suite
             // Entrée en jeu : tout est libéré (VRAM et RAM rendues au jeu), rien n'est rechargé tant qu'on ne lui
             // parle pas. Sortie : retour au périphérique du cerveau principal (rechargé à la 1re question).
             if (gaming) {
@@ -534,7 +534,8 @@ bool AgentOrchestrator::EnsureBrain() {
     std::filesystem::path wanted = cfg_.llmModel;
     bool gpu = cfg_.llmGpuLayers > 0;
     // Mode expert : hors jeu seulement (en jeu, la RAM et la carte sont au jeu), et jamais en mode prudent CPU.
-    if (gaming) expertActive_ = false;
+    const bool montage = mode_.load() == SystemMode::Montage && cfg_.montageCerveau != "off";
+    if (gaming || montage) expertActive_ = false;
     ExpertPlan xp;
     if (expertActive_ && ExpertInstalled() && gpu && cfg_.gpuSafeStage < 2 && d_.probe) {
         xp = ModelPlanner::PlanExpert(d_.probe(), cfg_.neuralVoice);
@@ -584,6 +585,20 @@ bool AgentOrchestrator::EnsureBrain() {
         }
         if (!std::filesystem::exists(wanted)) wanted = cfg_.llmModel;  // rien de mieux : le principal
     }
+    // Montage (Omnis Diffusion ou un logiciel de montage ouvert) : petit cerveau, sur le processeur par défaut. La carte
+    // graphique reste au montage ; le gros travail (juger, monter) est fait par Claude et Gemini, pas par moi.
+    if (montage) {
+        const auto dir = cfg_.llmGamingModel.parent_path();
+        const ModelInfo* cible = ModelPlanner::MontageBrain(cfg_.montageCerveau);
+        const ModelInfo* pick = nullptr;  // le plus gros DÉJÀ téléchargé, sans dépasser la taille choisie
+        for (const auto& m : ModelPlanner::Brains())
+            if (m.vramNeedGiB <= cible->vramNeedGiB && std::filesystem::exists(dir / m.file)) pick = &m;
+        if (pick) {
+            wanted = dir / pick->file;
+            gpu = cfg_.montageCarte && cfg_.gpuSafeStage < 2;
+            log::Info("Orchestrator: mode montage, {} sur {}", pick->name, gpu ? "la carte" : "le processeur");
+        }
+    }
     // En jeu : calculs courts (micro-lots de 64) et débit plafonné, sur la carte comme sur le processeur.
     if (cfg_.gpuSafeStage >= 2) gpu = false;  // mode prudent : la carte a fait planter Omnis
     const int ubatch = gaming && gpu ? 64 : cfg_.gpuSafeStage >= 1 && gpu ? 128 : 512;
@@ -606,7 +621,7 @@ bool AgentOrchestrator::EnsureBrain() {
         log::Info("Cerveau expert : {}", xp.why);
     }
     bc.gpuLayers = 99;
-    bc.threads = gaming ? cfg_.llmThreadsGaming : cfg_.llmThreads;
+    bc.threads = gaming ? cfg_.llmThreadsGaming : montage ? std::max(2, cfg_.llmThreads / 2) : cfg_.llmThreads;  // montage : la moitié, le reste au rendu
     // Cerveau expert : ses experts sont calculés par le processeur, donc tous les cœurs physiques (hors jeu seulement).
     if (expert) bc.threads = std::max(bc.threads, static_cast<int>(std::max(2u, std::thread::hardware_concurrency() / 2)));
     bc.ubatch = ubatch;
@@ -2170,7 +2185,7 @@ bool AgentOrchestrator::HandleAfterEffects(const PilotTarget& t, const std::stri
     }
 
     // Le cerveau n'est chargé qu'ici : sous-titres et compétences apprises n'en ont pas besoin (pas 22 Go chargés pour rien).
-    if (!expertActive_ && ExpertInstalled() && mode_.load() != SystemMode::Gaming) {
+    if (!expertActive_ && ExpertInstalled() && !ModeLeger(mode_.load())) {
         expertActive_ = true;  // le grand cerveau écrit de bien meilleurs scripts
         if (!(d_.brain.IsLoaded() && d_.brain.ModelPath() == ExpertPath())) Say("Je sors le grand cerveau pour After Effects, quelques secondes.");
     }
@@ -2268,7 +2283,7 @@ bool AgentOrchestrator::HandleAfterEffects(const PilotTarget& t, const std::stri
 
 // FL Studio : suite d'accords (le modèle choisit la musique, les notes sont calculées), posée par un script piano roll.
 bool AgentOrchestrator::HandleFlChords(const std::string& text, std::stop_token stop) {
-    if (!expertActive_ && ExpertInstalled() && mode_.load() != SystemMode::Gaming) expertActive_ = true;
+    if (!expertActive_ && ExpertInstalled() && !ModeLeger(mode_.load())) expertActive_ = true;
     if (!EnsureBrain()) {
         Say("Il me faut mon cerveau local pour ça, et il n'est pas installé.");
         return true;
@@ -3202,7 +3217,9 @@ void AgentOrchestrator::StartTraining(bool manual, bool silent) {
     d_.brain.Unload();  // la session charge son propre modèle : pas de double occupation RAM/VRAM
     if (manual && !silent) Say(Line("trainingStart", {}, "Ok, je m'entraîne. Touche à quoi que ce soit et j'arrête."));
 
-    const bool started = d_.trainer.Start(*token, mode_.load() != SystemMode::Gaming, [this, manual, silent](const TrainerOutcome& o) {
+    // Omnis Diffusion ouvert (même si tu es parti) : séance légère, petit cerveau sur le processeur, la carte reste au montage.
+    const bool leger = ModeLeger(mode_.load()) || d_.governor.MontageOuvert();
+    const bool started = d_.trainer.Start(*token, !leger, [this, manual, silent](const TrainerOutcome& o) {
         d_.governor.EndBackgroundWork();
         if (o.interrupted) {
             log::Info("SelfTrainer: session interrompue");
@@ -3218,7 +3235,7 @@ void AgentOrchestrator::StartTraining(bool manual, bool silent) {
         } else {
             d_.db.SetProfile("training.pending_report", report);
         }
-    });
+    }, leger);
     if (!started) {
         d_.governor.EndBackgroundWork();
         if (manual && !silent) Say(Line("trainingFailed", {}, "Je n'arrive pas à lancer l'entraînement."));
@@ -3550,7 +3567,7 @@ bool AgentOrchestrator::HandleExpertCommand(const std::string& lower, std::stop_
 
 // Question de pro dans un domaine connu : le cerveau expert prend la main s'il est installé (« mode expert » auto).
 void AgentOrchestrator::MaybeUseExpert(const std::string& lower, std::stop_token) {
-    if (expertActive_ || !cfg_.expertAuto || mode_.load() == SystemMode::Gaming || !ExpertInstalled()) return;
+    if (expertActive_ || !cfg_.expertAuto || ModeLeger(mode_.load()) || !ExpertInstalled()) return;
     const bool deep = lower.size() > 45 || ContainsAny(lower, {"comment", "explique", "pourquoi", "méthode", "methode", "workflow",
                                                                "étape", "etape", "conseil", "améliorer", "ameliorer", "optimiser",
                                                                "technique", "astuce", "niveau pro", "comme un pro"});

@@ -34,6 +34,7 @@ const char* ToString(SystemMode m) noexcept {
         case SystemMode::Gaming: return "Gaming";
         case SystemMode::Studio: return "Studio";
         case SystemMode::Idle: return "Idle";
+        case SystemMode::Montage: return "Montage";
     }
     return "?";
 }
@@ -52,6 +53,7 @@ const char* ToString(InterruptReason r) noexcept {
 ResourceGovernor::ResourceGovernor(GovernorConfig cfg) : cfg_(std::move(cfg)) {
     for (const auto& g : cfg_.gameProcesses) games_.insert(ToLower(g));
     for (const auto& d : cfg_.dawProcesses) daws_.insert(ToLower(d));
+    for (const auto& v : cfg_.montageProcesses) montages_.insert(ToLower(v));
 }
 
 ResourceGovernor::~ResourceGovernor() { Stop(); }
@@ -227,10 +229,7 @@ void ResourceGovernor::Tick(bool forceProcessScan) {
     }
 
     const bool fullscreen = cfg_.treatFullscreenAsGame && IsFullscreenAppRunning();
-    SystemMode m = SystemMode::Interactive;
-    if (gameRunning_ || fullscreen) m = SystemMode::Gaming;
-    else if (dawRunning_) m = SystemMode::Studio;
-    else if (idle >= cfg_.idleThreshold) m = SystemMode::Idle;
+    const SystemMode m = ChoisirMode(gameRunning_ || fullscreen, dawRunning_, idle >= cfg_.idleThreshold, montageOuvert_.load(std::memory_order_relaxed));
 
     // Le compteur GPU PDH coûte quelques ms : on ne l'interroge que lorsqu'il sert. En jeu, toutes les 2 s :
     // il dit si le jeu sature la carte graphique (cerveau sur le processeur) ou le processeur (cerveau sur
@@ -311,7 +310,7 @@ std::wstring ResourceGovernor::ActiveGame() const {
 }
 
 void ResourceGovernor::ScanProcesses() {
-    bool game = false, daw = false;
+    bool game = false, daw = false, montage = false;
     std::wstring gameName;
     DWORD gamePid = 0;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -327,10 +326,12 @@ void ResourceGovernor::ScanProcesses() {
             gamePid = pe.th32ProcessID;
         }
         if (!daw && daws_.contains(name)) daw = true;
+        if (!montage && montages_.contains(name)) montage = true;
     }
     CloseHandle(snap);
     gameRunning_ = game;
     dawRunning_ = daw;
+    montageOuvert_.store(montage, std::memory_order_relaxed);
     std::scoped_lock lock(mutex_);
     activeGame_ = gameName;
     activeGamePid_ = gamePid;

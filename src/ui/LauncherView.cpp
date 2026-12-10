@@ -144,6 +144,7 @@ std::wstring LauncherView::Sentence(const char** color) const {
         case 1: return L"Mode jeu : je me fais discret, je laisse la place au jeu.";
         case 2: return L"Mode studio : j'écoute ta prod.";
         case 3: return L"Le PC dort. Moi aussi, un peu.";
+        case 4: return L"Mode montage : petit cerveau, la carte est à toi.";
         default: return s.voiceActivity ? L"En ligne. Parle, je t'écoute en continu." : L"En ligne. Clique sur PARLER, ou Ctrl+Alt+C.";
     }
 }

@@ -122,6 +122,13 @@ std::optional<VisionModule> ModelPlanner::VisionFor(const std::string& brainFile
     return std::nullopt;
 }
 
+const ModelInfo* ModelPlanner::MontageBrain(std::string_view taille) {
+    const auto& b = Brains();
+    if (taille == "0.8b") return &b[0];
+    if (taille == "4b") return &b[2];
+    return &b[1];  // 2B : ~1,3 Go, ~1,7 Go de mémoire en tout
+}
+
 const ModelInfo* ModelPlanner::FindByFile(const std::string& file) {
     for (const auto& m : Brains())
         if (file == m.file) return &m;
@@ -238,7 +245,8 @@ std::vector<Download> ModelPlanner::Required(const HardwareInfo& hw, bool neural
     const BrainChoice gaming = PlanGaming(calm, false);
     const BrainChoice gamingCpu = PlanGaming(calm, true);  // jeu qui sature la carte : cerveau sur le processeur
     // + le plus petit, toujours : filet de sécurité quand un gros jeu ne laisse presque plus de VRAM.
-    for (const auto* m : {normal.model, gaming.model, gamingCpu.model, &Brains().front()})
+    // + le cerveau du mode montage (2B) : OMNIS reste là pendant que tu montes, sans prendre la carte.
+    for (const auto* m : {normal.model, gaming.model, gamingCpu.model, &Brains().front(), MontageBrain("2b")})
         if (m && std::ranges::none_of(d, [&](const Download& x) { return x.file == m->file; }))
             d.push_back({m->file, m->url, m->bytes});
     for (const std::string& w : {std::string(v.whisperGamingFile), std::string(v.whisperFile)}) {
