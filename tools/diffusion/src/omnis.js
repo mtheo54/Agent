@@ -11,6 +11,7 @@ import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
 import { conversationHtml } from './conversation.js';
+import { GABARIT, verifierPrompt, corrigerPrompt, cleVisuel } from './prompts.js';
 import * as AD from './adapt.js';
 import { PLAN_SCHEMA, planPrompt, verifierPlan, zoomsClics, ecranClic, passage, AUTORISES } from './tournage.js';
 import { tourner } from './tournage-run.js';
@@ -402,7 +403,10 @@ ${IA.regles.map(x => '- ' + x).join('\n')}
 ${nV ? `Règles des clips :\n${VC.regles.map(x => '- ' + x).join('\n')}\n` : ''}Lignes rouges : ${((TT.chaine || {}).lignes_rouges || []).join(' ; ')}.
 
 ${deja.length ? `Déjà acceptés par OMNIS (ne les repropose pas, et pas d'autre visuel sur ces lignes) :\n${deja.map(v => `- ${typeOf(v) === 'video' ? 'clip' : 'image'} ligne ${v.ligne} : ${v.prompt}`).join('\n')}\n` : ''}${repl ? `Ton tour précédent et la réponse d'OMNIS :\n${repl}${last.omnis.objections ? `\nCe qui le gêne encore : ${last.omnis.objections}` : ''}\nRéécris seulement ce qu'il a refusé, en tenant compte de sa raison (ou abandonne le visuel s'il n'est pas indispensable).\n` : ''}
-Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou rire (zéro est une bonne réponse : une vidéo de tuto vit de la capture). Un clip seulement si le MOUVEMENT compte pour la phrase (une action, une transformation, une réaction d'OMNIS) : il coûte bien plus qu'une image. Un visuel par ligne au plus. Pour chacun : type, ligne (numéro), quoi (ce qu'on voit, en français, une phrase), prompt (en anglais, détaillé : sujet, ${nV ? 'action et mouvement de caméra pour un clip, ' : ''}cadrage vertical 9:16, lumière, style, ce qu'il ne faut PAS mettre — pas de texte, pas de logo, pas de personne réelle), pourquoi (en quoi il sert la phrase). avis : ton plan de visuels en deux phrases.`;
+Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou rire (zéro est une bonne réponse : une vidéo de tuto vit de la capture). Un clip seulement si le MOUVEMENT compte pour la phrase (une action, une transformation, une réaction d'OMNIS) : il coûte bien plus qu'une image. Un visuel par ligne au plus. Pour chacun : type, ligne (numéro), quoi (ce qu'on voit, en français, une phrase), prompt (gabarit ci-dessous), pourquoi (en quoi il sert la phrase). avis : ton plan de visuels en deux phrases.
+
+Chaque prompt part UNE seule fois chez Google (aucune régénération automatique, chaque essai coûte) : il doit être juste du premier coup. Un contrôle automatique le vérifie avant OMNIS ; un prompt flou est renvoyé une fois, puis abandonné.
+${nI ? `Gabarit des images :\n${GABARIT.image}\n` : ''}${nV ? `Gabarit des clips :\n${GABARIT.video}\n` : ''}`;
   }
   /* 'tour' (prompts envoyés à OMNIS), 'veo' (clips en cours chez Gemini) ou null (on passe au montage) */
   async function etapeImages(p, at) {
@@ -424,12 +428,26 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
       const r = await NAT.claude({ schema: IMG_SCHEMA, prompt: imagesPrompt(p, at, cap, deja) });
       if (r.error) throw new Error(r.error);
       const prises = new Set(deja.map(x => x.ligne)), reste = { ...cap };
-      const props = (r.plan.images || []).filter(x => Number.isInteger(x.ligne) && x.ligne >= 0 && x.ligne < p.lignes.length && !prises.has(x.ligne) && String(x.prompt || '').trim().length >= 10)
+      let props = (r.plan.images || []).filter(x => Number.isInteger(x.ligne) && x.ligne >= 0 && x.ligne < p.lignes.length && !prises.has(x.ligne) && String(x.prompt || '').trim().length >= 10)
         .filter((x, k, a) => a.findIndex(y => y.ligne === x.ligne) === k)
         .filter(x => { const t = x.type === 'video' ? 'video' : 'image'; if (reste[t] <= 0) return false; reste[t]--; return true; });
+      /* contrôle automatique : un prompt flou ne va ni chez OMNIS ni chez Google ; Claude le réécrit une fois, sinon il tombe */
+      const controle = [];
+      const mauvais = props.map(x => ({ x, type: typeOf(x), problemes: verifierPrompt(x.prompt, typeOf(x)) })).filter(m => m.problemes.length);
+      if (mauvais.length) {
+        msg(`${mauvais.length} prompt${mauvais.length > 1 ? 's' : ''} de « ${p.titre} » trop flou${mauvais.length > 1 ? 's' : ''} : Claude ${mauvais.length > 1 ? 'les' : 'le'} réécrit.`);
+        const r2 = await NAT.claude({ schema: IMG_SCHEMA, prompt: corrigerPrompt(mauvais.map(m => ({ type: m.type, ligne: m.x.ligne, prompt: m.x.prompt, problemes: m.problemes }))) });
+        const neufs = (!r2.error && r2.plan && r2.plan.images) || [];
+        for (const m of mauvais) {
+          const n = neufs.find(y => y.ligne === m.x.ligne && typeOf(y) === m.type), pb = n ? verifierPrompt(n.prompt, m.type) : ['pas réécrit'];
+          if (n && !pb.length) { controle.push({ ligne: m.x.ligne, avant: m.x.prompt, corrige: m.problemes }); m.x.prompt = n.prompt; if (n.quoi) m.x.quoi = n.quoi; }
+          else { controle.push({ ligne: m.x.ligne, avant: m.x.prompt, abandonne: pb }); m.x.abandon = true; msg(`Ligne ${m.x.ligne} : prompt abandonné (${pb[0]}).`); }
+        }
+      }
+      props = props.filter(x => !x.abandon);
       if (props.length) {
         const points = props.map(x => ({ cible: x.type === 'video' ? 'video' : 'image', cle: '', ligne: x.ligne, quoi: x.quoi, avant: '', apres: String(x.prompt).trim().slice(0, 1500), pourquoi: x.pourquoi, gravite: 2 }));
-        at.tours.push({ tour: at.tours.length + 1, version: p.version || 1, etape: 'images', le: Math.floor(Date.now() / 1000), claude: { notes: {}, avis: r.plan.avis, points, compris: '', lecon: '', titre_youtube: '', verdict: 'a-revoir' } });
+        at.tours.push({ tour: at.tours.length + 1, version: p.version || 1, etape: 'images', le: Math.floor(Date.now() / 1000), claude: { notes: {}, avis: r.plan.avis, points, compris: '', lecon: '', titre_youtube: '', verdict: 'a-revoir' }, ...(controle.length ? { controle } : {}) });
         at.etat = 'omnis'; await saveAt(p.id, at);
         const nV = points.filter(x => x.cible === 'video').length, nI = points.length - nV;
         msg(`Visuels de « ${p.titre} » : ${[nI ? `${nI} image${nI > 1 ? 's' : ''}` : '', nV ? `${nV} clip${nV > 1 ? 's' : ''}` : ''].filter(Boolean).join(' et ')} proposé${points.length > 1 ? 's' : ''} à OMNIS.`);
@@ -440,8 +458,8 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     at.visuelsFini = true;
     const aFaire = deja.filter(x => { const f = (typeOf(x) === 'video' ? at.clipsFaits : at.imagesFaites) || {}, d = f[x.ligne]; return !(d && d.prompt === x.prompt && (d.fichier || d.erreur || d.demande)); });
     if (aFaire.length) {
-      const nI = aFaire.filter(x => typeOf(x) === 'image').length, nV = aFaire.length - nI, prixV = v.mode === 'api' ? .8 : 0;
-      const r = feu(p, 'generation', { prompts: aFaire.map(x => `${typeOf(x) === 'video' ? 'Clip' : 'Image'} ligne ${x.ligne}${x.quoi ? ` (${x.quoi})` : ''} : ${x.prompt}`), cout: `environ ${(nI * .034 + nV * prixV).toFixed(2).replace('.', ',')} $${nV && v.mode !== 'api' ? ` (+ ${nV} clip${nV > 1 ? 's' : ''} sur ton abonnement)` : ''}` });
+      const payant = aFaire.filter(x => !(dejaGenere(typeOf(x), x.prompt) || {}).fichier), nI = payant.filter(x => typeOf(x) === 'image').length, nV = payant.length - nI, prixV = v.mode === 'api' ? .8 : 0;
+      const r = feu(p, 'generation', { prompts: aFaire.map(x => `${typeOf(x) === 'video' ? 'Clip' : 'Image'} ligne ${x.ligne}${x.quoi ? ` (${x.quoi})` : ''}${payant.includes(x) ? '' : ' — déjà généré, repris gratuitement'} : ${x.prompt}`), unique: 'chaque visuel est demandé une seule fois : pas de nouvel essai automatique', cout: `environ ${(nI * .034 + nV * prixV).toFixed(2).replace('.', ',')} $${nV && v.mode !== 'api' ? ` (+ ${nV} clip${nV > 1 ? 's' : ''} sur ton abonnement)` : ''}` });
       if (!r) return 'validation';
       if (r === 'non') return toiNon(p, at, 'generation');
       if (r === 'sans') { at.etape = 'montage'; at.images = { saute: 'génération refusée par toi' }; return null; }
@@ -451,11 +469,18 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     at.etape = 'montage';
     return null;
   }
+  /* déjà généré (même prompt, n'importe quelle vidéo) : on reprend le fichier, Google n'est pas rappelé */
+  const DEJA = 'omnis.visuelsGeneres';
+  const dejaGenere = (type, prompt) => { try { return JSON.parse(localStorage.getItem(DEJA) || '{}')[cleVisuel(type, prompt)] || null; } catch { return null; } };
+  const noterGenere = (type, prompt, o) => { try { const m = JSON.parse(localStorage.getItem(DEJA) || '{}'); m[cleVisuel(type, prompt)] = { fichier: o.fichier, modele: o.modele || '', le: Math.floor(Date.now() / 1000) };
+    const k = Object.keys(m); if (k.length > 400) k.sort((a, b) => m[a].le - m[b].le).slice(0, k.length - 400).forEach(x => delete m[x]); localStorage.setItem(DEJA, JSON.stringify(m)); } catch { /* pas de mémoire : on génère, simplement */ } };
   async function genererImages(p, at, visuels) {
     const faites = at.imagesFaites = at.imagesFaites || {};
     for (const v of visuels) {
       const deja = faites[v.ligne];
       if (deja && deja.prompt === v.prompt && (deja.fichier || deja.erreur)) continue;  /* une erreur n'est pas retentée à chaque passage (l'atelier peut attendre un clip) */
+      const re = dejaGenere('image', v.prompt);
+      if (re && re.fichier) { faites[v.ligne] = { prompt: v.prompt, fichier: re.fichier, modele: re.modele, usd: 0, reutilise: true, le: Math.floor(Date.now() / 1000) }; msg(`Image de la ligne ${v.ligne} : déjà générée, reprise sans rien payer.`); continue; }
       msg(`Nano Banana dessine la ligne ${v.ligne} de « ${p.titre} »…`);
       const r = await NAT.gemini({ id: p.id, nom: `l${v.ligne}-v${p.version || 1}`, prompt: v.prompt });
       if (r.error) {
@@ -465,6 +490,7 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
         continue;
       }
       faites[v.ligne] = { prompt: v.prompt, fichier: r.ok.fichier, modele: r.ok.modele, usd: Math.round(r.ok.usd * 1000) / 1000, le: Math.floor(Date.now() / 1000) };
+      noterGenere('image', v.prompt, r.ok);
     }
   }
   /* clips Veo : la demande part (programme Chrome ou API), puis on attend le résultat sans bloquer la vidéo plus de attenteH heures */
@@ -474,9 +500,12 @@ Choisis ${quoi}, seulement là où un visuel fait vraiment mieux comprendre ou r
     for (const c of visuels) {
       const f = faits[c.ligne], nom = `l${c.ligne}`;
       if (f && f.prompt === c.prompt && (f.fichier || f.erreur)) continue;
+      const re = (!f || !f.demande) && dejaGenere('video', c.prompt);
+      if (re && re.fichier) { faits[c.ligne] = { prompt: c.prompt, fichier: re.fichier, modele: re.modele, usd: 0, par: 'reprise', reutilise: true, le: Math.floor(Date.now() / 1000) }; msg(`Clip de la ligne ${c.ligne} : déjà généré, repris sans nouvelle demande.`); continue; }
       const r = await NAT.veoResultat({ id: p.id, nom, prompt: c.prompt });
       if (r.ok) { const rq = f && f.demande ? { demande: f.demande } : {}, rp = r.ok.reponse ? { reponse: String(r.ok.reponse).slice(0, 600) } : {}, le = +r.ok.le || Math.floor(Date.now() / 1000);
         faits[c.ligne] = r.ok.fichier ? { prompt: c.prompt, fichier: r.ok.fichier, modele: r.ok.modele || '', usd: r.ok.usd || 0, par: r.ok.par || 'chrome', le, ...rq, ...rp } : { prompt: c.prompt, erreur: r.ok.erreur || 'échec', code: r.ok.code || '', par: r.ok.par || '', le, ...rq, ...rp };
+        if (r.ok.fichier) noterGenere('video', c.prompt, r.ok);
         msg(r.ok.fichier ? `Clip Veo de la ligne ${c.ligne} de « ${p.titre} » reçu.` : `Clip Veo de la ligne ${c.ligne} : ${r.ok.erreur}`); continue; }
       if (!f || f.prompt !== c.prompt || !f.demande) {
         if (!v.ok) { faits[c.ligne] = { prompt: c.prompt, erreur: v.raison }; continue; }

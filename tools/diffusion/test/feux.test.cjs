@@ -20,7 +20,7 @@ const prop = (id, n) => ({ schema: 'omnis-pont/1', id, auteur: 'OMNIS', platefor
   legende: 'Il chauffe plus que mon radiateur', hashtags: ['#pc'], voix: '', audio: '', ia: true });
 const ID = '20261210-troll-0201', ID2 = '20261210-troll-0202', ID3 = '20261210-troll-0203', ID4 = '20261210-troll-0204';
 fs.writeFileSync(path.join(base, 'propositions', ID + '.json'), JSON.stringify(prop(ID, 1)));
-const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a small chrome robot warming its hands, vertical 9:16, no text';
+const P_IMG = 'A dark bedroom where a gaming PC glows red-hot like a heater, a small chrome robot warming its hands. Setting: a dark bedroom, a tangled RGB cable and an energy drink can on the desk. Vertical 9:16, medium shot, subject centered, empty bottom third for subtitles. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No text, no letters, no logos, no watermark, no real person.';
 
 (async () => {
   const b = await chromium.launch();

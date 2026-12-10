@@ -41,6 +41,7 @@ export function conversationHtml({ prop, at, feux, etapes }) {
       });
       h.push('</ul>');
     }
+    if ((t.controle || []).length) h.push(`<p class="m">Contrôle automatique des prompts : ${t.controle.map(x => `ligne ${esc(x.ligne)} ${x.abandonne ? `abandonnée (${esc(x.abandonne.join(' ; '))})` : `réécrite par Claude (${esc((x.corrige || []).join(' ; '))})`}`).join(' · ')}</p>`);
     h.push('</div>');
     if (o) h.push(`<div class="b o"><b>OMNIS</b> <span class="m">${esc(quand(o.le))}</span>${o.objections ? `<p>Ce qui le gêne : ${esc(o.objections)}</p>` : ''}${o.valide ? '<p class="oui">Il valide.</p>' : ''}</div>`);
     else h.push('<div class="b o"><span class="att">OMNIS n\'a pas encore répondu.</span></div>');
@@ -52,12 +53,12 @@ export function conversationHtml({ prop, at, feux, etapes }) {
   if (!imgs.length && !clips.length) h.push('<p class="m">Rien n\'a été demandé à Gemini pour cette vidéo.</p>');
   for (const [ligne, x] of imgs) {
     h.push(`<section><h3>Image Nano Banana · ligne ${esc(ligne)} <span class="m">${esc(quand(x.le))}</span></h3><div class="b c"><b>Envoyé</b><p>${esc(x.prompt)}</p></div>`
-      + `<div class="b g"><b>Gemini</b>${x.fichier ? `<p class="oui">Image reçue : ${fichier(x.fichier)}</p><p class="m">${esc(x.modele)}${x.usd ? ` · ${esc(x.usd)} $` : ''}</p>` : x.erreur ? `<p class="non">${esc(x.erreur)}</p>` : '<p class="att">en cours</p>'}</div></section>`);
+      + `<div class="b g"><b>Gemini</b>${x.fichier ? `<p class="oui">Image ${x.reutilise ? "reprise (déjà générée, rien payé)" : "reçue"} : ${fichier(x.fichier)}</p><p class="m">${esc(x.modele)}${x.usd ? ` · ${esc(x.usd)} $` : ''}</p>` : x.erreur ? `<p class="non">${esc(x.erreur)}</p>` : '<p class="att">en cours</p>'}</div></section>`);
   }
   for (const [ligne, x] of clips) {
     const mode = x.par === 'api' || x.mode === 'api' ? 'API Veo' : 'Gemini dans Chrome';
     h.push(`<section><h3>Clip Veo · ligne ${esc(ligne)} <span class="m">${esc(mode)} · ${esc(quand(x.le || x.demande))}</span></h3><div class="b c"><b>Envoyé</b><p>${esc(x.prompt)}</p></div>`
-      + `<div class="b g"><b>Gemini</b>${x.reponse ? `<p>« ${esc(x.reponse)} »</p>` : ''}${x.fichier ? `<p class="oui">Clip reçu : ${fichier(x.fichier)}</p>${x.modele ? `<p class="m">${esc(x.modele)}${x.usd ? ` · ${esc(x.usd)} $` : ''}</p>` : ''}` : x.erreur ? `<p class="non">${esc(x.erreur)}</p>` : '<p class="att">en attente du clip</p>'}</div></section>`);
+      + `<div class="b g"><b>Gemini</b>${x.reponse ? `<p>« ${esc(x.reponse)} »</p>` : ''}${x.fichier ? `<p class="oui">Clip ${x.reutilise ? "repris (déjà généré, rien demandé)" : "reçu"} : ${fichier(x.fichier)}</p>${x.modele ? `<p class="m">${esc(x.modele)}${x.usd ? ` · ${esc(x.usd)} $` : ''}</p>` : ''}` : x.erreur ? `<p class="non">${esc(x.erreur)}</p>` : '<p class="att">en attente du clip</p>'}</div></section>`);
   }
 
   return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Conversation · ${esc(p.titre)}</title><style>

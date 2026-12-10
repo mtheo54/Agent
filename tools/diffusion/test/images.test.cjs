@@ -32,13 +32,19 @@ const prop = (id, format) => ({ schema: 'omnis-pont/1', id, auteur: 'OMNIS', pla
   legende: 'Il chauffe plus que mon radiateur', hashtags: ['#pc', '#gaming'], voix: '', audio: '', ia: true });
 fs.writeFileSync(path.join(base, 'propositions', ID + '.json'), JSON.stringify(prop(ID, 'troll')));
 
-const P_FUSEE = 'A small round chrome robot with glowing cyan eyes clinging to a PC fan that blasts off like a rocket, dark room, vertical 9:16, no text, no logo';
-const P_CHAMBRE = 'A cozy dark bedroom where a gaming PC glows red-hot like a heater, a small chrome robot warming its hands, vertical 9:16, no text, no logo';
-const P_FUSEE2 = 'Close-up of a gaming PC case fan spinning so fast it lifts off the desk, sparks, small chrome robot with cyan eyes holding on, vertical 9:16, no text';
+const P_FUSEE = 'A small round chrome robot with glowing cyan eyes clinging to a PC fan that blasts off like a rocket. Setting: a dark bedroom, a tangled RGB cable and an energy drink can on the desk. Vertical 9:16, medium shot, subject centered, empty bottom third for subtitles. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No text, no letters, no logos, no watermark, no real person.';
+const P_CHAMBRE = 'A cozy dark bedroom where a gaming PC glows red-hot like a heater, a small chrome robot warming its hands. Setting: a dark bedroom, a tangled RGB cable and an energy drink can on the desk. Vertical 9:16, medium shot, subject centered, empty bottom third for subtitles. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No text, no letters, no logos, no watermark, no real person.';
+const P_FUSEE2 = 'Close-up of a gaming PC case fan spinning so fast it lifts off the desk, sparks, small chrome robot with cyan eyes holding on. Setting: a dark bedroom, a tangled RGB cable and an energy drink can on the desk. Vertical 9:16, medium shot, subject centered, empty bottom third for subtitles. Lighting: cold cyan rim light from the left, warm orange glow. Style: clean illustrated render, dark palette with cyan #4fd1ff accents. No text, no letters, no logos, no watermark, no real person.';
+const P_FLOU = 'Stunning epic robot with a fan, 8k, masterpiece, vertical 9:16, no text';
+const P_NET = 'Close-up of a small round chrome robot with glowing cyan eyes pressing its face against a spinning PC case fan, its antenna bending in the wind.' + P_CHAMBRE.slice(P_CHAMBRE.indexOf(' Setting:'));
 /* Claude : réponses dans l'ordre de ses appels */
 const IMAGES = [
   { avis: 'Deux images : le décollage et la chambre.', images: [{ ligne: 0, quoi: 'OMNIS accroché au ventilateur qui décolle', prompt: P_FUSEE, pourquoi: 'l\'accroche en image' }, { ligne: 2, quoi: 'le PC radiateur', prompt: P_CHAMBRE, pourquoi: 'la chute' }] },
   { avis: 'Je refais le décollage, plus près du ventilateur.', images: [{ ligne: 0, quoi: 'gros plan du ventilateur qui décolle', prompt: P_FUSEE2, pourquoi: 'il voulait le ventilateur au centre' }, { ligne: 2, quoi: 'doublon', prompt: P_CHAMBRE, pourquoi: 'déjà accepté' }] },
+  /* vidéo 3 : un prompt flou (ligne 0), puis la chambre déjà générée en vidéo 1 (ligne 2) */
+  { avis: 'Le ventilateur et la chambre.', images: [{ ligne: 0, quoi: 'le ventilateur', prompt: P_FLOU, pourquoi: 'l\'accroche' }, { ligne: 2, quoi: 'le PC radiateur', prompt: P_CHAMBRE, pourquoi: 'la chute' }] },
+  /* la réécriture demandée par le contrôle automatique */
+  { avis: 'Réécrit.', images: [{ ligne: 0, quoi: 'le ventilateur, en gros plan', prompt: P_NET, pourquoi: 'l\'accroche' }] },
 ];
 
 (async () => {
@@ -121,6 +127,20 @@ const IMAGES = [
   await run();
   const a2 = at(ID2);
   check(gem.length === 2 && !calls.slice(n0).some(c => c.etape === 'images') && a2.images && /budget/.test(a2.images.saute) && a2.tours.at(-1).etape === 'final', 'budget atteint : pas de prompts, pas d\'images, montage direct');
+  /* 5 : prompt flou -> Claude le réécrit une fois avant OMNIS ; prompt déjà généré -> repris, Google n'est pas rappelé */
+  etat = { ok: true, parVideo: 2, reste: 4.4 };
+  const ID3 = '20261210-troll-0003';
+  fs.writeFileSync(path.join(base, 'propositions', ID3 + '.json'), JSON.stringify(prop(ID3, 'troll')));
+  const n3 = calls.length, g3 = gem.length;
+  await run();
+  const im3 = calls.slice(n3).filter(c => c.etape === 'images');
+  check(im3.length === 2 && im3[1].prompt.includes('ligne 0') && im3[1].prompt.includes('mot vague') && !im3[1].prompt.includes('ligne 2 :'), 'prompt flou : renvoyé à Claude une seule fois, avec ses problèmes (le bon prompt ne repart pas)');
+  const t3 = at(ID3).tours.at(-1);
+  check(t3.etape === 'images' && t3.claude.points.map(x => x.apres).join('|') === [P_NET, P_CHAMBRE].join('|') && t3.controle && t3.controle[0].corrige, 'OMNIS ne voit que des prompts au gabarit (le flou est remplacé), le contrôle est noté');
+  console.log('  ' + execFileSync(step, [base, ID3, 'tout'], { encoding: 'utf8' }).trim());
+  await run();
+  check(gem.length === g3 + 1 && gem.at(-1).prompt === P_NET, 'Gemini ne reçoit que le nouveau prompt : la chambre déjà générée est reprise');
+  check(at(ID3).imagesFaites[2].reutilise === true && at(ID3).imagesFaites[2].usd === 0 && at(ID3).imagesFaites[2].fichier === at().imagesFaites[2].fichier, 'image reprise : même fichier, 0 $');
   /* le module Gemini lui-même (requête simulée) : modèle le plus récent, 9:16, budget, refus */
   const req = [];
   const f = async (url, o = {}) => {
