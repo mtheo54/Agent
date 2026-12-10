@@ -643,6 +643,13 @@ lancer seul pendant son entraînement (processus bridé, arrêté en fin de séa
 elle date de plus de 3 jours. Testée sur un faux TikTok local (`tools/veille/test/test_veille.py`) ; les sélecteurs
 du vrai TikTok peuvent changer.
 
+**Ses images et clips générés.** Après le script, Claude peut proposer des images (Nano Banana) et des clips de 8 s
+(Veo) pour les phrases qui en ont besoin ; OMNIS accepte ou refuse chaque prompt, et seuls ceux acceptés par les deux
+partent chez Google. Les images passent par une clé API Gemini. Les clips passent soit par l'API, soit par ton
+abonnement Gemini : `tools/veo` (double-clic sur `veo.bat`) tape le prompt dans Gemini, dans un Chrome à part connecté
+à ton compte Google, à un rythme humain et quelques clips par jour au plus. Détails et risques :
+`tools/diffusion/README.md` et `tools/veo/README.md`.
+
 **Pour ne pas faire « vidéo d'IA jetable ».** `assets/persona/tiktok.json` lui donne un savoir de départ, tiré de
 recherches (rubriques `humain`, `tournage`, `montage`) : pas de voix plate, pas d'images de banque sans rapport, pas de
 structure récitée ; un vrai écran qui montre une vraie chose (une gamme dans FL Studio, un réglage dans un jeu). Claude

@@ -147,6 +147,13 @@ Pour les vidéos qui gagnent à montrer une image précise (un schéma, une scè
 
 **Clé** : l'abonnement Google AI Pro ne donne pas accès à l'API. Crée une clé sur [Google AI Studio](https://aistudio.google.com/apikey) et active la facturation sur son projet ; les crédits Google Cloud mensuels inclus dans l'abonnement Pro peuvent payer ces appels. Colle la clé dans Réglages → « Images Nano Banana » (elle est chiffrée sur ton PC). Compte environ 0,03 à 0,04 $ par image. Réglages : images par vidéo (4 par défaut), budget du mois (5 $ par défaut : au-delà, l'étape est sautée), modèle (`auto`). Sans clé, l'étape est sautée et rien ne change. Test : `node test/images.test.cjs <dossier atelierstep>`. Les vrais appels à Gemini n'ont pas pu être essayés pendant le développement (pas de clé) : fais un premier essai et regarde le coût affiché.
 
+## Clips vidéo Veo
+Même étape, même règle : Claude peut proposer un **clip de 8 s** (Veo) pour une phrase où le mouvement compte, OMNIS accepte ou refuse le prompt, et seul un prompt accepté par les deux part. Au montage, le clip couvre sa phrase, son coupé (ralenti jusqu'à ×0,5 si la phrase est plus longue). Réglages → « Clips vidéo Veo », deux façons :
+- **Chrome** (ton abonnement Gemini) : lance le programme [`tools/veo`](../veo/README.md). Il prend la demande dans le pont, la tape dans Gemini (mode Vidéo) dans un Chrome à part connecté à ton compte Google, et dépose le clip. Quelques clips par jour, sans coût en plus. Il utilise ton compte Google, lentement : lis la section « Règles » de son README avant de le lancer.
+- **API** : la clé Gemini ci-dessus, environ 0,40 $ (lite), 0,80 $ (fast, par défaut) ou 3,20 $ (standard) le clip, avec un budget du mois (10 $ par défaut).
+
+Un clip par vidéo par défaut (3 au plus). Omnis Diffusion ne demande rien si le programme Chrome ne tourne pas (ou n'est pas connecté) ; un clip qui n'arrive pas en 6 h : la vidéo est montée sans. Tests : `node test/clips.test.cjs <dossier atelierstep>` et `python ../veo/test/test_veo.py` (sur un faux Gemini : le vrai n'a pas pu être essayé).
+
 ## Claude et ce qu'il coûte
 Omnis Diffusion appelle l'**API** Claude, payée à l'usage avec ta clé : c'est à part de l'abonnement Claude Pro ou Max, qui ne donne pas d'accès à l'API (et qu'il n'est pas utile de prendre pour ça). Dans les Réglages, tu choisis le modèle : **Opus 5.5** (le meilleur juge, 4 $ / 20 $ par million de jetons en entrée / sortie) ou **Sonnet 5.5** (deux fois moins cher). Le coût estimé du mois s'affiche dessous ; les recherches web sont comptées à part car facturées en plus. Vérifie les prix sur la page d'Anthropic : ils peuvent changer.
 

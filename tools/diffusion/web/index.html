@@ -141,6 +141,15 @@
 <label class="fl">Budget du mois (dollars) : au-delà, plus aucune image jusqu'au mois suivant<input type="number" id="gemBudget" min="0" max="200" step="1"></label>
 <label class="fl">Modèle (« auto » = le Nano Banana le plus récent que ta clé peut appeler)<input id="gemModele" placeholder="auto"></label>
 <p class="note" id="gemCout"></p>
+<h4>Clips vidéo Veo</h4>
+<p class="note">Pour une phrase où le mouvement compte, Claude peut proposer un clip de 8 s. OMNIS doit accepter son prompt, comme pour les images ; rien ne part avant. Deux façons de le faire : <b>Chrome</b> passe par ton abonnement Gemini (programme <code>tools/veo</code>, à lancer sur ce PC, avec son propre profil Chrome connecté à ton compte Google ; quelques clips par jour) ; <b>API</b> utilise la clé ci-dessus, facturée à la seconde (environ 0,80 $ le clip en « fast »).</p>
+<label class="chk"><input type="checkbox" id="veoOn"> Faire des clips Veo pour les vidéos d'OMNIS</label>
+<label class="fl">Par où<select id="veoMode"><option value="chrome">Chrome (ton abonnement Gemini)</option><option value="api">API (clé Gemini, payant)</option></select></label>
+<label class="fl">Clips par vidéo, au plus<input type="number" id="veoPar" min="1" max="3" step="1"></label>
+<label class="fl">Attente au plus (heures) : au-delà, la vidéo est montée sans le clip<input type="number" id="veoAttente" min="1" max="48" step="1"></label>
+<label class="fl">Qualité (API)<select id="veoQualite"><option value="lite">lite (≈ 0,40 $ le clip)</option><option value="fast">fast (≈ 0,80 $)</option><option value="standard">standard (≈ 3,20 $)</option></select></label>
+<label class="fl">Budget API du mois (dollars)<input type="number" id="veoBudget" min="0" max="500" step="1"></label>
+<p class="note" id="veoSt"></p>
 <h4>Tournage sur ton PC</h4>
 <p class="note">OMNIS ne filme qu'une fenêtre d'un logiciel de cette liste, jamais le bureau ni ton fond d'écran, et jamais une messagerie (Discord, WhatsApp…) ni l'explorateur, même si tu les ajoutes. Échap arrête tout.</p>
 <label class="fl">Logiciels qu'il peut filmer (séparés par des virgules ; vide = la liste par défaut)<input id="setApps" placeholder="FL Studio, Ableton, After Effects, Blender…"></label>

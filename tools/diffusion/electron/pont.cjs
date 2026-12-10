@@ -67,12 +67,35 @@ function image(id, nom, data, mime) {
   const ext = /jpe?g/.test(mime || '') ? '.jpg' : '.png', d = path.join(sub('images'), id); fs.mkdirSync(d, { recursive: true });
   const f = path.join(d, nom + ext), tmp = f + '.tmp'; fs.writeFileSync(tmp, Buffer.from(data)); fs.renameSync(tmp, f); return f;
 }
+/* ---------- clips Veo ----------
+   pont/veo/demandes/<id>__<nom>.json : un prompt écrit par Claude ET accepté par OMNIS (personne d'autre n'écrit ici).
+   Le programme Chrome (tools/veo/omnis_veo.py), ou l'API Veo dans Omnis Diffusion, le fait et écrit
+   pont/veo/faites/<id>__<nom>.json { fichier } ou { erreur, code } ; le clip va dans pont/veo/clips/<id>/<nom>.mp4.
+   pont/veo/vivant.json : le programme Chrome dit qu'il tourne (toutes les minutes). */
+const veoCle = (id, nom) => { id = safeId(id); nom = safeId(nom); if (!id || !nom) throw new Error('identifiant invalide'); return { id, nom, f: `${id}__${nom}.json` }; };
+const lireBrut = f => { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } };
+function veoDemande(id, nom, prompt, mode) {
+  const k = veoCle(id, nom), f = path.join(sub(path.join('veo', 'demandes')), k.f), old = lireBrut(f);
+  const texte = String(prompt || '').trim().slice(0, 4000); if (texte.length < 10) throw new Error('prompt vide');
+  if (old && old.prompt === texte) return old;
+  /* prompt changé : l'ancien résultat ne vaut plus */
+  try { fs.unlinkSync(path.join(sub(path.join('veo', 'faites')), k.f)); } catch { }
+  const j = { schema: 'omnis-veo/1', id: k.id, nom: k.nom, prompt: texte, ratio: '9:16', mode: mode === 'api' ? 'api' : 'chrome', le: Math.floor(Date.now() / 1000) };
+  writeJson(f, j); return j;
+}
+function veoResultat(id, nom) { const k = veoCle(id, nom); return lireBrut(path.join(sub(path.join('veo', 'faites')), k.f)); }
+function veoFait(id, nom, o) { const k = veoCle(id, nom); writeJson(path.join(sub(path.join('veo', 'faites')), k.f), { ...o, id: k.id, nom: k.nom, le: Math.floor(Date.now() / 1000) }); }
+function veoClip(id, nom, data) {
+  const k = veoCle(id, nom), d = path.join(sub(path.join('veo', 'clips')), k.id); fs.mkdirSync(d, { recursive: true });
+  const f = path.join(d, k.nom + '.mp4'), tmp = f + '.tmp'; fs.writeFileSync(tmp, Buffer.from(data)); fs.renameSync(tmp, f); return f;
+}
+function veoVivant() { const j = lireBrut(path.join(sub('veo'), 'vivant.json')); return j && Number.isFinite(+j.le) ? j : null; }
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
 
 /* nouvelles propositions : prévient la fenêtre (le fichier est complet, il a été renommé d'un coup) */
-let watcher = null, watcher2 = null;
+let watcher = null, watcher2 = null, watcher3 = null;
 function watch(onNew) {
-  if (watcher) watcher.close(); if (watcher2) watcher2.close();
+  if (watcher) watcher.close(); if (watcher2) watcher2.close(); if (watcher3) watcher3.close();
   const P = sub('propositions'), A = sub('atelier'), seen = new Set(fs.readdirSync(P)), wait = new Map();
   watcher = fs.watch(P, (_ev, f) => { if (!f || !f.endsWith('.json') || seen.has(f)) return; setTimeout(() => { if (!fs.existsSync(path.join(P, f))) return; seen.add(f); onNew(f.slice(0, -5)); }, 800); });
   /* OMNIS a répondu dans l'atelier : c'est au tour de Claude (ou la vidéo est validée) */
@@ -80,6 +103,12 @@ function watch(onNew) {
     if (!f || !f.endsWith('.json')) return; clearTimeout(wait.get(f));
     wait.set(f, setTimeout(() => { const j = readJson(path.join(A, f)); if (j && (j.etat === 'claude' || j.etat === 'valide')) onNew(f.slice(0, -5)); }, 1500));
   });
+  /* un clip Veo est arrivé (ou a échoué) : l'atelier de la vidéo reprend sans attendre le prochain passage */
+  const F = sub(path.join('veo', 'faites'));
+  watcher3 = fs.watch(F, (_ev, f) => {
+    if (!f || !f.endsWith('.json') || !f.includes('__')) return; clearTimeout(wait.get('veo:' + f));
+    wait.set('veo:' + f, setTimeout(() => { const id = safeId(f.split('__')[0]); if (id && fs.existsSync(path.join(F, f))) onNew(id); }, 1500));
+  });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant };

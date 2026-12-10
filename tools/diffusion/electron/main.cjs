@@ -26,6 +26,7 @@ const TT = require('./tiktok.cjs');
 const PONT = require('./pont.cjs');
 const TOURNAGE = require('./tournage.cjs');
 const GEMINI = require('./gemini.cjs');
+const VEO = require('./veo.cjs');
 
 /* ---------- Gemini (Nano Banana) : clé chiffrée, budget du mois ---------- */
 const moisNow = () => new Date().toISOString().slice(0, 7);
@@ -47,6 +48,43 @@ function geminiEtat() {
   if (!g.on) return { ok: false, raison: 'images Gemini coupées dans les réglages' };
   if (g.budget - g.cout.usd <= GEMINI.PRIX_IMAGE) return { ok: false, raison: `budget Gemini du mois atteint (${g.budget} $)` };
   return { ok: true, parVideo: g.parVideo, reste: g.budget - g.cout.usd };
+}
+
+/* ---------- Veo : clips vidéo, par ton abonnement dans Chrome (tools/veo/omnis_veo.py) ou par l'API ---------- */
+function veoCfg() {
+  const v = readSet().veo || {}, c = v.cout && v.cout.mois === moisNow() ? v.cout : { mois: moisNow(), usd: 0, clips: 0 };
+  return { on: v.on !== false, mode: v.mode === 'api' ? 'api' : 'chrome', qualite: ['lite', 'fast', 'standard'].includes(v.qualite) ? v.qualite : 'fast',
+    budget: Number.isFinite(+v.budget) ? Math.max(0, Math.min(500, +v.budget)) : 10, parVideo: Math.max(1, Math.min(3, +v.parVideo || 1)),
+    attenteH: Math.max(1, Math.min(48, +v.attenteH || 6)), cout: c };
+}
+function veoEtat() {
+  const v = veoCfg();
+  if (!v.on) return { ok: false, raison: 'clips Veo coupés dans les réglages' };
+  if (v.mode === 'chrome') {
+    /* le programme Chrome écrit vivant.json toutes les minutes : sans lui depuis 15 min, on ne demande rien (la vidéo n'attend pas) */
+    const w = PONT.veoVivant(), age = w ? Date.now() / 1000 - w.le : Infinity;
+    if (age > 900) return { ok: false, raison: 'programme Veo (Chrome) pas lancé' };
+    if (w.connecte === false) return { ok: false, raison: 'Chrome du programme Veo pas connecté à Gemini' };
+    return { ok: true, mode: 'chrome', parVideo: v.parVideo, attenteH: v.attenteH, restantsJour: w.restants };
+  }
+  if (!geminiKey().key) return { ok: false, raison: 'pas de clé API Gemini (mode API)' };
+  const prix = VEO.PRIX_SECONDE[v.qualite] * VEO.DUREE;
+  if (v.budget - v.cout.usd < prix) return { ok: false, raison: `budget Veo du mois atteint (${v.budget} $)` };
+  return { ok: true, mode: 'api', parVideo: v.parVideo, attenteH: v.attenteH, reste: v.budget - v.cout.usd };
+}
+/* mode API : le clip est fait en tâche de fond, le résultat écrit dans le pont comme le ferait le programme Chrome */
+const veoJobs = new Set();
+function veoApi(d) {
+  const k = d.id + '__' + d.nom; if (veoJobs.has(k)) return; veoJobs.add(k);
+  (async () => {
+    try {
+      const e = veoEtat(); if (!e.ok || e.mode !== 'api') throw Object.assign(new Error(e.raison || 'mode Chrome'), { code: /budget/.test(e.raison || '') ? 'budget' : 'no_key' });
+      const v = veoCfg(), r = await VEO.clip({ key: geminiKey().key, prompt: d.prompt, qualite: v.qualite, budget: { max: v.budget, reste: e.reste } });
+      const s = readSet(); s.veo = s.veo || {}; const c = veoCfg().cout; c.usd += r.usd; c.clips++; s.veo.cout = c; writeSet(s);
+      PONT.veoFait(d.id, d.nom, { prompt: d.prompt, fichier: PONT.veoClip(d.id, d.nom, r.mp4), modele: r.modele, usd: r.usd, par: 'api' });
+    } catch (e) { PONT.veoFait(d.id, d.nom, { prompt: d.prompt, erreur: e.message, code: e.code || 'api', par: 'api' }); }
+    finally { veoJobs.delete(k); }
+  })();
 }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
@@ -175,8 +213,8 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })() }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini }) => {
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })(), veo: (() => { const v = veoCfg(), w = PONT.veoVivant(); return { ...v, vivant: w ? { le: w.le, connecte: w.connecte, restants: w.restants } : null }; })() }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini, veo }) => {
     const s = migrateYt(readSet());
     if (mo !== undefined && PRIX[mo]) s.modele = mo;
     if (tournage) { s.tournageApps = (tournage.apps || []).map(String).filter(Boolean).slice(0, 30); s.midiPort = String(tournage.midi || '').slice(0, 60); }
@@ -191,6 +229,15 @@ app.whenReady().then(() => {
       if (gemini.budget !== undefined && Number.isFinite(+gemini.budget)) s.gemini.budget = Math.max(0, Math.min(200, +gemini.budget));
       if (gemini.parVideo !== undefined) s.gemini.parVideo = Math.max(1, Math.min(8, +gemini.parVideo || 4));
       if (gemini.modele !== undefined) s.gemini.modele = /^[\w.-]{1,60}$/.test(gemini.modele) ? gemini.modele : 'auto';
+    }
+    if (veo) {
+      s.veo = s.veo || {};
+      if (veo.on !== undefined) s.veo.on = !!veo.on;
+      if (veo.mode !== undefined) s.veo.mode = veo.mode === 'api' ? 'api' : 'chrome';
+      if (veo.qualite !== undefined) s.veo.qualite = ['lite', 'fast', 'standard'].includes(veo.qualite) ? veo.qualite : 'fast';
+      if (veo.budget !== undefined && Number.isFinite(+veo.budget)) s.veo.budget = Math.max(0, Math.min(500, +veo.budget));
+      if (veo.parVideo !== undefined) s.veo.parVideo = Math.max(1, Math.min(3, +veo.parVideo || 1));
+      if (veo.attenteH !== undefined) s.veo.attenteH = Math.max(1, Math.min(48, +veo.attenteH || 6));
     }
     s.watch = watch; s.auto = !!auto;
     if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
@@ -247,6 +294,22 @@ app.whenReady().then(() => {
     const s = readSet(); s.gemini = s.gemini || {}; const c = geminiCfg().cout; c.usd += r.usd; c.images++; s.gemini.cout = c; writeSet(s);
     const fichier = PONT.image(id, nom, r.png, r.mime);
     return { fichier, modele: r.modele, usd: r.usd };
+  }));
+  /* Veo : appelé seulement par l'atelier, avec un prompt écrit par Claude et accepté par OMNIS */
+  ipcMain.handle('veoEtat', () => veoEtat());
+  ipcMain.handle('veoDemande', wrap(async ({ id, nom, prompt }) => {
+    const e = veoEtat(); if (!e.ok) throw Object.assign(new Error(e.raison), { code: /budget/.test(e.raison) ? 'budget' : 'no_key' });
+    const d = PONT.veoDemande(id, nom, prompt, e.mode);
+    if (e.mode === 'api' && !PONT.veoResultat(id, nom)) veoApi(d);
+    return { mode: e.mode };
+  }));
+  /* null : pas encore fait ; { fichier } ou { erreur, code } */
+  ipcMain.handle('veoResultat', wrap(async ({ id, nom, prompt }) => {
+    const r = PONT.veoResultat(id, nom);
+    if (r && (!prompt || r.prompt === undefined || r.prompt === String(prompt).trim().slice(0, 4000))) return r;
+    /* mode API et Omnis Diffusion relancé pendant le rendu : la demande est refaite */
+    if (!r && veoCfg().mode === 'api' && prompt) { const e = veoEtat(); if (e.ok) veoApi({ id, nom, prompt: String(prompt).trim().slice(0, 4000) }); }
+    return null;
   }));
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });

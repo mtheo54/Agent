@@ -370,7 +370,7 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
         if (aj["etat"] == "valide") ++valides;
         // Un point que je conteste, je m'en souviens : la prochaine fois, je l'écrirai mieux dès le départ ou je saurai pourquoi.
         for (std::size_t k = 0; k < t.points.size() && k < r.avis.size(); ++k)
-            if (r.avis[k].accord && t.points[k].gravite >= 2 && t.points[k].cible != "image")
+            if (r.avis[k].accord && t.points[k].gravite >= 2 && t.points[k].cible != "image" && t.points[k].cible != "video")
                 ctx.db.AddLesson("tiktok atelier", t.points[k].quoi, "Claude : " + t.points[k].pourquoi + " J'ai accepté : " + r.avis[k].pourquoi);
         WriteAtomic(e.path(), aj.dump(1));
         ++repondus;
