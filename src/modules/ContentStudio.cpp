@@ -8,6 +8,7 @@
 #include "modules/Bilan.hpp"
 #include "modules/ContentPlan.hpp"
 #include "modules/Lab.hpp"
+#include "modules/StudioReprise.hpp"
 #include "modules/VideoStudy.hpp"
 #include "network/WebSurf.hpp"
 
@@ -823,8 +824,16 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             a = e + 1;
         }
     }
-    std::string freeTopic = PopLine(ctx.dataDir / L"content_queue.txt");
-    const bool yours = !freeTopic.empty();
+    // La vidéo coupée à la séance d'avant (tu as touché au PC) : on la reprend là où elle en était.
+    const fs::path enCours = ctx.dataDir / L"studio_en_cours.json";
+    studio::Reprise rp = studio::Lire(enCours, now);
+    if (rp.ok) {
+        studio::Ecrire(enCours, rp);  // une reprise de plus (3 au plus)
+        log::Info("ContentStudio: reprise de la vidéo en cours ({}, reprise {}){}", rp.format, rp.reprises, rp.scriptBrut.empty() ? "" : ", script déjà écrit");
+    } else
+        studio::Effacer(enCours);
+    std::string freeTopic = rp.ok ? rp.sujetLibre : PopLine(ctx.dataDir / L"content_queue.txt");
+    const bool yours = rp.ok ? rp.source == "toi" : !freeTopic.empty();
     const fs::path trendFile = ctx.dataDir / L"tendances.json";
     nlohmann::json trends = ReadJson(trendFile);
     std::string freshTrend;
@@ -834,8 +843,13 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             break;
         }
     const bool publicAsk = !ReadAll(ctx.dataDir / L"demandes_public.txt").empty();
-    const IdeaCard* probe = yours ? nullptr : PickIdea(training, weights, used, rng(), sujetsW, ideesW);
-    if (!yours && !probe && !training.idees.empty()) {  // banque épuisée : nouveau tour
+    const auto ideeParId = [&](const std::string& id) -> const IdeaCard* {
+        for (const auto& i : training.idees)
+            if (i.id == id) return &i;
+        return nullptr;
+    };
+    const IdeaCard* probe = rp.ok ? ideeParId(rp.ideeId) : yours ? nullptr : PickIdea(training, weights, used, rng(), sujetsW, ideesW);
+    if (!rp.ok && !yours && !probe && !training.idees.empty()) {  // banque épuisée : nouveau tour
         used = RecycleUsed(training, fb);
         probe = PickIdea(training, weights, used, rng(), sujetsW, ideesW);
         log::Info("ContentStudio: banque d'idées épuisée, nouveau tour ({} idées récentes mises de côté)", used.size());
@@ -844,23 +858,41 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     std::map<std::string, int> suites;
     for (const auto& x : SplitSet(ctx.db.GetProfile("content.suites").value_or("")))
         if (const auto eq = x.rfind('='); eq != std::string::npos) suites[x.substr(0, eq)] = std::atoi(x.c_str() + eq + 1);
-    const Feedback* carton = lab.Empty() || yours ? nullptr : FindCarton(lab, mine, suites);
+    const Feedback* carton = nullptr;
+    if (rp.ok) {
+        for (const auto& f : mine)
+            if (!rp.cartonId.empty() && f.id == rp.cartonId) carton = &f;
+    } else if (!lab.Empty() && !yours)
+        carton = FindCarton(lab, mine, suites);
     const auto allowed = [&](const std::string& l, const std::string& a) {
         if (l != "source") return true;
         if (yours) return false;  // ta demande : pas d'expérience sur la source
         if (a == "suite") return carton != nullptr;
         return a == "demande" ? publicAsk : a == "tendance" ? !freshTrend.empty() : probe != nullptr;
     };
-    LabChoice choice = lab.Empty() ? LabChoice{} : ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed);
+    LabChoice choice;
+    if (rp.ok) {
+        for (const auto& [k, v] : rp.choix.items())
+            if (v.is_string()) choice[k] = v.get<std::string>();
+    } else if (!lab.Empty())
+        choice = ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed);
     // Une vidéo ratée à retenter (bilan à 12 h) passe une fois sur deux avant le reste (jamais avant ta demande).
     nlohmann::json aRefaire = ReadJson(ctx.dataDir / L"a_refaire.json");
     nlohmann::json refait;
-    if (!yours && aRefaire.is_array() && !aRefaire.empty() && (rng() % 2 == 0 || !probe)) {
+    if (rp.ok) {
+        refait = rp.refait;
+        if (!refait.is_null() && aRefaire.is_array())
+            for (std::size_t k = 0; k < aRefaire.size(); ++k)
+                if (aRefaire[k].value("id", std::string{}) == refait.value("id", std::string{})) {
+                    aRefaire.erase(aRefaire.begin() + static_cast<std::ptrdiff_t>(k));
+                    break;
+                }
+    } else if (!yours && aRefaire.is_array() && !aRefaire.empty() && (rng() % 2 == 0 || !probe)) {
         refait = aRefaire[0];
         aRefaire.erase(aRefaire.begin());
         choice.erase("source");  // ce n'est pas une expérience du labo sur la source
     }
-    const std::string source = yours ? "toi" : !refait.is_null() ? "refaire" : choice.contains("source") ? choice["source"] : "banque";
+    const std::string source = rp.ok ? rp.source : yours ? "toi" : !refait.is_null() ? "refaire" : choice.contains("source") ? choice["source"] : "banque";
     const IdeaCard* idea = nullptr;
     std::string format;
     if (source == "refaire") {
@@ -872,6 +904,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                                 "(ne refais pas la même vidéo)",
                                 carton->titre, carton->sujet, static_cast<long long>(carton->vues));
         format = carton->format;
+    } else if (rp.ok && (source == "demande" || source == "tendance")) {
+        // sujet déjà tiré à la séance d'avant (freeTopic)
     } else if (source == "demande") freeTopic = PopLine(ctx.dataDir / L"demandes_public.txt");
     else if (source == "tendance") {
         freeTopic = freshTrend;
@@ -886,25 +920,44 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         freeTopic = training.web[rng() % training.web.size()];
     }
     if (idea) format = idea->format;
+    if (rp.ok) format = rp.format;
     if (format.empty()) format = FormatForTopic(training, freeTopic, weights, rng());  // sujet libre : le format des idées voisines
     const FormatSpec* spec = training.Format(format);
-    if (!spec) return report;
+    if (!spec) {
+        studio::Effacer(enCours);
+        return report;
+    }
 
     // 4) Faits : vérifiés sur le web quand ils dépendent d'une version (jamais pour un troll ou une histoire).
     std::string research;
     const bool needsFacts = format != "troll" && format != "histoire" && format != "pov" && (!idea || idea->verif != "stable");
-    if (needsFacts && web && !stop.stop_requested()) {
+    if (rp.ok && !rp.recherche.empty()) research = rp.recherche;  // déjà vérifié à la séance d'avant
+    else if (needsFacts && web && !stop.stop_requested()) {
         const std::string q = idea ? idea->sujet + " " + idea->titre : source == "suite" && carton ? carton->sujet + " " + carton->titre : freeTopic;
         research = ctx.surf.Research(q, 2, ctx.pagesLeft);
         log::Info("ContentStudio: recherche « {} » -> {} caractères", q, research.size());
     }
     if (needsFacts && research.empty() && idea && idea->verif == "patch") {
         log::Info("ContentStudio: « {} » dépend du patch et rien n'a été vérifié : idée reportée", idea->titre);
+        if (!stop.stop_requested()) studio::Effacer(enCours);
         return report;  // pas de chiffre de patch inventé : on retentera avec le web
     }
 
     // 5) Script : écrit, contrôlé, réécrit (3 essais), le meilleur gardé. Durée visée : ce que le public regarde le mieux.
     const double target = lab.Empty() || !choice.contains("duree") ? TargetSeconds(*spec, fb) : LabTargetSeconds(choice, *spec);
+    // Point de reprise : idée, sujet, format, faits vérifiés et expérience du labo sont gardés.
+    rp.source = source;
+    rp.ideeId = idea ? idea->id : std::string{};
+    rp.sujetLibre = freeTopic;
+    rp.format = format;
+    rp.recherche = research;
+    rp.cartonId = carton ? carton->id : std::string{};
+    rp.choix = nlohmann::json::object();
+    for (const auto& [k, v] : choice) rp.choix[k] = v;
+    rp.refait = refait;
+    rp.cible = target;
+    if (!rp.debut) rp.debut = now;
+    studio::Ecrire(enCours, rp);
     const std::string system = ScriptSystem(training, *spec);
     const std::string prompt = ScriptPrompt(idea, freeTopic, research, CorrectionRules(fb), PerformanceNotes(fb) + BilanRegles(bridge), hooks.Sample(4, rng()),
                                             [&] {
@@ -925,7 +978,13 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     Script best;
     std::vector<std::string> bestProblems;
     std::string last;
-    for (int attempt = 0; attempt < 3 && !stop.stop_requested(); ++attempt) {
+    if (rp.ok && !rp.scriptBrut.empty())  // le meilleur script de la séance coupée : on repart de lui
+        if (Script s = ParseScript(rp.scriptBrut); !s.Empty()) {
+            best = std::move(s);
+            bestProblems = rp.problemes;
+            last = rp.scriptBrut;
+        }
+    for (int attempt = best.Empty() ? 0 : 1; attempt < 3 && !stop.stop_requested() && (best.Empty() || !bestProblems.empty()); ++attempt) {
         std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
         if (attempt > 0 && !last.empty()) {
             msgs.push_back({"assistant", last});
@@ -942,13 +1001,21 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             best = std::move(s);
             bestProblems = problems;
             last = *out;
+            rp.scriptBrut = last;  // point de reprise : le meilleur script jusqu'ici
+            rp.problemes = bestProblems;
+            studio::Ecrire(enCours, rp);
         }
         if (bestProblems.empty()) break;
     }
-    if (best.Empty()) return report;
+    if (best.Empty()) {
+        if (!stop.stop_requested()) studio::Effacer(enCours);
+        return report;
+    }
+    if (stop.stop_requested()) return report;  // coupé : reprise à la prochaine séance
     for (const auto& p : bestProblems)
         if (p.rfind("Ligne rouge", 0) == 0) {
             log::Info("ContentStudio: script abandonné : {}", p);
+            studio::Effacer(enCours);
             return report;
         }
 
@@ -986,6 +1053,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     }
     if (!refait.is_null()) j["refait"] = refait.value("id", std::string{});
     if (!WriteAtomic(props / (id + ".json"), j.dump(1))) return report;
+    studio::Effacer(enCours);  // la vidéo est partie chez Omnis Diffusion
     if (!refait.is_null()) {
         // La nouvelle version et l'originale ne seront plus retentées.
         auto rf = SplitSet(ctx.db.GetProfile("content.refaits").value_or(""));
