@@ -207,6 +207,14 @@ Un clip par vidéo par défaut (3 au plus). Un clip qui n'arrive pas en 6 h : la
 
 **« ✦ Prompt Gemini »** (en haut du monteur) : pour tes propres générations. Tu décris ton idée en français, tu choisis image ou clip, le style (ou « libre » : Claude en invente un pour l'idée) et la durée, et Claude écrit le prompt complet. Le contrôle le vérifie (une réécriture au besoin), Claude explique les choix qu'il a faits là où tu n'avais rien précisé, et tu le copies dans Gemini. Test : `node test/promptpage.test.cjs`.
 
+## Mode autonome : OMNIS se juge lui-même
+
+Une proposition marquée `autonome` (OMNIS réglé avec `contentJuge` = `omnis`, par défaut) a déjà été jugée par le juge
+d'OMNIS : Omnis Diffusion ne l'envoie pas à Claude. Il monte la vidéo (voix, textes, personnage, bruitages ; pas d'images
+Nano Banana ni de plan de tournage, que Claude écrivait) et envoie ses mesures au juge d'OMNIS dans l'atelier. Celui-ci
+valide ou change les réglages de montage, et la vidéo est remontée. Tes validations restent. Test :
+`node test/autonome.test.cjs <atelierstep>`.
+
 ## Arborescence d'OMNIS : Claude comble les trous
 
 Quand l'arbre vidéo d'OMNIS n'a pas de règle pour une situation, il dépose un trou dans `OMNIS\arbre\trous`.

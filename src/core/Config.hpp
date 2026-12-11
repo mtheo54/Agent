@@ -121,6 +121,9 @@ struct CompanionConfig {
     bool contentStudio = true;
     int contentPerDay = 2;               // propositions par 24 h (1 à 6)
     std::string contentVoice = "auto";   // "omnis", "moi" (prises « prends ma voix »), "auto" (ta voix pour les tutos et les techs)
+    // Qui juge ses vidéos : "omnis" (son propre juge, qui apprend de ses chiffres et des autres comptes ; Claude n'est
+    // plus appelé pour juger) ou "claude" (l'atelier avec Claude, comme avant).
+    std::string contentJuge = "omnis";
     bool contentWeb = true;              // recherche web en lecture seule pour ses idées, sans attendre « surfe cette nuit »
     std::string contentBridge;           // dossier du pont ; vide = Vidéos\Omnis Diffusion\OMNIS
     std::string diffusionExe;            // Omnis Diffusion.exe pour le bouton du lanceur ; vide = cherché tout seul

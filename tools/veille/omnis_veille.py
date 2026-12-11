@@ -31,6 +31,7 @@ import argparse
 import base64
 import datetime as dt
 import io
+import hashlib
 import json
 import os
 import random
@@ -272,6 +273,13 @@ def resume(videos: list[dict]) -> dict:
         'sujets_chauds': [t for t, k in sorted(freq.items(), key=lambda x: -x[1]) if k >= 3][:12],
         'accroches': [{'texte': (x.get('ecoute') or {}).get('accroche_dite') or x.get('legende', '')[:120], 'perf': perf(x), 'source': x.get('source')}
                       for x in top[:15] if (x.get('ecoute') or {}).get('accroche_dite') or x.get('legende')],
+        # Pour le juge d'OMNIS : chaque vidéo mesurée, avec son rang parmi les vidéos vues (1 = la meilleure). Le rang,
+        # pas les vues : un gros compte et un petit ne se comparent pas en vues brutes.
+        'exemples': [{'cle': hashlib.sha1(str(x.get('url', '')).encode()).hexdigest()[:16],
+                      'accroche': ((x.get('ecoute') or {}).get('accroche_dite') or '')[:160],
+                      'duree': x.get('duree'), 'plan_moyen': (x.get('montage') or {}).get('plan_moyen'),
+                      'rang': round(1 - i / max(1, n - 1), 3) if n > 1 else None}
+                     for i, x in enumerate(vs) if (i < 40 or i >= n - 40) and x.get('url')] if n >= 5 else [],
         'son': {'capte': sum(1 for v in videos if (v.get('ecoute') or {}).get('son_capte')), 'transcrit': sum(1 for v in videos if (v.get('ecoute') or {}).get('transcription'))},
     }
     lecons = []

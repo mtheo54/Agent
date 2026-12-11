@@ -590,6 +590,10 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       if (!r) return attendre();
       if (r === 'non' || r === 'sans') return toiNon(p, at, 'script');
     }
+    /* mode autonome : la vidéo a déjà été jugée par le juge d'OMNIS (src/core/Juge.hpp) ; Claude n'est plus appelé.
+       Sans Claude, pas d'images Nano Banana ni de plan de tournage (ce sont des prompts que Claude écrit) : montage avec la voix,
+       les textes, le personnage et les bruitages ; OMNIS juge le montage lui-même (rythme, sous-titres) et le retouche. */
+    const auto = !!(p.autonome && p.juge && p.juge.par === 'omnis');
     let voice = null;
     /* la voix déjà importée est reprise : la réimporter à chaque passage (toutes les heures) faisait grossir la mémoire sans fin */
     voice = await voixDe(item);
@@ -599,6 +603,10 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
     if (toursJuges >= AT.toursMax) { await abandon(p, at, `pas d'accord entre Claude et OMNIS après ${toursJuges} tours`); return 'abandon'; }
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
     try {
+      if (at.etape === 'script' && auto) {
+        at.etape = 'montage'; at.scriptOk = { version: p.version, notes: { juge: p.juge.note }, par: 'omnis' };
+        msg(`Script d'OMNIS jugé par OMNIS lui-même : ${p.juge.note}/10 (${p.juge.verdict}).`);
+      }
       if (at.etape === 'script') {
         msg(`Claude juge le script d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
         const j = await juge(p, 'script', at, !!voice);
@@ -606,19 +614,27 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
         if (!j.parfait) { await tour(p, at, 'script', j); msg(`Script d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`); return 'tour'; }
         at.etape = 'images'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
       }
+      if (at.etape === 'images' && auto) at.etape = 'montage';
       if (at.etape === 'images') { const r = await etapeImages(p, at); if (r === 'validation') return attendre(); if (r) return r; await saveAt(p.id, at); }
       /* en attente du tournage : le script validé est gardé, pour ne pas le refaire juger (et payer) à chaque passage */
       /* sauvé une seule fois (quand le script vient d'être validé) : réécrire l'atelier à chaque passage relançait un passage (le pont le voit) */
-      if (await tournageAttend(p)) { if (at.etape === 'montage' && etape0 === 'script') await saveAt(p.id, at); return 'tournage'; }
+      if (!auto && await tournageAttend(p)) { if (at.etape === 'montage' && etape0 === 'script') await saveAt(p.id, at); return 'tournage'; }
       if (!at.tours.some(t => t.etape === 'montage' || t.etape === 'final')) {
         const nV = Object.values(at.imagesFaites || {}).filter(x => x.fichier).length + Object.values(at.clipsFaits || {}).filter(x => x.fichier).length;
         const r = feu(p, 'montage', { visuels: nV, tournage: (tgDe(p.id) || {}).etat === 'fait' });
         if (!r) return attendre();
         if (r === 'non' || r === 'sans') return toiNon(p, at, 'montage');
       }
-      msg(`Claude juge le montage d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
+      msg(auto ? `OMNIS juge son montage : « ${p.titre} » (tour ${at.tours.length + 1})…` : `Claude juge le montage d'OMNIS : « ${p.titre} » (tour ${at.tours.length + 1})…`);
       const { d } = await render(p, at, voice, true);
       if (d.planche && NAT.pontPlanche) await NAT.pontPlanche({ id: p.id, data: d.planche });  /* pour qu'OMNIS voie son montage */
+      if (auto) {
+        /* le montage part chez OMNIS avec ses mesures ; son juge valide, ou retouche les réglages (p.montage) et on remonte */
+        await tour(p, at, 'final', { notes: { juge: p.juge.note }, avis: 'Montage soumis au juge d\'OMNIS.', points: [], verdict: 'parfait', compris: '', lecon: '', titre_youtube: p.titre },
+          { montage: { duree: Math.round(d.T * 10) / 10, images: d.snaps.map(x => x.t), plan_moyen: d.style.coupe, mots: d.style.mots }, juge: 'omnis' });
+        msg(`Montage de « ${p.titre} » envoyé au juge d'OMNIS.`);
+        return 'tour';
+      }
       const j = await juge(p, 'montage', at, !!voice, d);
       if (j.verdict === 'refuse') { await abandon(p, at, j.raison || j.avis, j); return 'abandon'; }
       /* Claude n'a plus rien à redire : c'est OMNIS qui regarde le montage final et décide */
@@ -685,7 +701,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
       setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleOf(p), labo: !!p.cible });
       at.etat = 'publie'; await saveAt(p.id, at);
-      NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » validée par OMNIS et Claude en ${at.tours.length} tour${at.tours.length > 1 ? 's' : ''} (${Object.entries(notes).map(([k, x]) => `${k} ${x}`).join(', ')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
+      NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » validée par ${p.autonome && p.juge && p.juge.par === 'omnis' ? 'le juge d\'OMNIS' : 'OMNIS et Claude'} en ${at.tours.length} tour${at.tours.length > 1 ? 's' : ''} (${Object.entries(notes).map(([k, x]) => `${k} ${x}`).join(', ')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
       return 'publie';
     } catch (e) {
       OD().setSlot(slot.id, { st: 'todo', err: 'OMNIS : ' + (e.message || e), prop: null, t: 'Une vidéo d\'OMNIS' }); throw e;

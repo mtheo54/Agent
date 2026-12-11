@@ -101,6 +101,7 @@ CompanionConfig LoadConfig(const std::filesystem::path& jsonFile) {
         cfg.contentPerDay = std::clamp(j.value("contentPerDay", cfg.contentPerDay), 1, 6);
         cfg.contentVoice = j.value("contentVoice", cfg.contentVoice);
         if (cfg.contentVoice != "omnis" && cfg.contentVoice != "moi") cfg.contentVoice = "auto";
+        cfg.contentJuge = j.value("contentJuge", cfg.contentJuge) == "claude" ? "claude" : "omnis";
         cfg.contentWeb = j.value("contentWeb", cfg.contentWeb);
         cfg.contentBridge = j.value("contentBridge", cfg.contentBridge);
         cfg.diffusionExe = j.value("diffusionExe", cfg.diffusionExe);

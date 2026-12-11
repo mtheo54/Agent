@@ -2,6 +2,8 @@
 
 #include "audio/NeuralVoice.hpp"
 #include "core/ArbreVivant.hpp"
+#include "core/Juge.hpp"
+#include "modules/JugeAtelier.hpp"
 #include "core/LocalBrain.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
@@ -32,6 +34,7 @@ namespace fs = std::filesystem;
 
 void ApprendreDansArbre(const ContentSessionContext& ctx, const fs::path& bridge, const std::string& defaut, const std::string& texte,
                         const std::string& source, long long now);
+void JugeVeille(const ContentSessionContext& ctx, const fs::path& bridge, const nlohmann::json& resume, long long now);
 
 long long Now() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -295,6 +298,77 @@ Script ScriptFromProp(const nlohmann::json& prop) {
     return s;
 }
 
+// --- Le juge d'OMNIS (src/core/Juge.hpp) : il note ses vidéos lui-même et apprend de ses chiffres et des autres. ---
+nlohmann::json LireJuge(const ContentSessionContext& ctx) { return ReadJson(ctx.dataDir / L"juge.json"); }
+void GarderJuge(const ContentSessionContext& ctx, const nlohmann::json& m) { WriteAtomic(ctx.dataDir / L"juge.json", m.dump(1)); }
+
+JugeVideo JugeDeScript(const Script& s, const std::string& format, const std::string& sujet, double cible, double duree) {
+    JugeVideo v;
+    v.format = format;
+    v.sujet = sujet;
+    v.titre = s.titre;
+    v.accroche = s.accroche;
+    v.cible = cible;
+    double t = 0;
+    for (const auto& l : s.lignes) {  // temps estimés si la voix n'est pas encore enregistrée
+        const double d = content_detail::Words(l.voix) / kWordsPerSecond + 0.25;
+        v.lignes.push_back({l.voix, l.ecran, l.t1 > 0 ? l.t0 : t, l.t1 > 0 ? l.t1 : t + d});
+        t += d;
+    }
+    v.duree = duree > 0 ? duree : t;
+    return v;
+}
+
+JugeContexte ContexteJuge(const ContentSessionContext& ctx, const fs::path& bridge, const std::vector<Feedback>& mine, const nlohmann::json& m) {
+    JugeContexte cx;
+    std::vector<const Feedback*> recents;
+    for (const auto& f : mine) recents.push_back(&f);
+    std::ranges::sort(recents, [](const Feedback* a, const Feedback* b) { return a->publieLe > b->publieLe; });
+    for (std::size_t i = 0; i < recents.size() && i < 10; ++i) cx.recents.push_back(recents[i]->sujet + " " + recents[i]->titre);
+    for (const auto& x : ReadJson(ctx.dataDir / L"tendances.json").value("sujets", nlohmann::json::array())) cx.sujetsChauds.push_back(x.value("sujet", std::string{}));
+    const nlohmann::json bil = ReadJson(bridge / L"bilans.json");
+    std::map<std::string, std::pair<double, int>> fm;
+    for (const auto& f : mine)
+        if (bil.is_object() && bil.contains(f.id) && bil[f.id].contains("a12h")) {
+            const std::string v = bil[f.id]["a12h"].value("verdict", std::string{});
+            if (v.empty()) continue;
+            auto& [s, n] = fm[f.format];
+            s += v == "bonne" ? 1 : v == "moyenne" ? 0.5 : 0, ++n;
+        }
+    for (const auto& [k, sn] : fm)
+        if (sn.second >= 3) cx.formats[k] = sn.first / sn.second;
+    cx.planCible = m.is_object() ? m.value("plan_cible", 2.4) : 2.4;
+    return cx;
+}
+
+// Bilan à 12 h : le juge compare sa prédiction au vrai verdict, apprend, et range ses découvertes dans le skill tree.
+std::string JugeBilan12(const ContentSessionContext& ctx, const fs::path& bridge, const std::string& id, const std::string& verdict, long long now) {
+    nlohmann::json m = LireJuge(ctx);
+    const JugeBilan b = JugeResultat(m, id, verdict);
+    if (!b.connu) return {};
+    GarderJuge(ctx, m);
+    for (const auto& [noeud, l] : b.lecons) ApprendreDansArbre(ctx, bridge, noeud, l, "juge", now);
+    return b.texte;
+}
+
+void JugeVeille(const ContentSessionContext& ctx, const fs::path& bridge, const nlohmann::json& resume, long long now) {
+    if (!resume.is_object() || !resume.contains("exemples") || !resume["exemples"].is_array()) return;
+    std::vector<JugeExemple> xs;
+    for (const auto& e : resume["exemples"]) {
+        if (!e.is_object()) continue;
+        JugeExemple x{e.value("cle", std::string{}), e.value("accroche", std::string{}), e.value("duree", -1.0), e.value("plan_moyen", -1.0), e.value("rang", -1.0)};
+        if (!CrossesLine(x.accroche, {}).empty()) x.accroche.clear();  // vient d'inconnus : rien qui franchit une ligne rouge
+        xs.push_back(std::move(x));
+    }
+    nlohmann::json m = LireJuge(ctx);
+    int appris = 0;
+    const auto lecons = JugeApprendreAutres(m, xs, appris);
+    if (!appris) return;
+    GarderJuge(ctx, m);
+    for (const auto& [noeud, l] : lecons) ApprendreDansArbre(ctx, bridge, noeud, l, "juge (autres comptes)", now);
+    log::Info("ContentStudio: mon juge a appris de {} vidéo(s) d'autres comptes (rythme visé {} s par plan)", appris, m.value("plan_cible", 2.4));
+}
+
 // L'atelier : je relis le jugement de Claude sur mes vidéos en cours, point par point, j'applique ce que j'accepte
 // (nouvelle version, voix refaite si les mots changent) et je rends la main. Au dernier tour, je regarde le montage
 // final et c'est moi qui dis s'il sort.
@@ -317,6 +391,18 @@ std::string RunAtelier(ContentSessionContext& ctx, const fs::path& bridge, std::
         std::string avant;
         if (aj["tours"].size() >= 2) avant = aj["tours"][aj["tours"].size() - 2].value("omnis", nlohmann::json::object()).value("objections", std::string{});
 
+        // Mode autonome : c'est mon juge qui regarde le montage (rythme, sous-titres), pas Claude, et sans modèle de langage.
+        if (AtelierPourJuge(aj)) {
+            nlohmann::json m = LireJuge(ctx);
+            JugeAvis av;
+            if (AtelierJugeAutonome(aj, prop, m, Now(), &av) && !WriteAtomic(pf, prop.dump(1))) continue;
+            WriteAtomic(e.path(), aj.dump(1));
+            ++repondus;
+            const bool ok = aj.value("etat", std::string{}) == "valide";
+            if (ok) ++valides;
+            log::Info("ContentStudio: atelier {} : mon juge {} le montage ({}/10)", a.id, ok ? "valide" : "retouche", av.note);
+            continue;
+        }
         // Le montage, je le regarde vraiment si j'ai des yeux (module de vision) : la planche des images clés.
         std::vector<unsigned char> rgb;
         int w = 0, h = 0;
@@ -422,6 +508,7 @@ VeilleResume ReadVeille(ContentSessionContext& ctx, const fs::path& bridge, cons
                 ctx.db.AddLesson("tiktok veille", "ce qui marche sur TikTok", l);
                 ApprendreDansArbre(ctx, bridge, "idee", l, "veille", now);
             }
+            JugeVeille(ctx, bridge, ReadJson(dir / L"resume.json"), now);  // les vidéos des autres comptes entraînent mon juge
             int n = 0;
             for (const auto& s : v.sujetsChauds) {
                 bool dup = false;
@@ -663,6 +750,7 @@ std::string RunBilans(ContentSessionContext& ctx, const fs::path& bridge, const 
                                         : c == "diffusion" ? "publication" : "analyse";
                 if (b.verdict == "mauvaise" && !b.regle.empty()) ApprendreDansArbre(ctx, bridge, noeud, b.regle, "bilan 12 h", now);
                 dire(NoterDansArbre(ctx, bridge, f.id, b.verdict, now));
+                dire(JugeBilan12(ctx, bridge, f.id, b.verdict, now));
             }
             std::string suite;
             if (b.verdict == "mauvaise") {
@@ -1112,6 +1200,11 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     ArbreFaits faitsSeance = FaitsSeance(mine, bridge, format, source, pending, static_cast<int>(made.size()), now);
     if (!lab.Empty())  // ce que le labo a prouvé sur MA chaîne devient un fait que l'arbre lit (labo_accroche = chiffre…)
         for (const auto& d : Discoveries(lab, belief)) faitsSeance["labo_" + d.lever + (d.aEviter ? "_eviter" : "")] = d.arm;
+    const bool jugeOmnis = ctx.cfg.contentJuge != "claude";
+    nlohmann::json jugeMem = LireJuge(ctx);
+    JugeMemoireComplete(jugeMem);
+    const JugeContexte cxJuge = ContexteJuge(ctx, bridge, mine, jugeMem);
+    const std::string sujetJuge = idea ? idea->sujet : freeTopic;
     std::string system = ScriptSystem(training, *spec);
     if (!arbre.Empty()) {
         const ArbreParcours avant = Parcourir(arbre, faitsSeance);
@@ -1156,6 +1249,13 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         Script s = ParseScript(*out);
         if (s.Empty()) continue;
         auto problems = CheckScript(s, *spec, target);
+        if (jugeOmnis) {
+            // Mon juge relit le script : ses corrections les plus coûteuses repartent avec la réécriture.
+            const JugeAvis av = Juger(JugeDeScript(s, format, sujetJuge, target, 0), cxJuge, jugeMem);
+            if (av.p < 0.62)
+                for (std::size_t k = 0; k < av.corrections.size() && k < 3; ++k)
+                    problems.push_back(std::format("Mon juge ({:.1f}/10) : {}", av.note, av.corrections[k]));
+        }
         log::Info("ContentStudio: essai {} -> {} problème(s)", attempt + 1, problems.size());
         if (best.Empty() || problems.size() < bestProblems.size()) {
             best = std::move(s);
@@ -1179,6 +1279,21 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             return report;
         }
 
+    // 5b) Mon juge décide seul : sous son seuil, la vidéo ne part pas (l'idée est marquée faite, pour ne pas y revenir en boucle).
+    if (jugeOmnis) {
+        const JugeAvis av = Juger(JugeDeScript(best, format, sujetJuge, target, 0), cxJuge, jugeMem);
+        if (av.p < JugeSeuil(jugeMem)) {
+            log::Info("ContentStudio: mon juge rejette « {} » ({}/10) : {}", best.titre, av.note, av.raisonnement);
+            report += (report.empty() ? "" : " ") + std::format("J'ai jeté « {} » : mon juge lui donnait {:.1f}/10.", best.titre, av.note);
+            if (idea) {
+                used.insert(idea->id);
+                ctx.db.SetProfile("content.used", JoinSet(used));
+            }
+            studio::Effacer(enCours);
+            return report;
+        }
+    }
+
     // 6) Voix-off.
     const std::string id = ProposalId(now, format, static_cast<std::uint32_t>(rng()));
     ProposalInfo info;
@@ -1200,6 +1315,14 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // 7) Proposition (les problèmes restants voyagent avec : Claude sait quoi regarder en premier).
     nlohmann::json j = ProposalJson(info, best);
     j["aVerifier"] = bestProblems;
+    if (jugeOmnis) {
+        // Mon avis, avec la vraie durée de ma voix : il voyage avec la vidéo, et Omnis Diffusion ne demande plus à Claude.
+        const JugeAvis av = Juger(JugeDeScript(best, format, sujetJuge, target, info.duree), cxJuge, jugeMem);
+        j["juge"] = JugeAvisJson(av);
+        j["autonome"] = true;
+        JugeNoterPrediction(jugeMem, id, av, now);
+        GarderJuge(ctx, jugeMem);
+    }
     if (!choice.empty()) {
         // L'expérience voyage avec la vidéo : Omnis Diffusion applique sa part (les leviers « diffusion » du JSON :
         // heure, légende, hashtags, ouverture, bruitages…) et la recopie dans le retour, pour que je sache quoi a donné quoi.
@@ -1220,7 +1343,21 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         if (!info.voix.empty()) f["voix"] = info.voix;
         const ArbreParcours apres = Parcourir(arbre, f);
         j["arbre"] = ParcoursJson(apres);
-        DeposerTrous(bridge, apres, now);
+        ArbreParcours reste = apres;
+        if (jugeOmnis && !apres.trous.empty()) {
+            // Autonome : je comble mes trous moi-même, par analogie ; mes vidéos diront si j'ai eu raison.
+            ArbreSession s2 = ChargerArbre(ctx);
+            reste.trous.clear();
+            int combles = 0;
+            for (const auto& t : apres.trous)
+                if (ArbreCombler(s2.a, s2.m, t, now).empty()) ++combles;
+                else reste.trous.push_back(t);
+            if (combles) {
+                GarderArbre(s2, bridge);
+                report += (report.empty() ? "" : " ") + std::format("J'ai complété seul mon arbre vidéo ({} règle{} à l'essai).", combles, combles > 1 ? "s" : "");
+            }
+        }
+        DeposerTrous(bridge, reste, now);  // ce que je n'ai pas su combler seul reste visible (Claude peut aider s'il est réglé)
     }
     if (!WriteAtomic(props / (id + ".json"), j.dump(1))) return report;
     studio::Effacer(enCours);  // la vidéo est partie chez Omnis Diffusion

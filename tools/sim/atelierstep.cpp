@@ -2,8 +2,9 @@
 // répond avec une réponse écrite à l'avance, applique comme OMNIS (Atelier.hpp) et réécrit les deux fichiers.
 // Sert à tester le protocole de bout en bout avec Omnis Diffusion (même format de fichiers des deux côtés).
 // Usage : atelierstep <pont> <id> <mode>   mode : tout (accepte tout, valide), conteste (refuse le 1er point,
-//         objection), rien (aucune réponse : ne fait rien)
-#include "modules/Atelier.hpp"
+//         objection), rien (aucune réponse : ne fait rien), juge (mode autonome : le juge d'OMNIS décide du montage ;
+//         sa mémoire est lue dans <pont>/juge.json si elle existe)
+#include "modules/JugeAtelier.hpp"
 
 #include <cstdio>
 #include <ctime>
@@ -35,6 +36,18 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (mode == "rien") return 0;
+    if (mode == "juge") {
+        if (!AtelierPourJuge(aj)) {
+            std::printf("pas un montage pour le juge\n");
+            return 3;
+        }
+        nlohmann::json m = fs::exists(pont / "juge.json") ? nlohmann::json::parse(Read(pont / "juge.json")) : nlohmann::json::object();
+        JugeAvis av;
+        if (AtelierJugeAutonome(aj, prop, m, static_cast<long long>(std::time(nullptr)), &av)) Write(fp, prop.dump(1));
+        Write(fa, aj.dump(1));
+        std::printf("OMNIS (juge) : montage %.1f/10, %s, version %d\n", av.note, aj.value("etat", std::string{}).c_str(), prop.value("version", 1));
+        return 0;
+    }
     const AtelierTour& t = *a.Dernier();
     nlohmann::json rep = {{"avis", nlohmann::json::array()}, {"objections", ""}, {"valide", true}};
     for (std::size_t k = 0; k < t.points.size(); ++k)

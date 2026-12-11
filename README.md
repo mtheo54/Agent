@@ -390,6 +390,43 @@ Le mode d'emploi, le format et un prompt pour Gemini sont dans `assets/arbre/LIS
 
 Tests : `tools/sim/arbretest.cpp`, et `tools/diffusion/test/arbre.test.cjs` avec `ARBRETEST=<binaire>`.
 
+## Son juge : il décide seul si une vidéo est bonne
+
+`src/core/Juge.hpp` note chaque vidéo sans demander à Claude ni à personne. Il ne fait aucun appel à un modèle de langage.
+
+**Ce qu'il mesure.** Il prend 15 critères, chacun rattaché à une compétence du skill tree :
+
+- l'accroche : courte, avec un angle, écrite à l'écran, sans « salut » ;
+- la relance vers 6-8 s, la durée par rapport à la cible, le débit de voix, les textes d'écran courts ;
+- la fin qui relance, le concret, l'absence de remplissage ;
+- la nouveauté par rapport à ses vidéos récentes, la tendance ;
+- le rythme du montage, et ce que le format donne sur sa chaîne.
+
+**Ce qu'il donne.** Il combine ces critères avec des poids et rend :
+
+- une note sur 10 et un verdict (bonne, moyenne, mauvaise) ;
+- son raisonnement (ce qui pèse pour et contre) ;
+- les corrections à faire, et pour le montage les réglages à changer.
+
+**Comment il évolue.**
+
+- **Ses chiffres** : à chaque bilan à 12 h, il compare son pronostic au vrai verdict et corrige ses poids. Il dit aussi « je l'avais vue moyenne, elle a été bonne ».
+- **Les autres comptes** : la veille rapporte les meilleures et les moins bonnes vidéos vues. Elles l'entraînent aussi, en moins fort, et le rythme des meilleures déplace son repère de montage.
+- **Sa propre justesse** : il suit ses pronostics. S'il se trompe souvent, il devient moins sévère.
+- **Le skill tree** : quand un critère compte beaucoup plus (ou moins) que prévu sur SA chaîne, il le range dans la compétence concernée.
+
+**Ce qu'il fait d'un mauvais avis.** Ses corrections repartent dans la réécriture du script. Sous son seuil, la vidéo n'est pas proposée.
+
+**En mode autonome** (`contentJuge` = `omnis`), Omnis Diffusion ne demande plus rien à Claude. Il monte la vidéo et envoie ses mesures (durée des plans, mots par sous-titre). Le juge d'OMNIS valide, ou retouche les réglages et fait remonter la vidéo (2 retouches au plus). Ce qui part sans Claude :
+
+- les images Nano Banana ;
+- les plans de tournage ;
+- la vérification des faits par Claude (OMNIS vérifie déjà les siens sur le web).
+
+Tes validations avant chaque grande étape restent.
+
+Tests : `tools/sim/jugetest.cpp` (monde simulé où ce qui compte n'est pas ce qu'il croit au départ) et `tools/diffusion/test/autonome.test.cjs` (de bout en bout, zéro appel à Claude).
+
 ## Mode expert : niveau pro par domaine
 
 - **Grand cerveau local** : Qwen3.6 35B-A3B (Apache 2.0, unsloth UD-Q4_K_M, 22 Go + 0,9 Go de vision), téléchargé à la demande (« mode expert ») ou proposé une fois après une question de métier. MoE à 256 experts dont 8 actifs : 3 milliards de paramètres calculés par mot. Les experts des premières couches restent en RAM (comme `--n-cpu-moe` de llama.cpp), la carte garde l'attention et les dernières couches, toujours dans la moitié de la VRAM. Sur 16 Go de VRAM + 32 Go de RAM : ~17 Go d'experts en RAM. Il faut 32 Go de RAM ; jamais en jeu ; retour au cerveau normal après 15 min sans question de pro ou sur « mode normal ».
@@ -798,6 +835,7 @@ Réglages dans `companion.json` :
 - `contentStudio` (true) ;
 - `contentPerDay` (2, de 1 à 6) ;
 - `contentVoice` : `auto` (ta voix pour les tutos et les techs, la sienne pour le reste), `omnis` ou `moi` ;
+- `contentJuge` : `omnis` (par défaut : son propre juge décide, sans Claude) ou `claude` (l'atelier avec Claude, comme avant) ;
 - `contentWeb` (true) : vérification des faits sur le web ;
 - `contentBridge` : dossier du pont, si ce n'est pas le dossier par défaut.
 

@@ -246,6 +246,43 @@ inline int ArbreImporter(Arbre& a, nlohmann::json& m, const nlohmann::json& doc,
     return gardes;
 }
 
+// OMNIS comble seul un trou, par analogie : il reprend la décision de la règle du nœud qui ressemble le plus à la
+// situation (celle qui parle des mêmes faits), sous une condition qui décrit exactement cette situation. La règle part
+// « à l'essai » : ses vidéos la confirment ou la mettent en doute (ArbreAdapter). Renvoie "" si comblé, sinon la raison.
+inline std::string ArbreCombler(Arbre& a, nlohmann::json& m, const ArbreTrou& t, long long now) {
+    ArbreMemoireComplete(m);
+    ArbreNoeud* n = a.Noeud(t.noeud);
+    if (!n) return "nœud inconnu";
+    std::string si;
+    for (const auto& [k, v] : t.faits) {
+        double x = 0;
+        if (v == "(inconnu)") si += (si.empty() ? "" : " et ") + std::string("pas ") + k;
+        else if (!arbre_detail::Number(v, x) && v.find(' ') == std::string::npos && v.size() <= 30) si += (si.empty() ? "" : " et ") + k + " = " + v;
+    }
+    if (si.empty()) return "situation trop chiffrée pour une règle par analogie";
+    const ArbreRegle* proche = nullptr;
+    int meilleur = -1;
+    for (const auto& r : n->regles) {
+        if (r.doute || r.alors.empty()) continue;
+        int score = 0;
+        for (const auto& [k, v] : t.faits) score += r.si.find(k) != std::string::npos;
+        if (!r.si.empty()) score += 1;  // une règle précise vaut mieux que la règle « par défaut » qui a raté
+        if (score > meilleur) meilleur = score, proche = &r;
+    }
+    if (!proche) return "aucune règle à imiter dans ce nœud";
+    ArbreRegle r;
+    r.si = si;
+    r.alors = "(à l'essai, par analogie) " + proche->alors;
+    if (r.alors.size() > 400) r.alors.resize(400);
+    r.pose = proche->pose;
+    r.aller = proche->aller;
+    r.par = "omnis";
+    if (const std::string pb = VerifierGreffe(a, t.noeud, r); !pb.empty()) return pb;
+    m["greffes"].push_back({{"noeud", t.noeud}, {"regle", RegleJson(r)}, {"par", "omnis"}, {"le", now}});
+    n->regles.insert(n->regles.begin(), r);
+    return {};
+}
+
 // Le savoir utile pour un parcours : celui des nœuds visités et des compétences qui servent à ces nœuds ;
 // ce qui a été appris sur le tas passe en premier (c'est ce qui est propre à SA chaîne).
 inline std::string ArbreSavoirDuParcours(const Arbre& a, const ArbreParcours& p, const std::vector<std::string>& noeuds, std::size_t maxChars) {

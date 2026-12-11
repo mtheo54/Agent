@@ -257,6 +257,22 @@ int main(int argc, char** argv) {
     for (const auto& e : Parcourir(t6, {{"format", "pov"}, {"duree", "12"}, {"nb_lignes", "3"}}).etapes) greffeGemini |= e.par == "gemini";
     CHECK(greffeGemini);
 
+    // OMNIS comble seul un trou, par analogie, puis le trou disparaît
+    Arbre t7 = LoadArbreDossier(dossier);
+    nlohmann::json m7 = ArbreMemoireVide();
+    const ArbreFaits fu{{"format", "unboxing"}, {"duree", "20"}, {"nb_lignes", "5"}};
+    auto p7 = Parcourir(t7, fu);
+    CHECK(p7.trous.size() == 1);
+    CHECK(ArbreCombler(t7, m7, p7.trous[0], 1).empty());
+    p7 = Parcourir(t7, fu);
+    CHECK(p7.trous.empty());
+    bool parOmnis = false;
+    for (const auto& e : p7.etapes) parOmnis |= e.par == "omnis" && e.decision.find("par analogie") != std::string::npos;
+    CHECK(parOmnis);
+    Arbre t8 = LoadArbreDossier(dossier);
+    ArbreAppliquer(t8, m7);  // gardé dans sa mémoire
+    CHECK(Parcourir(t8, fu).trous.empty());
+
     // niveaux : une compétence qui sert et apprend monte
     const auto etat = ArbreEtat(t2, m2);
     int nivAcc = -1, nivParallaxe = -1;
