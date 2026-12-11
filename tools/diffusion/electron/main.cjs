@@ -5,6 +5,8 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, protocol, net, safeStorage, N
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const os = require('node:os');
+const TELEPHONE = require('./telephone.cjs');
 
 const WEB = path.join(__dirname, '..', 'web');
 const SET = () => path.join(app.getPath('userData'), 'reglages.json');
@@ -169,6 +171,21 @@ function exportDir() { const s = readSet(); const d = s.watch ? path.join(s.watc
 const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
 
 /* ---------- fenêtre ---------- */
+/* ---------- appli téléphone (electron/telephone.cjs) ----------
+   Réglages dans reglages.json, bloc « tel » : on, port, delaiMin, téléphones appairés (empreintes des jetons), abonnements
+   aux notifications ; la clé privée des notifications est chiffrée par Windows comme les autres secrets. */
+const telCfg = () => { const t = readSet().tel || {}; return { on: !!t.on, port: Math.max(1024, Math.min(65535, +t.port || 8787)), delaiMin: Math.max(5, Math.min(240, +t.delaiMin || 30)) }; };
+const telStockage = {
+  lire() { const t = { ...(readSet().tel || {}) }; if (t.vapidChiffre && safeStorage.isEncryptionAvailable()) { try { t.vapid = JSON.parse(dec(t.vapidChiffre)); } catch { } } delete t.vapidChiffre; return t; },
+  ecrire(t) { const s = readSet(), o = { ...(s.tel || {}), jetons: t.jetons || [], abonnements: t.abonnements || [] };
+    if (t.vapid && safeStorage.isEncryptionAvailable()) o.vapidChiffre = enc(JSON.stringify(t.vapid)); s.tel = o; writeSet(s); },
+};
+/* la conduite telle que la page l'a envoyée (créneaux, fichiers des montages, légendes) : gardée pour répondre au téléphone même avant que la page ne s'ouvre */
+const TEL_PLAN = () => path.join(app.getPath('userData'), 'telephone-plan.json');
+let telPlan = null;
+const telPlanLu = () => { if (telPlan) return telPlan; try { telPlan = JSON.parse(fs.readFileSync(TEL_PLAN(), 'utf8')); } catch { telPlan = []; } return telPlan; };
+/* les adresses où le téléphone peut joindre ce PC : Wi-Fi de la maison, et Tailscale (100.x) pour le reste du monde */
+const telAdresses = port => Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => ({ url: `http://${a.address}:${port}`, tailscale: /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address) }));
 function createWindow() {
   const win = new BrowserWindow({
     width: 1600, height: 1000, minWidth: 1100, minHeight: 700, backgroundColor: '#111214', title: 'Omnis Diffusion', show: false,
@@ -275,6 +292,31 @@ app.whenReady().then(() => {
   /* pont avec OMNIS */
   PONT.init(app.getPath('videos'), readSet().pont || null);
   PONT.watch(id => win.webContents.send('pont', id));
+  /* appli téléphone : tes feux verts écrits dans pont/reponses (comme le launcher), le reste transmis à la page */
+  const TEL = TELEPHONE.creer({
+    stockage: telStockage, dossierWeb: path.join(WEB, 'telephone'), log: t => console.log(t),
+    etat: () => { let v = []; try { const j = JSON.parse(fs.readFileSync(path.join(PONT.dir(), 'validations.json'), 'utf8')); v = Array.isArray(j.attente) ? j.attente : []; } catch { }
+      const g = PONT.genEtat(); return { validations: v, plan: telPlanLu(), generation: g ? { pret: !!g.pret && Date.now() / 1000 - g.le < 180, gpu: g.gpu || '' } : null }; },
+    repondre: ({ id, etape, rep, par }) => { const d = path.join(PONT.dir(), 'reponses'); fs.mkdirSync(d, { recursive: true });
+      const f = path.join(d, `${id}__${etape}.json`), tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify({ schema: PONT.SCHEMA, id, etape, rep, par: 'telephone', tel: par, le: Math.floor(Date.now() / 1000) })); fs.renameSync(tmp, f); },
+    poste: ({ slot, url }) => { const s = telPlanLu().find(x => x.id === slot); if (s) s.st = 'done'; win.webContents.send('telephone', { action: 'poste', slot, url }); },
+    chiffres: c => win.webContents.send('telephone', { action: 'chiffres', ...c }),
+    fichierVideo: slot => { const s = telPlanLu().find(x => x.id === slot); if (!s || !s.file || !VIDEO.test(s.file)) return null;
+      const f = path.resolve(s.file), ok = [exportDir(), PONT.dir()].some(d => f.startsWith(path.resolve(d) + path.sep)); return ok ? f : null; },
+  });
+  const telLancer = async () => { const c = telCfg(); if (!c.on) { await TEL.arreter(); return null; }
+    try { return await TEL.demarrer(c.port); } catch (e) { console.warn('appli téléphone : ' + e.message); return null; } };
+  telLancer();
+  setInterval(() => { if (TEL.enMarche()) TEL.surveiller(telCfg().delaiMin).catch(() => { }); }, 60e3);
+  ipcMain.handle('telEtat', () => { const c = telCfg(); return { ...c, enMarche: TEL.enMarche(), adresses: telAdresses(c.port), telephones: TEL.telephones() }; });
+  ipcMain.handle('telCode', wrap(async () => { if (!TEL.enMarche() && !(await telLancer())) throw new Error('active d\'abord l\'appli téléphone (ou le port est déjà pris)'); return TEL.nouveauCode(); }));
+  ipcMain.handle('telRetirer', wrap(async id => { TEL.retirer(String(id || '')); return true; }));
+  ipcMain.handle('telReglages', wrap(async o => { const s = readSet(); s.tel = { ...(s.tel || {}), on: !!o.on, port: Math.max(1024, Math.min(65535, +o.port || 8787)), delaiMin: Math.max(5, Math.min(240, +o.delaiMin || 30)) };
+    writeSet(s); await TEL.arreter(); return telLancer(); }));
+  ipcMain.handle('telPlan', (_e, l) => { if (!Array.isArray(l)) return false;
+    telPlan = l.slice(0, 400).filter(x => x && typeof x.id === 'string').map(x => ({ id: String(x.id).slice(0, 120), compte: String(x.compte || '').slice(0, 40), pf: x.pf === 'yt' ? 'yt' : 'tt', at: String(x.at || ''), st: String(x.st || ''), t: String(x.t || '').slice(0, 150),
+      file: x.file ? String(x.file) : null, url: x.url ? String(x.url).slice(0, 300) : null, legende: String(x.legende || '').slice(0, 2200), hashtags: String(x.hashtags || '').slice(0, 300), prop: x.prop ? String(x.prop).slice(0, 80) : null }));
+    try { fs.writeFileSync(TEL_PLAN(), JSON.stringify(telPlan)); } catch { } return true; });
   /* arborescence vidéo d'OMNIS : Claude comble ses trous (au démarrage, à chaque nouveau trou, et toutes les 30 min) */
   let arbreEnCours = false, arbreAttente = null;
   const arbrePasse = async () => {
@@ -328,6 +370,13 @@ app.whenReady().then(() => {
     if (!r && veoCfg().mode === 'api' && prompt) { const e = veoEtat(); if (e.ok) veoApi({ id, nom, prompt: String(prompt).trim().slice(0, 4000) }); }
     return null;
   }));
+  /* générateur d'images sur le PC (ComfyUI piloté par tools/generation) : vu dans les 3 dernières minutes = prêt */
+  ipcMain.handle('localEtat', () => { const e = PONT.genEtat(), age = e ? Date.now() / 1000 - e.le : Infinity;
+    if (age > 180) return { ok: false, raison: 'générateur d\'images du PC pas lancé (tools/generation)' };
+    if (!e.pret) return { ok: false, raison: 'ComfyUI ne répond pas au générateur du PC' };
+    return { ok: true, video: !!e.video, gpu: String(e.gpu || ''), modele: String(e.modele || ''), attenteH: 3 }; });
+  ipcMain.handle('localDemande', wrap(async ({ id, nom, type, prompt, duree }) => PONT.genDemande(id, nom, type, prompt, duree)));
+  ipcMain.handle('localResultat', wrap(async ({ id, nom }) => PONT.genResultat(id, nom)));
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });
 app.on('will-quit', () => { try { require('electron').globalShortcut.unregisterAll(); } catch { } });

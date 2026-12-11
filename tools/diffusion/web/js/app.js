@@ -89,7 +89,12 @@ const dLab=d=>d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:
 const dtLab=d=>d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+' à '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
 const stLabel={todo:'À préparer',prep:'Montage en cours',cut:'Prête',prog:'Programmée',pub:'Publiée',manuel:'À toi de publier',done:'Publiée'};
 let ahead=Math.max(2,store.get('od-ahead',2)),plan=store.get('od-plan3',[]),sel=null,wk=0;
-const savePlan=()=>store.set('od-plan3',plan);
+/* la conduite part aussi vers l'appli téléphone (electron/telephone.cjs) : vidéos prêtes, légendes, hashtags */
+const TAGS_ABR='#abrasion #synth #musicproducer #beatmaking #vst';
+function telPlan(){const N=window.odNative;if(!N||!N.telPlan)return;clearTimeout(telPlan.t);telPlan.t=setTimeout(()=>{try{N.telPlan(plan.filter(s=>s.on!==false&&new Date(s.at)>Date.now()-14*DAY).map(s=>{const a=accBy(s.acc),p=s.p?prodBy(s.p):null,cap=String(s.legende||''),tags=(cap.match(/#[\p{L}\p{N}_]+/gu)||[]).join(' ');
+ const leg=cap?cap.replace(/#[\p{L}\p{N}_]+/gu,'').replace(/\s+/g,' ').trim():p?`${s.t} · ${p.appel||''}${p.site?` (${p.site})`:''}`.trim():s.t;
+ return{id:s.id,compte:a.n,pf:s.pf,at:s.at,st:s.st,t:s.t,file:s.file||null,url:s.url||null,legende:leg,hashtags:tags||(p?TAGS_ABR:''),prop:s.prop||null}})).catch(()=>{})}catch{}},300)}
+const savePlan=()=>{store.set('od-plan3',plan);telPlan()};
 const today0=()=>{const n=new Date();return new Date(n.getFullYear(),n.getMonth(),n.getDate())};
 function fillPlan(regen){const ms=models(),t0=today0(),now=Date.now();
  plan=plan.filter(s=>new Date(s.at)>now-30*DAY);
@@ -265,6 +270,6 @@ const OD=window.OD={SCH,DA,PROD,prodBy,models,mName,title,esc,store,ACC,accBy,le
  attach(name,slotId,pref){let s=slotId?plan.find(x=>x.id===slotId):null;if(!s)s=plan.find(x=>x.on&&x.st==='todo'&&accBy(x.acc).mode==='auto'&&new Date(x.at)>Date.now()&&(!pref||((!pref.acc||x.acc===pref.acc)&&(!pref.pf||x.pf===pref.pf))));if(!s)return null;
   s.st='cut';s.cut=name;savePlan();render();OD.lastSlot={id:s.id,acc:s.acc,pf:s.pf,at:new Date(s.at)>Date.now()?s.at:null,label:`${accBy(s.acc).n} · ${PF[s.pf]}, ${dtLab(new Date(s.at))}`};return OD.lastSlot.label}};
 
-fillPlan();renderProds();renderSel();renderModels();renderCm();renderLearn();renderAcc();render();
+fillPlan();renderProds();renderSel();renderModels();renderCm();renderLearn();renderAcc();render();telPlan();
 setInterval(()=>{fillPlan();renderRd()},10*60*1000);
 }

@@ -680,7 +680,28 @@ if (NAT) {
     if ($('setFeux')) $('setFeux').checked = s.validation !== false;
     if ($('veoOn') && s.veo) { const v = s.veo, w = v.vivant, age = w ? Math.round((Date.now() / 1000 - w.le) / 60) : null; $('veoOn').checked = v.on; $('veoMode').value = v.mode; $('veoPar').value = v.parVideo; $('veoAttente').value = v.attenteH; $('veoQualite').value = v.qualite; $('veoBudget').value = v.budget;
       $('veoSt').textContent = `${!w ? 'Programme Chrome jamais vu' : age > 15 ? `Programme Chrome arrêté (vu il y a ${age} min)` : `Programme Chrome actif${w.connecte === false ? ', mais pas connecté à Gemini' : ''}${Number.isFinite(w.restants) ? `, ${w.restants} clip(s) encore aujourd'hui` : ''}`}. API ce mois-ci : environ ${(v.cout.usd || 0).toFixed(2)} $ pour ${v.cout.clips || 0} clip(s).`; }
-    $('setDlg').hidden = false; };
+    $('setDlg').hidden = false; telAffiche(); };
+  /* appli téléphone : réglages, code d'appairage, téléphones reliés */
+  async function telAffiche() {
+    if (!$('telOn') || !NAT.telEtat) return; const e = await NAT.telEtat();
+    $('telOn').checked = e.on; $('telPort').value = e.port; $('telDelai').value = e.delaiMin;
+    const ts = e.adresses.filter(a => a.tailscale), lan = e.adresses.filter(a => !a.tailscale);
+    $('telSt').textContent = !e.on ? 'Coupée.' : !e.enMarche ? `Le port ${e.port} est déjà pris : choisis-en un autre.` : `En marche. Chez toi : ${lan.map(a => a.url).join(' ou ') || '(pas de réseau)'}. De partout : ${ts.length ? ts.map(a => a.url).join(', ') : 'installe Tailscale sur ce PC et ton téléphone'}.`;
+    $('telTels').replaceChildren(...e.telephones.map(t => { const li = document.createElement('li'), b = document.createElement('button'); li.textContent = `${t.nom} (relié le ${new Date(t.cree).toLocaleDateString('fr-FR')}${t.vu ? `, vu ${new Date(t.vu).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}) `;
+      b.className = 'nb'; b.type = 'button'; b.textContent = 'Retirer'; b.addEventListener('click', async () => { await NAT.telRetirer(t.id); telAffiche(); }); li.append(b); return li; }));
+  }
+  if ($('telApp')) {
+    $('telApp').addEventListener('click', async () => { const r = await NAT.telReglages({ on: $('telOn').checked, port: +$('telPort').value, delaiMin: +$('telDelai').value }); if (r.error) msg(r.error); telAffiche(); });
+    $('telCodeB').addEventListener('click', async () => { const r = await NAT.telCode(); $('telSt').textContent = r.error ? r.error : `Code pour ton téléphone : ${r.ok.split('').join(' ')} (valable 10 min). Ouvre l'adresse ci-dessus sur le téléphone et tape-le.`; });
+  }
+  /* depuis le téléphone : une vidéo postée à la main, ou ses chiffres TikTok */
+  if (NAT.onTelephone) NAT.onTelephone(async a => {
+    const s = OD().slot(a.slot); if (!s) return;
+    if (a.action === 'poste') { OD().setSlot(a.slot, { st: 'done', poste: { le: Date.now(), url: a.url || null, par: 'telephone' }, ...(a.url ? { url: a.url } : {}) });
+      if (s.prop) await OM.telephonePoste(s.prop, a.url, s.at).catch(e => console.warn(e)); msg(`« ${s.t} » postée depuis ton téléphone.`); }
+    if (a.action === 'chiffres') { OD().setSlot(a.slot, { chiffres: { vues: a.vues, regardeS: a.regardeS, pctEntier: a.pctEntier, le: Date.now() } });
+      if (s.prop) await OM.telephoneChiffres(s.prop, a).catch(e => console.warn(e)); msg(`Chiffres de « ${s.t} » reçus du téléphone.`); }
+  });
   const setVals = () => ({ validation: $('setFeux') ? $('setFeux').checked : undefined, veo: $('veoOn') ? { on: $('veoOn').checked, mode: $('veoMode').value, parVideo: +$('veoPar').value || 1, attenteH: +$('veoAttente').value || 6, qualite: $('veoQualite').value, budget: $('veoBudget').value === '' ? undefined : +$('veoBudget').value } : undefined, gemini: $('gemKey') ? { key: $('gemKey').value.trim() || undefined, on: $('gemOn').checked, parVideo: +$('gemPar').value || 4, budget: $('gemBudget').value === '' ? undefined : +$('gemBudget').value, modele: $('gemModele').value.trim() || 'auto' } : undefined, modele: $('setModele') ? $('setModele').value : undefined, tournage: $('setApps') ? { apps: $('setApps').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 30), midi: $('setMidi').value.trim().slice(0, 60) } : undefined, key: $('setKey').value.trim() || undefined, watch: $('setWatch').value || null, auto: $('setAuto').checked, prep: $('setPrep').checked, ahead: +$('setAhead').value || 2, login: $('setLogin').checked, yt: { clientId: $('ytId').value.trim(), secret: $('ytSecret').value.trim() || undefined, privacy: $('ytPriv').value, auto: $('ytAuto').checked }, tt: { clientKey: $('ttKey').value.trim(), secret: $('ttSecret').value.trim() || undefined, auto: $('ttAuto').checked, mode: $('ttMode').value, privacy: $('ttPriv').value } });
   const ttStatus = t => document.querySelectorAll('[data-ttc]').forEach(b => { const k = b.dataset.ttc, c = t.accounts && t.accounts[k]; document.querySelector(`[data-tts="${k}"]`).textContent = c ? `Connecté : ${c.title}` : t.clientKey ? 'Pas encore connecté.' : ''; b.textContent = c ? 'Déconnecter' : 'Connecter'; b.dataset.on = c ? '1' : ''; });
   document.querySelectorAll('[data-ttc]').forEach(b => b.addEventListener('click', async () => {

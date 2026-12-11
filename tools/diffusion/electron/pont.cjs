@@ -90,9 +90,29 @@ function veoClip(id, nom, data) {
   const f = path.join(d, k.nom + '.mp4'), tmp = f + '.tmp'; fs.writeFileSync(tmp, Buffer.from(data)); fs.renameSync(tmp, f); return f;
 }
 function veoVivant() { const j = lireBrut(path.join(sub('veo'), 'vivant.json')); return j && Number.isFinite(+j.le) ? j : null; }
-/* ce qui attend la réponse du créateur (écrit par Omnis Diffusion, lu par le launcher d'OMNIS) */
+/* ---------- générateur sur le PC (tools/generation/omnis_generation.py, ComfyUI) ----------
+   pont/generation/demandes/<id>__<nom>.json : un prompt écrit par OMNIS (ou accepté par lui) ET validé par toi.
+   Le programme écrit pont/generation/faites/<id>__<nom>.json { fichier, type } ou { erreur, code } et range l'image
+   (ou le clip) dans pont/generation/rendus/<id>/ ; pont/generation/etat.json dit qu'il tourne (toutes les 30 s). */
+const GEN = 'omnis-generation/1';
+function genDemande(id, nom, type, prompt, duree) {
+  const k = veoCle(id, nom), f = path.join(sub(path.join('generation', 'demandes')), k.f), old = lireBrut(f);
+  const texte = String(prompt || '').trim().slice(0, 6000); if (texte.length < 10) throw new Error('prompt vide');
+  if (old && old.prompt === texte) return old;
+  try { fs.unlinkSync(path.join(sub(path.join('generation', 'faites')), k.f)); } catch { }
+  const j = { schema: GEN, id: k.id, nom: k.nom, type: type === 'video' ? 'video' : 'image', prompt: texte, duree: Math.max(3, Math.min(15, Math.round(+duree) || 4)), le: Math.floor(Date.now() / 1000) };
+  writeJson(f, j); return j;
+}
+function genResultat(id, nom) {
+  const k = veoCle(id, nom), j = lireBrut(path.join(sub(path.join('generation', 'faites')), k.f)); if (!j) return null;
+  /* le fichier doit être dans pont/generation/rendus (le programme ne range rien ailleurs) */
+  if (j.fichier) { const r = path.resolve(sub(path.join('generation', 'rendus'))), f = path.resolve(String(j.fichier)); if (!f.startsWith(r + path.sep) || !fs.existsSync(f)) return { ...j, fichier: undefined, erreur: 'fichier rendu introuvable', code: 'fichier' }; }
+  return j;
+}
+function genEtat() { const j = lireBrut(path.join(sub('generation'), 'etat.json')); return j && Number.isFinite(+j.le) ? j : null; }
+/* ce qui attend la réponse du créateur (écrit par Omnis Diffusion, lu par le launcher d'OMNIS et par l'appli téléphone) */
 function validations(liste) {
-  const l = (Array.isArray(liste) ? liste : []).slice(0, 50).filter(x => x && safeId(x.id)).map(x => ({ id: x.id, titre: String(x.titre || '').slice(0, 120), etape: String(x.etape || '').slice(0, 20), depuis: +x.depuis || 0 }));
+  const l = (Array.isArray(liste) ? liste : []).slice(0, 50).filter(x => x && safeId(x.id)).map(x => ({ id: x.id, titre: String(x.titre || '').slice(0, 120), etape: String(x.etape || '').slice(0, 20), depuis: +x.depuis || 0, ...(x.details && typeof x.details === 'object' && JSON.stringify(x.details).length < 2e4 ? { details: x.details } : {}) }));
   writeJson(path.join(base, 'validations.json'), { schema: SCHEMA, maj: Math.floor(Date.now() / 1000), attente: l }); return l.length;
 }
 /* réponses données depuis le launcher d'OMNIS : pont/reponses/<id>__<etape>.json { id, etape, rep, le }.
@@ -118,9 +138,9 @@ function conversation(id, html) {
 function audio(name) { name = safeId(name); if (!name) return null; const f = path.join(sub('audio'), name); return fs.existsSync(f) ? fs.readFileSync(f) : null; }
 
 /* nouvelles propositions : prévient la fenêtre (le fichier est complet, il a été renommé d'un coup) */
-let watcher = null, watcher2 = null, watcher3 = null, watcher4 = null;
+let watcher = null, watcher2 = null, watcher3 = null, watcher4 = null, watcher5 = null;
 function watch(onNew) {
-  if (watcher) watcher.close(); if (watcher2) watcher2.close(); if (watcher3) watcher3.close(); if (watcher4) watcher4.close();
+  if (watcher) watcher.close(); if (watcher2) watcher2.close(); if (watcher3) watcher3.close(); if (watcher4) watcher4.close(); if (watcher5) watcher5.close();
   const P = sub('propositions'), A = sub('atelier'), seen = new Set(fs.readdirSync(P)), wait = new Map();
   watcher = fs.watch(P, (_ev, f) => { if (!f || !f.endsWith('.json') || seen.has(f)) return; setTimeout(() => { if (!fs.existsSync(path.join(P, f))) return; seen.add(f); onNew(f.slice(0, -5)); }, 800); });
   /* OMNIS a répondu dans l'atelier : c'est au tour de Claude (ou la vidéo est validée) */
@@ -134,7 +154,13 @@ function watch(onNew) {
     if (!f || !f.endsWith('.json') || !f.includes('__')) return; clearTimeout(wait.get('veo:' + f));
     wait.set('veo:' + f, setTimeout(() => { const id = safeId(f.split('__')[0]); if (id && fs.existsSync(path.join(F, f))) onNew(id); }, 1500));
   });
-  /* tu as répondu depuis le launcher : on applique tout de suite */
+  /* une image (ou un clip) du générateur sur le PC est arrivée : pareil */
+  const G = sub(path.join('generation', 'faites'));
+  watcher5 = fs.watch(G, (_ev, f) => {
+    if (!f || !f.endsWith('.json') || !f.includes('__')) return; clearTimeout(wait.get('gen:' + f));
+    wait.set('gen:' + f, setTimeout(() => { const id = safeId(f.split('__')[0]); if (id && fs.existsSync(path.join(G, f))) onNew(id); }, 1500));
+  });
+  /* tu as répondu depuis le launcher (ou le téléphone) : on applique tout de suite */
   const R = sub('reponses');
   watcher4 = fs.watch(R, (_ev, f) => {
     if (!f || !f.endsWith('.json') || !f.includes('__')) return; clearTimeout(wait.get('rep:' + f));
@@ -142,4 +168,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, validations, reponses, reponseLue, conversation };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, validations, reponses, reponseLue, conversation, safeId };

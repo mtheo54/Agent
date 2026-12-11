@@ -48,7 +48,7 @@ Règles de vérification :
   - pas de condition déjà présente dans le nœud.
 
 Faits connus des décisions :
-`format`, `duree`, `duree_cible`, `nb_lignes`, `voix`, `musique`, `bpm`, `besoin`, `cle_gemini`, `en_attente`,
+`format`, `duree`, `duree_cible`, `nb_lignes`, `voix`, `musique`, `bpm`, `besoin`, `cle_gemini`, `generateur_local` (images ou clips : le générateur du PC tourne), `en_attente`,
 `publiees_aujourdhui`, `jours_sans_post`, `dernier_bilan`, `dernier_format`, `demande_spectateur`, `serie_en_cours`,
 `coupes`, `ia_visuels` et `labo_<levier>` / `labo_<levier>_eviter`.
 

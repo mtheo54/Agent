@@ -176,6 +176,14 @@
 <label class="fl">Qualité (API)<select id="veoQualite"><option value="lite">360p (≈ 0,02 $ la seconde)</option><option value="fast">720p (≈ 0,07 $ la seconde)</option><option value="standard">1080p (≈ 0,10 $ la seconde)</option></select></label>
 <label class="fl">Budget API du mois (dollars)<input type="number" id="veoBudget" min="0" max="500" step="1"></label>
 <p class="note" id="veoSt"></p>
+<h4>Appli téléphone</h4>
+<p class="note">Valide les étapes, télécharge les vidéos TikTok prêtes et copie leur légende depuis ton téléphone, même loin du PC. Chez toi : même Wi-Fi. Ailleurs (boulot, lycée) : installe <b>Tailscale</b> sur le PC et le téléphone, même compte, puis ouvre l'adresse en 100.x ci-dessous. Omnis Diffusion doit rester ouvert et le PC allumé (pas en veille).</p>
+<label class="chk"><input type="checkbox" id="telOn"> Activer l'appli téléphone</label>
+<label class="fl">Port<input type="number" id="telPort" min="1024" max="65535" step="1"></label>
+<label class="fl">Notification sur le téléphone quand une validation attend depuis (minutes)<input type="number" id="telDelai" min="5" max="240" step="5"></label>
+<div class="acts"><button class="nb" id="telApp" type="button">Appliquer</button><button class="nb" id="telCodeB" type="button">Afficher un code</button></div>
+<p class="note" id="telSt" aria-live="polite"></p>
+<ul class="note" id="telTels"></ul>
 <h4>Tournage sur ton PC</h4>
 <p class="note">OMNIS ne filme qu'une fenêtre d'un logiciel de cette liste, jamais le bureau ni ton fond d'écran, et jamais une messagerie (Discord, WhatsApp…) ni l'explorateur, même si tu les ajoutes. Échap arrête tout.</p>
 <label class="fl">Logiciels qu'il peut filmer (séparés par des virgules ; vide = la liste par défaut)<input id="setApps" placeholder="FL Studio, Ableton, After Effects, Blender…"></label>

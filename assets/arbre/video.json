@@ -331,6 +331,13 @@
      "alors": "Tournage d'UNE fenêtre autorisée (jamais l'écran entier ni le bureau) ; souris et clics notés pour les zooms ; ce qu'OMNIS ne sait pas faire devient une étape « à toi »."
     },
     {
+     "si": "generateur_local",
+     "alors": "Images générées sur ton PC (ComfyUI, gratuit) : OMNIS écrit lui-même les prompts (gabarit long, style maison mot pour mot), une image par moment clé, l'accroche d'abord ; un clip seulement si le générateur sait en faire.",
+     "pose": {
+      "ia_visuels": "oui"
+     }
+    },
+    {
      "si": "cle_gemini et format = histoire",
      "alors": "Images IA (Nano Banana) : une par moment clé, prompt long et précis, un seul style par vidéo ; un clip Gemini de 3 à 15 s seulement pour le plan le plus fort.",
      "pose": {

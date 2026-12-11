@@ -51,6 +51,40 @@ Page Bilan → **Vidéos d'OMNIS** : où en est chaque vidéo (qui doit jouer, n
 
 Test de bout en bout : `node test/atelier.test.cjs <atelierstep>` (Playwright). Il utilise le vrai pont, un Claude simulé et OMNIS joué par `tools/sim/atelierstep.cpp`, qui reprend la même logique que lui.
 
+## Appli téléphone : tout gérer loin du PC
+Quand tu es au boulot ou au lycée, OMNIS continue (le PC doit rester allumé, sans veille, et Omnis Diffusion ouvert). Ton
+téléphone te sert à :
+- **valider** chaque étape (idée, visuels avec les prompts d'OMNIS, montage, publication) : les mêmes feux verts que dans
+  l'onglet OMNIS ;
+- **poster sur TikTok** : la vidéo prête se télécharge, « Copier la légende » met légende et hashtags dans le
+  presse-papiers ; tu postes dans l'appli TikTok, puis « C'est posté » (colle le lien : OMNIS suit ses chiffres par l'API) ;
+- **donner à OMNIS ce que l'API TikTok ne donne pas** : durée moyenne regardée et part vue en entier (section « Chiffres
+  TikTok ») ; son juge apprend avec ;
+- voir ce qui est programmé sur YouTube (là, Omnis Diffusion publie tout seul).
+
+Une notification arrive sur le téléphone quand une validation attend depuis 30 min (réglable) ou qu'une vidéo est prête.
+
+**Installer**
+1. Réglages → Appli téléphone : coche « Activer », Appliquer (Windows demande d'autoriser le réseau : réseau privé).
+2. **Chez toi** : sur le téléphone, même Wi-Fi, ouvre l'adresse affichée (http://192.168.…:8787).
+3. **De partout** : installe [Tailscale](https://tailscale.com) sur le PC et le téléphone, même compte. Ouvre l'adresse en
+   http://100.… . Tailscale chiffre la liaison, et rien n'est ouvert sur Internet.
+4. « Afficher un code » sur le PC, tape-le sur le téléphone. Chaque téléphone se retire dans les Réglages.
+5. **Notifications et icône sur l'écran d'accueil** : il faut une adresse en https. Avec Tailscale : active « HTTPS
+   Certificates » dans la console Tailscale, puis sur le PC `tailscale serve --bg 8787` ; ouvre l'adresse
+   https://<nom-du-pc>.<ton-réseau>.ts.net, « Ajouter à l'écran d'accueil », puis « Recevoir les notifications ». Sur
+   iPhone, les notifications ne marchent qu'une fois l'appli ajoutée à l'écran d'accueil.
+
+Sécurité : code à 6 chiffres (10 min, 5 essais), jeton de 256 bits dont le PC ne garde que l'empreinte, rien d'autre du
+disque que les montages de la conduite, notifications vides (rien de privé ne passe par Google ou Apple). Test :
+`node test/telephone.test.cjs`.
+
+## Visuels écrits par OMNIS, générés sur ton PC
+En mode autonome, OMNIS écrit lui-même les prompts de ses images et clips (même gabarit et même contrôle que pour Claude ;
+un prompt raté est réécrit, sinon un gabarit sûr prend le relais). Ton feu vert « visuels » les montre. Ils partent
+d'abord au générateur du PC (`tools/generation`, ComfyUI sur ta carte graphique : gratuit, rien ne sort), sinon chez
+Gemini si c'est réglé (avec ton feu vert et le coût). Test de bout en bout : `node test/visuels.test.cjs <atelierstep>`.
+
 ## Ton feu vert avant chaque grande étape
 Une vidéo d'OMNIS s'arrête avant chaque grande étape et attend ton clic dans l'onglet OMNIS (une notification te prévient, et le launcher d'OMNIS affiche combien de vidéos t'attendent) :
 1. **Commencer** : tu vois l'idée et son script avant que Claude ne le juge.

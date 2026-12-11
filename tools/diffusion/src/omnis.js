@@ -317,6 +317,8 @@ Réponds en JSON :
       if (r.ok.status === 'FAILED') { setMem(id, { tt: null }); await NAT.pontRetour({ id, data: { publication: { publie: false, echec: r.ok.reason } } }); }
     }
     const vids = {}, put = (id, o) => { vids[id] = { id, duree: (m[id] || {}).duree, style: (m[id] || {}).style, labo: !!(m[id] || {}).labo, ...(vids[id] || {}), ...o, stats: { ...((vids[id] || {}).stats || {}), ...(o.stats || {}) } }; };
+    /* chiffres recopiés depuis le téléphone (ce que l'API TikTok ne donne pas : la part regardée) ; l'API passe par-dessus pour le reste */
+    for (const [id, x] of Object.entries(m)) if (x.manuel && x.pubAt) put(id, { stats: Object.fromEntries(Object.entries({ vues: x.manuel.vues, pctVu: x.manuel.pctVu }).filter(([, v]) => v != null)) });
     if (ytOn('omnis') && Object.keys(byYt).length) {
       const r = await NAT.ytStats('omnis'); if (r.ok) for (const v of r.ok.videos) if (byYt[v.id]) put(byYt[v.id], { stats: { vues: v.views, pctVu: v.retention ?? undefined, likes: v.likes, commentaires: v.comments, partages: v.shares ?? undefined } });
       const c = await NAT.ytComments('omnis'); if (c.ok) for (const x of c.ok) if (byYt[x.video]) { const id = byYt[x.video]; put(id, {}); (vids[id].comments = vids[id].comments || []).push({ author: x.author, text: x.text }); }
@@ -529,6 +531,60 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
     await saveAt(p.id, at);
     return 'veo';
   }
+  /* ---------- mode autonome : les visuels écrits par OMNIS lui-même (src/modules/VisuelsOmnis.hpp) ----------
+     Ton feu vert « visuels » montre ses prompts et où ils partent. Le générateur du PC (tools/generation, ComfyUI) passe
+     en premier : gratuit, rien ne sort de chez toi. Sans lui, Nano Banana / Gemini si c'est réglé (feu « envoi chez Google »
+     et coût, comme avant). Sans rien : montage sans visuels générés. */
+  const localPret = async () => { if (!NAT || !NAT.localEtat) return { ok: false, raison: 'Omnis Diffusion trop ancien' }; return NAT.localEtat().catch(() => ({ ok: false, raison: 'générateur illisible' })); };
+  async function visuelsOmnis(p, at) {
+    const vis = visuelsOf(p).filter(v => v.par === 'omnis');
+    if (!vis.length) { at.etape = 'montage'; at.images = { saute: 'OMNIS n\'a pas prévu de visuels générés' }; return null; }
+    const loc = await localPret(), g = loc.ok ? { ok: false } : await geminiPret(), v = loc.ok ? { ok: false } : await veoPret();
+    if (!loc.ok && !g.ok && !v.ok) { at.etape = 'montage'; at.images = { saute: loc.raison }; return null; }
+    if (!at.visuelsFini) {
+      const ou = loc.ok ? `sur ton PC (ComfyUI${loc.gpu ? `, ${loc.gpu}` : ''}) : gratuit, rien n'est envoyé` : 'chez Google : ton autre feu vert, avec le coût, viendra avant l\'envoi';
+      const r = feu(p, 'visuels', { lignes: p.lignes.map((l, k) => `${k}. ${l.voix}`), possible: `${vis.length} visuel${vis.length > 1 ? 's' : ''} écrit${vis.length > 1 ? 's' : ''} par OMNIS, générés ${ou}`,
+        prompts: vis.map(x => `${typeOf(x) === 'video' ? 'Clip' : 'Image'} ligne ${x.ligne}${x.quoi ? ` (${x.quoi})` : ''} : ${x.prompt}`) });
+      if (!r) return 'validation';
+      if (r === 'non') return toiNon(p, at, 'visuels');
+      if (r === 'sans') { at.etape = 'montage'; at.images = { saute: 'sans visuels (ton choix)' }; return null; }
+      at.visuelsFini = true;
+    }
+    if (!loc.ok) return etapeImages(p, at);  /* Google : mêmes étapes qu'avant, Claude n'est pas rappelé (visuelsFini) */
+    const r = await genererLocal(p, at, vis, loc); if (r) return r;
+    at.etape = 'montage'; return null;
+  }
+  /* une demande par visuel au générateur du PC ; la vidéo attend ses images (3 h au plus), sans bloquer les autres */
+  async function genererLocal(p, at, vis, loc) {
+    const lf = at.localFaits = at.localFaits || {}, attenteH = loc.attenteH || 3; let attente = 0;
+    for (const x of vis) {
+      const type = typeOf(x) === 'video' && loc.video ? 'video' : 'image', nom = `l${x.ligne}-v${p.version || 1}`, f = lf[x.ligne];
+      if (f && f.prompt === x.prompt && (f.fichier || f.erreur)) continue;
+      const r = await NAT.localResultat({ id: p.id, nom });
+      const res = r && r.ok;
+      if (res && res.prompt === x.prompt && (res.fichier || res.erreur)) {
+        const le = +res.le || Math.floor(Date.now() / 1000);
+        if (res.fichier) {
+          const o = { prompt: x.prompt, fichier: res.fichier, modele: res.modele || 'local', usd: 0, par: 'local', le };
+          (res.type === 'video' ? (at.clipsFaits = at.clipsFaits || {}) : (at.imagesFaites = at.imagesFaites || {}))[x.ligne] = o;
+          lf[x.ligne] = { ...o, type: res.type };
+          msg(`${res.type === 'video' ? 'Clip' : 'Image'} de la ligne ${x.ligne} de « ${p.titre} » générée sur ton PC${res.note ? ` (${res.note})` : ''}.`);
+        } else { lf[x.ligne] = { prompt: x.prompt, erreur: res.erreur || 'échec', code: res.code || '', le }; msg(`Visuel de la ligne ${x.ligne} : ${res.erreur}`); }
+        continue;
+      }
+      if (!f || f.prompt !== x.prompt || !f.demande) {
+        const d = await NAT.localDemande({ id: p.id, nom, type, prompt: x.prompt, duree: x.duree || dureeLigne(p, x.ligne) });
+        if (d.error) { lf[x.ligne] = { prompt: x.prompt, erreur: d.error }; continue; }
+        lf[x.ligne] = { prompt: x.prompt, demande: Date.now(), type };
+        msg(`${type === 'video' ? 'Clip' : 'Image'} de la ligne ${x.ligne} de « ${p.titre} » demandé${type === 'video' ? '' : 'e'} au générateur du PC.`);
+      }
+      if (Date.now() - lf[x.ligne].demande > attenteH * 3600e3) { lf[x.ligne] = { prompt: x.prompt, erreur: `pas de visuel en ${attenteH} h` }; continue; }
+      attente++;
+    }
+    if (!attente) return null;
+    await saveAt(p.id, at);
+    return 'local';
+  }
   /* les images et clips générés, importés comme médias, par ligne du script */
   async function imagesIA(at) {
     const o = {}; if (!at || !NAT) return o;
@@ -591,8 +647,8 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       if (r === 'non' || r === 'sans') return toiNon(p, at, 'script');
     }
     /* mode autonome : la vidéo a déjà été jugée par le juge d'OMNIS (src/core/Juge.hpp) ; Claude n'est plus appelé.
-       Sans Claude, pas d'images Nano Banana ni de plan de tournage (ce sont des prompts que Claude écrit) : montage avec la voix,
-       les textes, le personnage et les bruitages ; OMNIS juge le montage lui-même (rythme, sous-titres) et le retouche. */
+       OMNIS écrit lui-même les prompts de ses visuels (p.visuels, par « omnis ») : générés sur le PC (tools/generation) ou chez
+       Google après ton feu vert ; pas de plan de tournage (c'est Claude qui l'écrit). OMNIS juge le montage lui-même et le retouche. */
     const auto = !!(p.autonome && p.juge && p.juge.par === 'omnis');
     let voice = null;
     /* la voix déjà importée est reprise : la réimporter à chaque passage (toutes les heures) faisait grossir la mémoire sans fin */
@@ -604,7 +660,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
     const bak = { clips: JSON.parse(JSON.stringify(S.clips)), name: S.name, ratio: S.ratio, sel: S.selId };
     try {
       if (at.etape === 'script' && auto) {
-        at.etape = 'montage'; at.scriptOk = { version: p.version, notes: { juge: p.juge.note }, par: 'omnis' };
+        at.etape = 'images'; at.scriptOk = { version: p.version, notes: { juge: p.juge.note }, par: 'omnis' };
         msg(`Script d'OMNIS jugé par OMNIS lui-même : ${p.juge.note}/10 (${p.juge.verdict}).`);
       }
       if (at.etape === 'script') {
@@ -614,7 +670,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
         if (!j.parfait) { await tour(p, at, 'script', j); msg(`Script d'OMNIS : ${Object.entries(j.notes).map(([k, v]) => `${k} ${v}/10`).join(', ')} — ${j.points.length} point${j.points.length > 1 ? 's' : ''} renvoyé${j.points.length > 1 ? 's' : ''} à OMNIS.`); return 'tour'; }
         at.etape = 'images'; at.scriptOk = { version: p.version, notes: j.notes, titre_youtube: j.titre_youtube };
       }
-      if (at.etape === 'images' && auto) at.etape = 'montage';
+      if (at.etape === 'images' && auto) { const r = await visuelsOmnis(p, at); if (r === 'validation') return attendre(); if (r) return r; await saveAt(p.id, at); }
       if (at.etape === 'images') { const r = await etapeImages(p, at); if (r === 'validation') return attendre(); if (r) return r; await saveAt(p.id, at); }
       /* en attente du tournage : le script validé est gardé, pour ne pas le refaire juger (et payer) à chaque passage */
       /* sauvé une seule fois (quand le script vient d'être validé) : réécrire l'atelier à chaque passage relançait un passage (le pont le voit) */
@@ -631,7 +687,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       if (auto) {
         /* le montage part chez OMNIS avec ses mesures ; son juge valide, ou retouche les réglages (p.montage) et on remonte */
         await tour(p, at, 'final', { notes: { juge: p.juge.note }, avis: 'Montage soumis au juge d\'OMNIS.', points: [], verdict: 'parfait', compris: '', lecon: '', titre_youtube: p.titre },
-          { montage: { duree: Math.round(d.T * 10) / 10, images: d.snaps.map(x => x.t), plan_moyen: d.style.coupe, mots: d.style.mots }, juge: 'omnis' });
+          { montage: { duree: Math.round(d.T * 10) / 10, images: d.snaps.map(x => x.t), plan_moyen: d.style.coupe, mots: d.style.mots, visuels: { images: d.ia, clips: d.clips } }, juge: 'omnis' });
         msg(`Montage de « ${p.titre} » envoyé au juge d'OMNIS.`);
         return 'tour';
       }
@@ -750,13 +806,31 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       /* ce qui attend ta réponse, pour le launcher d'OMNIS (il affiche le nombre) */
       const r2 = await NAT.pontList(), actifs = (r2.ok || []).filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide'));
       await conversations(actifs.slice(0, 30)).catch(e => console.warn('conversations', e));
-      if (NAT.pontValidations) { const att = actifs.map(x => ({ id: x.prop.id, titre: x.prop.titre, f: feuEnAttente(x.prop.id) })).filter(x => x.f).map(x => ({ id: x.id, titre: x.titre, etape: x.f.etape, depuis: Math.floor(x.f.depuis / 1000) })); await NAT.pontValidations(att).catch(() => { }); }
+      if (NAT.pontValidations) { const att = actifs.map(x => ({ id: x.prop.id, titre: x.prop.titre, f: feuEnAttente(x.prop.id) })).filter(x => x.f).map(x => ({ id: x.id, titre: x.titre, etape: x.f.etape, depuis: Math.floor(x.f.depuis / 1000), details: { question: x.f.titre, ...(x.f.details || {}) } })); await NAT.pontValidations(att).catch(() => { }); }
       await ttDrafts();
     }
     return n;
   }
+  /* ---------- depuis l'appli téléphone ----------
+     Tu as posté la vidéo à la main sur TikTok : elle compte comme publiée maintenant. Avec le lien (…/video/<numéro>),
+     OMNIS retrouve ses chiffres par l'API TikTok comme pour une publication automatique. */
+  async function telephonePoste(id, url) {
+    if (!mem()[id] && !(await list()).some(x => x.prop.id === id)) return false;
+    const v = /\/video\/(\d{8,25})/.exec(url || ''), x = mem()[id] || {};
+    setMem(id, { pubAt: x.pubAt || new Date().toISOString(), ...(v ? { ttPost: v[1] } : {}) });
+    await NAT.pontRetour({ id, data: { publication: { publie: true, plateforme: 'tiktok', manuel: true, ...(v ? { id: v[1] } : {}), ...(url ? { url } : {}), le: Math.floor(Date.now() / 1000), ...ttCompte() } } });
+    return true;
+  }
+  /* les chiffres que tu as recopiés : part regardée = durée moyenne regardée / durée de la vidéo */
+  async function telephoneChiffres(id, c) {
+    const x = mem()[id]; if (!x) return false;
+    const pct = c.regardeS != null && x.duree ? Math.min(100, Math.round(c.regardeS / x.duree * 1000) / 10) : null;
+    setMem(id, { manuel: { ...(x.manuel || {}), ...(c.vues != null ? { vues: c.vues } : {}), ...(pct != null ? { pctVu: pct } : {}), ...(c.pctEntier != null ? { pctEntier: c.pctEntier } : {}), le: Date.now() } });
+    await stats().catch(e => console.warn('stats OMNIS', e));
+    return true;
+  }
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES, conversation };
+  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES, conversation, telephonePoste, telephoneChiffres };
 }

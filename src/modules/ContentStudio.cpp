@@ -4,6 +4,7 @@
 #include "core/ArbreVivant.hpp"
 #include "core/Juge.hpp"
 #include "modules/JugeAtelier.hpp"
+#include "modules/VisuelsOmnis.hpp"
 #include "core/LocalBrain.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
@@ -640,6 +641,9 @@ ArbreFaits FaitsSeance(const std::vector<Feedback>& mine, const fs::path& bridge
     ArbreFaits f{{"format", format}, {"en_attente", std::to_string(pending)}, {"publiees_aujourdhui", std::to_string(madeToday)}};
     if (source == "demande") f["demande_spectateur"] = "oui";
     if (source == "suite") f["serie_en_cours"] = "oui";
+    // Le générateur d'images sur le PC (tools/generation) écrit son état toutes les 30 s : vu dans les 24 h, je compte dessus.
+    if (const nlohmann::json g = ReadJson(bridge / L"generation" / L"etat.json"); g.is_object() && now - g.value("le", 0LL) < 86400 && g.value("pret", false))
+        f["generateur_local"] = g.value("video", false) ? "clips" : "images";
     const Feedback* dernier = nullptr;
     for (const auto& x : mine)
         if (x.publie && (!dernier || x.publieLe > dernier->publieLe)) dernier = &x;
@@ -1341,8 +1345,35 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         f["duree"] = std::to_string(static_cast<int>(std::lround(info.duree)));
         f["nb_lignes"] = std::to_string(best.lignes.size());
         if (!info.voix.empty()) f["voix"] = info.voix;
+        if (!best.besoin.empty()) f["besoin"] = "tournage";
         const ArbreParcours apres = Parcourir(arbre, f);
         j["arbre"] = ParcoursJson(apres);
+        if (jugeOmnis) {
+            // Mes visuels, écrits par moi : seulement si mon arbre a décidé des images générées pour cette vidéo.
+            const auto ia = apres.faits.find("ia_visuels");
+            if (ia != apres.faits.end() && ia->second == "oui") {
+                const auto gl = f.find("generateur_local");
+                const int nClips = gl != f.end() && gl->second == "clips" ? 1 : 0;
+                const std::string savoirV = ArbreSavoirDuParcours(arbre, apres, {"visuels"}, 1400);
+                GenerateOptions ov;
+                ov.maxTokens = 1800;
+                ov.temperature = 0.6f;
+                ov.grammar = kVisuelsGrammar;
+                ov.stop = stop;
+                const auto v = EcrireVisuels(best, format, 3, nClips, "omnis", savoirV, [&](const std::string& sys, const std::string& user) {
+                    if (stop.stop_requested()) return std::string{};
+                    return ctx.brain.Generate({{"system", sys}, {"user", user}}, ov).value_or(std::string{});
+                });
+                if (!v.empty()) {
+                    j["visuels"] = VisuelsJson(v);
+                    int gabarits = 0;
+                    for (const auto& x : v) gabarits += x.origine == "gabarit";
+                    log::Info("ContentStudio: {} visuel(s) écrits par moi ({} de secours)", v.size(), gabarits);
+                    if (gabarits)  // mon skill tree le retient : la prochaine fois, je sais ce qui manquait
+                        ApprendreDansArbre(ctx, bridge, "prompt_image", "Mes prompts ratent parfois le contrôle : suivre le gabarit point par point (plan et angle, chaque lumière, style recopié mot pour mot, « No text… » à la fin).", "visuels", now);
+                }
+            }
+        }
         ArbreParcours reste = apres;
         if (jugeOmnis && !apres.trous.empty()) {
             // Autonome : je comble mes trous moi-même, par analogie ; mes vidéos diront si j'ai eu raison.

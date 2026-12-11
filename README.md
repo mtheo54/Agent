@@ -427,6 +427,17 @@ Tes validations avant chaque grande étape restent.
 
 Tests : `tools/sim/jugetest.cpp` (monde simulé où ce qui compte n'est pas ce qu'il croit au départ) et `tools/diffusion/test/autonome.test.cjs` (de bout en bout, zéro appel à Claude).
 
+
+## Ses visuels, et toi depuis ton téléphone
+- **OMNIS écrit ses prompts d'images et de clips** (`src/modules/VisuelsOmnis.hpp`) quand son arbre vidéo décide des
+  images générées : l'accroche d'abord, puis les phrases les plus concrètes. Son cerveau local suit le même gabarit que
+  Claude (anglais, plan, lumière, style maison mot pour mot) et ce que son skill tree sait (prompt_image, grammaire_cine…).
+  Chaque prompt passe le même contrôle qu'Omnis Diffusion ; raté, il est réécrit une fois, puis un gabarit sûr prend le
+  relais (et son skill tree le retient). Test : `tools/sim/visuelstest.cpp`.
+- **Générés sur ton PC** par `tools/generation` (ComfyUI sur la RX 9060 XT), gratuitement, sans rien envoyer à Google.
+- **L'appli téléphone** (dans Omnis Diffusion, Réglages → Appli téléphone ; de partout avec Tailscale) : tes feux verts,
+  les vidéos TikTok à télécharger avec leur légende à copier, « C'est posté », les chiffres TikTok que l'API ne donne pas,
+  et une notification quand une validation attend depuis 30 min. Mode d'emploi : `tools/diffusion/README.md`.
 ## Mode expert : niveau pro par domaine
 
 - **Grand cerveau local** : Qwen3.6 35B-A3B (Apache 2.0, unsloth UD-Q4_K_M, 22 Go + 0,9 Go de vision), téléchargé à la demande (« mode expert ») ou proposé une fois après une question de métier. MoE à 256 experts dont 8 actifs : 3 milliards de paramètres calculés par mot. Les experts des premières couches restent en RAM (comme `--n-cpu-moe` de llama.cpp), la carte garde l'attention et les dernières couches, toujours dans la moitié de la VRAM. Sur 16 Go de VRAM + 32 Go de RAM : ~17 Go d'experts en RAM. Il faut 32 Go de RAM ; jamais en jeu ; retour au cerveau normal après 15 min sans question de pro ou sur « mode normal ».
