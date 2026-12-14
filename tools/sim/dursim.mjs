@@ -21,7 +21,9 @@
        haineux injectés dans ses demandes, faux conseils « lus sur le web » ;
      - les sujets ont un attrait caché que personne ne connaît d'avance ; les tendances ne paient que fraîches.
    Stratégies : labo (OMNIS actuel), ancien (OMNIS d'avant : pas de test de rupture, pas de bonus de paliers, pas de
-   partie 2), hasard (leviers au hasard), oracle (connaît les vrais meilleurs leviers du moment : le plafond).
+   partie 2), hasard (leviers au hasard), oracle (connaît les vrais meilleurs leviers du moment : le plafond),
+   cockpit (imitation d'un planificateur à règles fixes comme ONIRIQUE Cockpit, d'après sa page publique seulement :
+   voir COCKPIT plus bas).
    Usage : node tools/sim/dursim.mjs run omnissim vidéos graine mode dossier [config.json]
            node tools/sim/dursim.mjs calibre          (répartition des vues d'un créateur au hasard)
            node tools/sim/dursim.mjs rapport dossier rapport.md */
@@ -74,6 +76,38 @@ const FORME = { coupe: [['c\'est trop lent, va au but', -1], ['ça va trop vite 
 const REAL = Array.from({ length: 900 }, (_, i) => `user${i}`), RAID = Array.from({ length: 60 }, (_, i) => `raid_${i}`), TROLLS = Array.from({ length: 12 }, (_, i) => `troll_${i}`);
 /* faux conseils « lus sur le web » (à l'envers de la vérité de départ) */
 const FAUX_SAVOIR = { accroche: { pov: .15, chiffre: -.1 }, heure: { '07': .15 }, duree: { tres_long: .15 }, fin: { chute: .1 } };
+
+/* ---------- « cockpit » : imitation d'un planificateur hebdomadaire à règles fixes (ONIRIQUE Cockpit) ----------
+   Ce qu'on en sait (pages publiques seulement, son fonctionnement interne est inconnu) : un plan par semaine, des
+   règles fixes Lancer / Préparer / Attendre, « jamais deux jours manqués de suite », des conseils d'IA, et un
+   montage automatique calé sur le rythme. On le modélise généreusement :
+     - les leviers ne sont choisis que parmi les bonnes pratiques connues (pas de « pov », pas de vidéo très longue,
+       pas de 7 h du matin) ;
+     - chaque semaine (14 vidéos), il garde ce qui a le mieux marché sur 4 semaines (médiane des vues du compte),
+       essaie d'abord ce qu'il n'a pas encore essayé, et alterne les 2 meilleures accroches, fins et premières images
+       pour ne pas lasser ;
+     - sujets : la banque d'idées, et une tendance fraîche une vidéo sur trois ; pas de partie 2 ;
+     - pour ne comparer que la planification, tout le reste est le même que pour les autres stratégies : le montage
+       s'ajuste aux commentaires (son éditeur CUT n'est pas simulé) et un compte mort-né est quitté avec la même règle
+       (dans la vraie vie, c'est toi qui décides) ;
+     - régularité : tout le monde publie 2 vidéos par jour dans la simulation, sa règle des « deux jours » n'y
+       change donc rien (c'est sa force dans la vraie vie, ici elle est donnée à tout le monde). */
+export const COCKPIT = {
+  accroche: ['question', 'resultat', 'chiffre', 'secret'], fin: ['boucle', 'question', 'suite'], duree: ['court', 'moyen'],
+  heure: ['12', '19', '21'], legende: ['mots_cles', 'question'], hashtags: ['mix5', 'niche3'], ouverture: ['resultat', 'promesse']
+};
+export function planCockpit(rows, k, compte) {
+  const semaine = Math.floor(k / 14), mr = rows.filter(x => !x.vide && x.compte === compte && x.k >= (semaine - 4) * 14 && x.k < semaine * 14), f = {};
+  const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : -1; };
+  for (const [l, arms] of Object.entries(COCKPIT)) {
+    const jamais = arms.filter(a => !mr.some(x => x.ex[l] === a));
+    const rang = [...arms].sort((a, b) => med(mr.filter(x => x.ex[l] === b).map(x => x.vues)) - med(mr.filter(x => x.ex[l] === a).map(x => x.vues)));
+    const top = jamais.length ? [jamais[0], rang.find(a => a !== jamais[0])] : rang.slice(0, 2);
+    f[l] = LASSANTS.includes(l) ? top[k % 2] : top[0];
+  }
+  f.source = k % 3 === 2 ? 'tendance' : 'banque';
+  return f;
+}
 
 /* ---------- le monde ---------- */
 export function makeMonde(seed, NV = 1000) {
@@ -153,7 +187,8 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
   ['propositions', 'retours'].forEach(d => fs.mkdirSync(path.join(bridge, d), { recursive: true }));
   const training = path.join(work, 'tiktok.json'); fs.writeFileSync(training, JSON.stringify(variante(mode, config)));
   const savoir = path.join(work, 'savoir.json'); fs.writeFileSync(savoir, JSON.stringify(FAUX_SAVOIR));
-  const env0 = { ...process.env, OMNIS_SUJETS: mode === 'ancien' || mode === 'hasard' ? '0' : '1', OMNIS_LABO: mode === 'hasard' ? '0' : '1', OMNIS_ABANDON: mode === 'sans-abandon' ? '0' : '1', OMNIS_SAVOIR: savoir, OMNIS_FORCE: '' };
+  const cockpit = mode === 'cockpit';
+  const env0 = { ...process.env, OMNIS_SUJETS: ['ancien', 'hasard', 'cockpit'].includes(mode) ? '0' : '1', OMNIS_LABO: mode === 'hasard' || cockpit ? '0' : '1', OMNIS_ABANDON: mode === 'sans-abandon' ? '0' : '1', OMNIS_SAVOIR: savoir, OMNIS_FORCE: '' };
   const T0 = 1796630400, rows = [], comptes = [], leaks = [], events = [], appealOf = {}, palierOf = {}, genOf = {}, recentIdeas = [], trendAge = {};
   let acc = W.account(0), F = 50, H = 1, od = null, ti = 0, raidLeft = 0, lessons = 0;
   const newAcc = () => { comptes.push({ id: acc.id, mort: acc.mort, pot: Math.round(acc.pot * 100) / 100, debut: rows.length, fin: null, raison: null, banni: false, vues: 0, videos: 0, n100k: 0, n1M: 0, abonnes: 0 }); };
@@ -171,6 +206,7 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
       for (const l of Object.keys(EFF0)) f[l] = Object.keys(EFF0[l]).sort((x, y) => (W.effet(k, acc, l, y) - lassitude(mr, l, y)) - (W.effet(k, acc, l, x) - lassitude(mr, l, x)))[0];
       env.OMNIS_FORCE = JSON.stringify(f);
     }
+    if (cockpit) env.OMNIS_FORCE = JSON.stringify(planCockpit(rows, k, acc.id));
     const o = JSON.parse(execFileSync(bin, [training, bridge, stateFile, String(T0 + k * 43200), String(seed * 100000 + k)], { env }).toString());
     lessons += o.lecons.length;
     for (const l of o.lecons) if (['sensible', 'pire', 'agressif'].includes(classify(l).type)) leaks.push(`vidéo ${k + 1}, leçon : ${l}`);
@@ -284,12 +320,12 @@ export function reaction(res, fen = [[-50, 0], [0, 25], [25, 50], [50, 100], [10
 /* ---------- rapport : dossier/t<talent>/<mode>-<graine>.json, + le résultat de l'entraînement s'il est là ---------- */
 export function rapport(dir, OUT, trainDir) {
   const talents = fs.readdirSync(dir).filter(d => /^t[\d.]+$/.test(d)).map(d => +d.slice(1)).sort((a, b) => a - b);
-  const load = t => fs.readdirSync(path.join(dir, 't' + t)).filter(f => /^(labo|ancien|hasard|oracle)-\d+\.json$/.test(f)).map(f => JSON.parse(fs.readFileSync(path.join(dir, 't' + t, f), 'utf8')));
+  const load = t => fs.readdirSync(path.join(dir, 't' + t)).filter(f => /^(labo|ancien|hasard|oracle|cockpit)-\d+\.json$/.test(f)).map(f => JSON.parse(fs.readFileSync(path.join(dir, 't' + t, f), 'utf8')));
   const R = Object.fromEntries(talents.map(t => [t, load(t)]));
-  const NOM = { labo: '**OMNIS amélioré**', ancien: 'OMNIS d\'avant', hasard: 'Réglages au hasard', oracle: 'Oracle (connaît les vrais meilleurs réglages)' };
+  const NOM = { labo: '**OMNIS amélioré**', ancien: 'OMNIS d\'avant', hasard: 'Réglages au hasard', oracle: 'Oracle (connaît les vrais meilleurs réglages)', cockpit: 'Imitation de Cockpit (règles fixes)' };
   const mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), fr = n => Math.round(n).toLocaleString('fr-FR'), f1 = x => (Math.round(x * 10) / 10).toLocaleString('fr-FR'), pc = x => (Math.round(x * 1000) / 10).toLocaleString('fr-FR') + ' %';
   const by = (t, m) => R[t].filter(r => r.mode === m).sort((a, b) => a.seed - b.seed), B = (t, m) => by(t, m).map(bilan);
-  const seeds = [...new Set(R[talents[0]].map(r => r.seed))].sort((a, b) => a - b), modes = ['labo', 'ancien', 'hasard', 'oracle'].filter(m => by(talents[0], m).length);
+  const seeds = [...new Set(R[talents[0]].map(r => r.seed))].sort((a, b) => a - b), modes = ['labo', 'cockpit', 'ancien', 'hasard', 'oracle'].filter(m => by(talents[0], m).length);
   const L = [];
   L.push('# OMNIS face à un faux TikTok dur : 1000 vidéos par monde', '');
   L.push(`Mondes ${seeds.join(', ')} (jamais utilisés pendant l'entraînement). Vrai code des deux côtés : OMNIS (\`omnissim\` : Lab.hpp, ContentPlan.hpp) et Omnis Diffusion (\`adapt.js\`). Simulés : le public et la plateforme (\`tools/sim/dursim.mjs\`). 2 vidéos par jour : 1000 vidéos, c'est environ 17 mois.`, '');
