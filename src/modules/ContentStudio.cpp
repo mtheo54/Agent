@@ -1160,7 +1160,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         for (const auto& [k, v] : rp.choix.items())
             if (v.is_string()) choice[k] = v.get<std::string>();
     } else if (!lab.Empty())
-        choice = ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed);
+        choice = ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed, lab.explore * LabExploreFacteur(lab, mine), LabPartsRecentes(lab, mine));
     // Une vidéo ratée à retenter (bilan à 12 h) passe une fois sur deux avant le reste (jamais avant ta demande).
     nlohmann::json aRefaire = ReadJson(ctx.dataDir / L"a_refaire.json");
     nlohmann::json refait;
@@ -1386,6 +1386,8 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                 if (const LabArm* a = L.Arm(choice[L.id])) dif[L.id] = {{"bras", a->id}, {"consigne", a->consigne}};
         j["diffusion"] = dif;
     }
+    // Raid de haine récent, ou vidéo qui vient de percer : commentaires fermés sur celle-ci (Omnis Diffusion le fait sur TikTok).
+    if (const std::string pq = lab.Empty() ? std::string{} : LabProteger(lab, mine); !pq.empty()) j["commentaires"] = {{"fermes", true}, {"pourquoi", pq}};
     if (!refait.is_null()) j["refait"] = refait.value("id", std::string{});
     if (!arbre.Empty()) {
         // Parcours complet avec la vidéo réelle (durée, lignes, voix) : il voyage avec la proposition.

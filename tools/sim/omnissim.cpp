@@ -103,7 +103,8 @@ int main(int argc, char** argv) {
     const bool mayQuit = !std::getenv("OMNIS_ABANDON") || std::string(std::getenv("OMNIS_ABANDON")) != "0";
     out["compte"] = {{"id", compte}, {"videos", verdict.videos}, {"mediane", verdict.recent}, {"abandon", mayQuit && verdict.abandon}, {"raison", verdict.raison}};
     LabChoice choice;
-    if (learn) choice = ChooseArms(lab, belief, seed, allowed, std::getenv("OMNIS_EXPLORE") ? std::atof(std::getenv("OMNIS_EXPLORE")) : -1.0);
+    if (learn) choice = ChooseArms(lab, belief, seed, allowed, (std::getenv("OMNIS_EXPLORE") ? std::atof(std::getenv("OMNIS_EXPLORE")) : lab.explore) * LabExploreFacteur(lab, mine),
+                                   LabPartsRecentes(lab, mine));
     else {
         std::mt19937 r0(seed);
         for (const auto& L : lab.leviers) {
@@ -168,6 +169,7 @@ int main(int argc, char** argv) {
         json pj = ProposalJson(info, s);
         pj["experience"] = choice;
         pj["cible"] = std::round(target);
+        if (const std::string pq = LabProteger(lab, mine); !pq.empty()) pj["commentaires"] = {{"fermes", true}, {"pourquoi", pq}};
         Write(bridge / "propositions" / (info.id + ".json"), pj.dump(1));
         out["experience"] = choice;
         out["decouvertes"] = json::array();

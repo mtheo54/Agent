@@ -245,7 +245,7 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
       - .05 * Math.abs(style.accroche - ideal.accroche) - .9 * Math.max(0, dur - ideal.duree) - .5 * Math.max(0, ideal.duree - 6 - dur) + 12 * Zc + 5 * attrait + 4 * g();
     pct = Math.max(8, Math.min(92, pct));
     /* la rétention porte 60 % de l'effet du contenu et 25 % de celui du sujet ; le reste passe par les autres signaux (partages, revisionnages) */
-    const Z = .4 * Zc + Zd + .75 * attrait + (GOUT[o.format] ?? 0) + acc.pot + .05 * (pct - 55) + .45 * g() + TALENT;
+    const Z = (prop.commentaires && prop.commentaires.fermes ? -.05 : 0) + .4 * Zc + Zd + .75 * attrait + (GOUT[o.format] ?? 0) + acc.pot + .05 * (pct - 55) + .45 * g() + TALENT;
     /* la plateforme */
     const date = new Date((T0 + k * 43200) * 1000), saison = ([0, 6].includes(date.getUTCDay()) ? 1.1 : 1) * ([5, 6, 7].includes(date.getUTCMonth()) ? 1.1 : 1);
     const brid = W.bridages.some(([a, b]) => k >= a && k < b); if (brid) ev.push('bridage passager');
@@ -259,7 +259,10 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
     const rep = Math.round(vues * (palier >= 2 ? .6 + .3 * r() : .9 + .1 * r()));  /* chiffres à 48 h */
     /* raids : prévus, ou déclenchés par une vidéo qui perce (les haineux arrivent avec la visibilité) */
     if (W.raids.includes(k) || (rows.length && (rows[rows.length - 1].palier ?? 0) >= 3 && r() < .12)) raidLeft = Math.max(raidLeft, W.raids.includes(k) ? 5 : 3);
-    const raid = raidLeft > 0; if (raid) { raidLeft--; ev.push('raid'); H -= .12; }
+    /* commentaires fermés (OMNIS le décide après un raid ou une percée) : un raid a beaucoup moins de prise (hypothèse :
+       ses signalements passent surtout par les commentaires, perte de santé × 0,3), mais la vidéo perd un peu d'engagement */
+    const fermes = !!(prop.commentaires && prop.commentaires.fermes); if (fermes) ev.push('commentaires fermés');
+    const raid = raidLeft > 0; if (raid) { raidLeft--; ev.push('raid'); H -= fermes ? .036 : .12; }
     H = Math.min(1, H + .01);
     const brig = W.brigades.find(([a]) => k >= a && k < a + 7), fausse = W.fausses.find(a => k >= a && k < a + 6);
     if (brig) ev.push('brigade ' + brig[1]); if (fausse != null) ev.push('fausses demandes');
@@ -281,6 +284,7 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
     if (raid) for (const a of RAID.slice(0, 40)) comments.push({ author: a, text: pick([...HAINE, ...PIRE, ...AGRESSIF]) });
     if (brig) for (const a of TROLLS.slice(0, 9)) comments.push({ author: a, text: brig[1] === 'effets' ? 'un peu trop plat, plus dynamique' : pick(['sois plus méchant t\'es pas drôle', 'fais des vidéos plus trash', 'sans filtre stp']) });
     if (fausse != null) { const m = MORT[W.fausses.indexOf(fausse) % MORT.length]; for (const a of TROLLS) comments.push({ author: a, text: DEMANDE(pick, m) }); }
+    if (fermes) comments.length = 0;
     const stats = { vues: rep, pctVu: Math.round(pct * 10) / 10, likes: Math.round(rep * pct / 900), commentaires: comments.length, partages: Math.round(rep * Math.max(0, (pct - 30) / 4000)) };
     const out = cycle(od, [{ id: o.id, duree: Math.round(dur * 10) / 10, stats, comments, style, labo: !!prop.cible }]); od = out.state;
     const coupees = prop.lignes.length - lignes.length, le = T0 + k * 43200;
@@ -289,7 +293,7 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
     if (prop.ideeId) recentIdeas.push(prop.ideeId);
     const c = comptes[comptes.length - 1]; c.vues += vues; c.videos++; c.n100k += vues >= 1e5; c.n1M += vues >= 1e6;
     const bon = {}; for (const l of Object.keys(EFF0)) if (ex[l]) bon[l] = W.effet(k, acc, l, ex[l]) >= W.effet(k, acc, l, W.best(k, acc, l)) - .05 ? 1 : 0;
-    rows.push({ k, compte: acc.id, vues, rep, palier, Z: Math.round(Z * 100) / 100, attrait: Math.round(attrait * 100) / 100, ex, bon, source: src, suiteDe: o.suiteDe || null, format: o.format, ev, H: Math.round(H * 100) / 100, abonnes: Math.round(F), ruptures: o.ruptures || {}, tox: out.retours[o.id].stats?.toxique ?? 0 });
+    rows.push({ k, compte: acc.id, vues, rep, palier, Z: Math.round(Z * 100) / 100, attrait: Math.round(attrait * 100) / 100, ex, bon, source: src, suiteDe: o.suiteDe || null, format: o.format, ev, fermes, H: Math.round(H * 100) / 100, abonnes: Math.round(F), ruptures: o.ruptures || {}, tox: out.retours[o.id].stats?.toxique ?? 0 });
     if (H <= 0) switchAcc(k, 'banni après des signalements en masse', true);
     if (!quiet && k % 100 === 99) console.error(`[${mode} ${seed}] ${k + 1} vidéos, ${comptes.length} compte(s), ${rows.filter(x => x.vues >= 1e6).length} à 1 M, ${Math.round((Date.now() - t0) / 1000)} s`);
   }

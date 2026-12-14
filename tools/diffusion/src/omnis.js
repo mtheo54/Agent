@@ -10,6 +10,7 @@
 import TT from '../../../assets/persona/tiktok.json';
 import { S, add, snap, clearHist } from './state.js';
 import { fr } from './util.js';
+import { regularite } from './regularite.js';
 import { conversationHtml } from './conversation.js';
 import { GABARIT, EXEMPLES, STYLES, stylesTxt, verifierPrompt, corrigerPrompt, cleVisuel, stylesMelanges, dureePrompt } from './prompts.js';
 import * as AD from './adapt.js';
@@ -297,7 +298,7 @@ Réponds en JSON :
     for (const s of OD().slots().filter(x => x.acc === 'omnis' && x.pf === 'tt' && x.st === 'cut' && x.file && x.prop && new Date(x.at) - Date.now() < 10 * 60e3 && !(x.reessai && x.reessai > Date.now()))) {
       const data = await NAT.readFile(s.file).catch(() => null); if (!data) { OD().setSlot(s.id, { err: 'Fichier introuvable : ' + s.file, reessai: Date.now() + 3600e3 }); continue; }
       let r = null, how = 'brouillon';
-      if (direct) { r = await NAT.ttPost({ acc: 'omnis', data, mime: 'video/mp4', title: s.legende || s.cut, durationSec: (mem()[s.prop] || {}).duree }); how = 'direct'; if (r.error && r.code === 'privacy') { msg(r.error + ' : envoi en brouillon à la place.'); r = null; } }
+      if (direct) { r = await NAT.ttPost({ acc: 'omnis', data, mime: 'video/mp4', title: s.legende || s.cut, durationSec: (mem()[s.prop] || {}).duree, commentairesFermes: !!(mem()[s.prop] || {}).fermes }); how = 'direct'; if (r.error && r.code === 'privacy') { msg(r.error + ' : envoi en brouillon à la place.'); r = null; } }
       if (!r) { r = await NAT.ttUpload({ acc: 'omnis', data, mime: 'video/mp4' }); how = 'brouillon'; }
       if (r.error) { const n = (s.echecs || 0) + 1; OD().setSlot(s.id, { err: r.error, echecs: n, reessai: Date.now() + Math.min(6 * 3600e3, 5 * 60e3 * 2 ** (n - 1)) }); continue; }
       OD().setSlot(s.id, { echecs: 0, reessai: null });
@@ -805,7 +806,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf, bruitages: d.bruitJoue } } });
       const pub = await publish(p, v, out.blob, slot, at);
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
-      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleOf(p), labo: !!p.cible });
+      setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleOf(p), labo: !!p.cible, fermes: !!(p.commentaires && p.commentaires.fermes) });
       at.etat = 'publie'; await saveAt(p.id, at);
       NAT.notify({ title: 'Vidéo d\'OMNIS prête', body: `« ${p.titre} » validée par ${p.autonome && p.juge && p.juge.par === 'omnis' ? 'le juge d\'OMNIS' : 'OMNIS et Claude'} en ${at.tours.length} tour${at.tours.length > 1 ? 's' : ''} (${Object.entries(notes).map(([k, x]) => `${k} ${x}`).join(', ')}), ${new Date(slot.at).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' })}.` });
       return 'publie';
@@ -844,6 +845,15 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
     for (const x of items) { const html = conversation(x.prop, x.atelier); if (convVue.get(x.prop.id) === html) continue;
       const r = await NAT.pontConversation({ id: x.prop.id, html }).catch(() => null); if (r && r.ok) convVue.set(x.prop.id, html); }
   }
+  /* Régularité (la force d'un planificateur comme Cockpit : « jamais deux jours manqués de suite ») : si OMNIS n'a rien
+     publié depuis plus de 30 h et que rien n'est programmé dans les 12 h, un rappel par jour au plus ; il dit ce qui
+     bloque (tes feux verts, ou un PC jamais au repos pour qu'il prépare). */
+  async function rappelRegularite(att) {
+    if (!NAT || !NAT.notify) return null;
+    const r = regularite(Object.values(mem()), OD().slots().filter(x => x.acc === 'omnis'), att.length, OD().store.get('od-rappelreg', 0), Date.now());
+    if (!r) return null;
+    OD().store.set('od-rappelreg', Date.now()); NAT.notify({ title: 'OMNIS : pas de vidéo depuis plus d\'un jour', body: r }); return r;
+  }
   async function passe() {
     let n = 0;
     {
@@ -856,6 +866,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       /* ce qui attend ta réponse, pour le launcher d'OMNIS (il affiche le nombre) */
       const r2 = await NAT.pontList(), actifs = (r2.ok || []).filter(x => !x.retour || (x.atelier && x.atelier.etat === 'valide'));
       await conversations(actifs.slice(0, 30)).catch(e => console.warn('conversations', e));
+      { const att = actifs.map(x => feuEnAttente(x.prop.id)).filter(Boolean); await rappelRegularite(att).catch(e => console.warn('régularité', e)); }
       if (NAT.pontValidations) { const att = actifs.map(x => ({ id: x.prop.id, titre: x.prop.titre, f: feuEnAttente(x.prop.id) })).filter(x => x.f).map(x => ({ id: x.id, titre: x.titre, etape: x.f.etape, depuis: Math.floor(x.f.depuis / 1000), details: { question: x.f.titre, ...(x.f.details || {}) } })); await NAT.pontValidations(att).catch(() => { }); }
       await ttDrafts();
     }
@@ -882,5 +893,6 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
   /* la proposition d'OMNIS derrière une vidéo YouTube publiée (pour répondre aux commentaires avec le bon contexte) */
   async function videoOf(ytId) { const m = mem(), id = Object.keys(m).find(k => m[k].yt === ytId); if (!id) return null; const it = (await list()).find(x => x.prop.id === id); return it ? it.prop : null; }
   async function list() { if (!NAT || !NAT.pontList) return []; const r = await NAT.pontList(); return r.ok || []; }
-  return { run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES, conversation, telephonePoste, telephoneChiffres };
+  return { rappelRegularite, run, list, juge, build, videoOf, ttDrafts, styleNow, adState, chaine: TT.chaine, busy: () => busy, tournage: tgDe, tournerMaintenant, sansTournage, feuEnAttente, repondre, apercu, ETAPES, conversation, telephonePoste, telephoneChiffres };
 }
+

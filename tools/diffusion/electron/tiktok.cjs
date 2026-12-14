@@ -89,12 +89,13 @@ async function creatorInfo(cred, tok) {
 }
 /* publication directe (Direct Post), étiquetée « générée par IA ». La visibilité est celle choisie dans les réglages et
    doit faire partie de celles que TikTok propose pour ce compte ; une appli non auditée n'a que SELF_ONLY (privé). */
-async function post(cred, { data, mime = 'video/mp4', title, privacy, durationSec }) {
+/* commentairesFermes : OMNIS ferme les commentaires d'une vidéo pendant un raid de haine ou juste après une percée */
+async function post(cred, { data, mime = 'video/mp4', title, privacy, durationSec, commentairesFermes = false }) {
   const tok = await access(cred), info = await creatorInfo(cred, tok); /* un seul rafraîchissement : le jeton tourne */
   if (!privacy || !info.privacy.includes(privacy)) throw Object.assign(new Error(info.privacy.length ? `TikTok : la visibilité choisie n'est pas permise pour ce compte (permises : ${info.privacy.join(', ')})` : 'TikTok : ce compte ne peut pas publier pour l\'instant'), { code: 'privacy', options: info.privacy });
   if (info.maxSec && durationSec && durationSec > info.maxSec) throw Object.assign(new Error(`TikTok : vidéo trop longue pour ce compte (${info.maxSec} s au plus)`), { code: 'api' });
   const buf = Buffer.from(data);
-  const d = await call(tok, '/v2/post/publish/video/init/', { post_info: { title: String(title || '').slice(0, 2200), privacy_level: privacy, disable_comment: info.commentOff, disable_duet: info.duetOff, disable_stitch: info.stitchOff, video_cover_timestamp_ms: 1000, is_aigc: true }, source_info: sourceInfo(buf.length) });
+  const d = await call(tok, '/v2/post/publish/video/init/', { post_info: { title: String(title || '').slice(0, 2200), privacy_level: privacy, disable_comment: info.commentOff || !!commentairesFermes, disable_duet: info.duetOff, disable_stitch: info.stitchOff, video_cover_timestamp_ms: 1000, is_aigc: true }, source_info: sourceInfo(buf.length) });
   await sendChunks(d.upload_url, buf, mime); return { publishId: d.publish_id };
 }
 /* état d'un envoi : SEND_TO_USER_INBOX (dans tes brouillons), PUBLISH_COMPLETE (publié), FAILED… */

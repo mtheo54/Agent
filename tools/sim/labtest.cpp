@@ -217,6 +217,48 @@ int main(int argc, char** argv) {
         CHECK(script.find("bruitages") == std::string::npos && script.find("légende") != std::string::npos && script.find("première image") == std::string::npos);
         CHECK(diff.find("bruitages (aucun)") != std::string::npos);
     }
+    // Exploiter, varier, protéger (pistes tirées de cockpitsim) : réglages lus, et effets.
+    {
+        LabConfig c = ParseLab(nlohmann::json::parse(R"({"labo":{"exploite":{"actif":true,"fenetre":10,"part":0.2,"facteur":0.3},
+            "varier":{"actif":true,"fenetre":20,"seuil":0.4,"penalite":5},"protection":{"actif":true,"toxique":0.4,"percee":500000},
+            "leviers":[{"id":"accroche","lasse":true,"bras":[{"id":"a"},{"id":"b"}]},{"id":"heure","bras":[{"id":"x"},{"id":"y"}]}]}})"));
+        CHECK(c.exploite.actif && c.exploite.fenetre == 10 && c.varier.penalite == 5 && c.protege.percee == 500000 && c.protege.minCommentaires == 20);
+        CHECK(c.Lever("accroche")->lasse && !c.Lever("heure")->lasse);
+        CHECK(!ParseLab(nlohmann::json::parse(R"({"labo":{"leviers":[]}})")).exploite.actif);  // éteint par défaut
+        std::vector<Feedback> m;
+        for (int i = 0; i < 20; ++i) {
+            Feedback f;
+            f.id = "m" + std::to_string(i), f.publie = true, f.publieLe = 1000 + i, f.vues = i >= 16 ? 200000 : 900;
+            f.experience = {{"accroche", "a"}, {"heure", "x"}};
+            f.commentaires = 50;
+            m.push_back(f);
+        }
+        CHECK(std::abs(LabExploreFacteur(c, m) - 0.3) < 1e-9);  // 10 dernières : 4 à 100 000 sur 10 = 40 % >= 20 % -> exploite
+        c.exploite.part = 0.5;
+        CHECK(LabExploreFacteur(c, m) == 1.0);
+        c.exploite.part = 0.2;
+        CHECK(std::abs(LabExploreFacteur(c, m) - 0.3) < 1e-9);
+        const LabParts parts = LabPartsRecentes(c, m);
+        CHECK(parts.count("accroche") && std::abs(parts.at("accroche").at("a") - 1.0) < 1e-9 && !parts.count("heure"));
+        // « a » usé à 100 % : même s'il est un peu meilleur, il cède la place à « b »
+        LabBelief b = BuildBelief(c, {});
+        int nb = 0;
+        for (std::uint32_t sd = 0; sd < 40; ++sd) nb += ChooseArms(c, b, sd, {}, 0.0, parts).at("accroche") == "b";
+        CHECK(nb == 40);
+        nb = 0;
+        for (std::uint32_t sd = 0; sd < 40; ++sd) nb += ChooseArms(c, b, sd, {}, 0.0, {}).at("accroche") == "b";
+        CHECK(nb < 40);  // sans les parts, rien ne pousse vers « b »
+        // protection : raid (toxique sur assez de commentaires), percée, rien
+        CHECK(LabProteger(c, m).empty());  // 200 000 vues < 500 000 et pas de haine : commentaires ouverts
+        m[18].toxique = 0.6;
+        CHECK(LabProteger(c, m).find("raid") != std::string::npos);
+        m[18].commentaires = 5;
+        CHECK(LabProteger(c, m).empty());  // 3 haineux sur 5 commentaires : pas un raid
+        m.back().vues = 2e6;
+        CHECK(LabProteger(c, m).find("percé") != std::string::npos);
+        c.protege.actif = false;
+        CHECK(LabProteger(c, m).empty());
+    }
     std::printf(fails ? "%d échec(s)\n" : "labtest : tout est bon\n", fails);
     return fails ? 1 : 0;
 }

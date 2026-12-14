@@ -31,6 +31,7 @@ struct LabArm {
 struct LabLever {
     std::string id, nom, qui;  // qui : « omnis » (script) ou « diffusion » (montage, publication)
     std::vector<LabArm> bras;
+    bool lasse = false;  // une formule répétée lasse le public (accroche, fin, première image) : voir VarierRule
     [[nodiscard]] const LabArm* Arm(const std::string& a) const {
         for (const auto& x : bras)
             if (x.id == a) return &x;
@@ -64,6 +65,30 @@ struct SuiteRule {
     double facteur = 4, vuesMin = 20000;
     int max = 2, recentes = 12;
 };
+// Exploiter quand ça marche : si au moins `part` des `fenetre` dernières vidéos du compte ont passé le premier palier
+// (100 000 vues), l'exploration est multipliée par `facteur` (le ré-essai aussi). Quand ça retombe (changement
+// d'algorithme, lassitude), elle revient d'elle-même. Simulation : à talent élevé, OMNIS explorait trop (cockpitsim).
+struct ExploitRule {
+    bool actif = false;
+    int fenetre = 20;
+    double part = 0.15, facteur = 0.5;
+};
+// Varier : une formule (bras d'un levier « lasse ») utilisée sur plus de `seuil` des `fenetre` dernières vidéos du
+// compte perd `penalite` × l'excès dans le choix. Il alterne alors ses meilleures formules, comme le fait un
+// planificateur à règles (« varie tes accroches »), au lieu d'user la meilleure jusqu'à la corde.
+struct VarierRule {
+    bool actif = false;
+    int fenetre = 30;
+    double seuil = 0.45, penalite = 1.0;
+};
+// Protéger le compte : après une vidéo envahie par la haine (part toxique >= `toxique` sur l'une des `recentes`
+// dernières), ou juste après une percée (>= `percee` vues : les raids suivent la visibilité), la vidéo suivante sort
+// commentaires fermés (TikTok : disable_comment). Moins de prise pour un raid et ses signalements en masse.
+struct ProtectRule {
+    bool actif = false;
+    double toxique = 0.45, percee = 0;  // percee 0 : pas de fermeture préventive
+    int recentes = 2, minCommentaires = 20;  // sur peu de commentaires, un ou deux haineux ne font pas un raid
+};
 inline constexpr double kLabExplore = 0.4;  // ampleur des tirages de Thompson (1 = pur)
 inline constexpr double kLabRetest = 0.1;   // part des vidéos où un levier reprend son bras le moins mesuré (voir ChooseArms)
 struct LabConfig {
@@ -74,6 +99,9 @@ struct LabConfig {
     RuptureRule ruptures;
     std::vector<LabPalier> paliers;
     SuiteRule suite;
+    ExploitRule exploite;
+    VarierRule varier;
+    ProtectRule protege;
     bool sujets = true;  // les idées de la banque sortent selon ce que leur sujet fait sur la chaîne
     std::vector<LabLever> leviers;
     [[nodiscard]] const LabLever* Lever(const std::string& l) const {
@@ -117,8 +145,28 @@ inline LabConfig ParseLab(const nlohmann::json& root) {
             c.compte.vuesMin = std::clamp(a.value("vues_min", 300.0), 10.0, 1e6);
             c.compte.quantile = std::clamp(a.value("quantile", 0.5), 0.1, 0.95);
         }
+        if (const auto& x = l.value("exploite", nlohmann::json::object()); x.is_object()) {
+            c.exploite.actif = x.value("actif", false);
+            c.exploite.fenetre = std::clamp(x.value("fenetre", 20), 5, 200);
+            c.exploite.part = std::clamp(x.value("part", 0.15), 0.01, 1.0);
+            c.exploite.facteur = std::clamp(x.value("facteur", 0.5), 0.0, 1.0);
+        }
+        if (const auto& x = l.value("varier", nlohmann::json::object()); x.is_object()) {
+            c.varier.actif = x.value("actif", false);
+            c.varier.fenetre = std::clamp(x.value("fenetre", 30), 5, 200);
+            c.varier.seuil = std::clamp(x.value("seuil", 0.45), 0.1, 1.0);
+            c.varier.penalite = std::clamp(x.value("penalite", 1.0), 0.0, 10.0);
+        }
+        if (const auto& x = l.value("protection", nlohmann::json::object()); x.is_object()) {
+            c.protege.actif = x.value("actif", false);
+            c.protege.toxique = std::clamp(x.value("toxique", 0.45), 0.01, 1.0);
+            c.protege.minCommentaires = std::clamp(x.value("min_commentaires", 20), 0, 10000);
+            c.protege.percee = std::clamp(x.value("percee", 0.0), 0.0, 1e9);
+            c.protege.recentes = std::clamp(x.value("recentes", 2), 1, 10);
+        }
         for (const auto& lv : l.value("leviers", nlohmann::json::array())) {
             LabLever L{lv.value("id", std::string{}), lv.value("nom", std::string{}), lv.value("qui", std::string{"omnis"}), {}};
+            L.lasse = lv.value("lasse", false);
             for (const auto& a : lv.value("bras", nlohmann::json::array()))
                 L.bras.push_back({a.value("id", std::string{}), a.value("nom", std::string{}), a.value("consigne", std::string{}),
                                   std::clamp(a.value("a_priori", 0.0), -0.3, 0.3)});
@@ -425,10 +473,52 @@ inline LabPosterior Posterior(const LabConfig& c, const LabBelief& b, const std:
 }
 
 using LabChoice = std::map<std::string, std::string>;  // levier -> bras
+using LabParts = std::map<std::string, std::map<std::string, double>>;  // levier -> bras -> part des vidéos récentes
+
+// Les vidéos publiées du compte, des plus anciennes aux plus récentes, avec leurs chiffres.
+inline std::vector<const Feedback*> LabRecentes(const std::vector<Feedback>& mine, int n) {
+    std::vector<const Feedback*> v;
+    for (const auto& f : mine)
+        if (f.publie && f.vues >= 0) v.push_back(&f);
+    std::stable_sort(v.begin(), v.end(), [](const Feedback* a, const Feedback* b) { return a->publieLe < b->publieLe; });
+    if (static_cast<int>(v.size()) > n) v.erase(v.begin(), v.end() - n);
+    return v;
+}
+// Multiplicateur de l'exploration (ExploitRule) : 1 tant que la chaîne ne perce pas assez souvent.
+inline double LabExploreFacteur(const LabConfig& c, const std::vector<Feedback>& mine) {
+    if (!c.exploite.actif) return 1.0;
+    const auto v = LabRecentes(mine, c.exploite.fenetre);
+    if (static_cast<int>(v.size()) < c.exploite.fenetre / 2) return 1.0;
+    const double palier = c.paliers.empty() ? 100000.0 : c.paliers.front().vues;
+    const double n = static_cast<double>(std::count_if(v.begin(), v.end(), [&](const Feedback* f) { return f->vues >= palier; }));
+    return n / static_cast<double>(v.size()) >= c.exploite.part ? c.exploite.facteur : 1.0;
+}
+// Fermer les commentaires de la prochaine vidéo ? Renvoie la raison (vide : non).
+inline std::string LabProteger(const LabConfig& c, const std::vector<Feedback>& mine) {
+    if (!c.protege.actif) return {};
+    const auto v = LabRecentes(mine, c.protege.recentes);
+    for (const Feedback* f : v)
+        if (f->toxique >= c.protege.toxique && f->commentaires >= c.protege.minCommentaires) return "raid de haine sur une vidéo récente : commentaires fermés le temps qu'il passe";
+    if (c.protege.percee > 0 && !v.empty() && v.back()->vues >= c.protege.percee) return "la dernière vidéo a percé : les raids suivent, commentaires fermés par prudence";
+    return {};
+}
+// Part de chaque formule des leviers « lasse » sur les vidéos récentes du compte (VarierRule ; vide si inactif).
+inline LabParts LabPartsRecentes(const LabConfig& c, const std::vector<Feedback>& mine) {
+    LabParts out;
+    if (!c.varier.actif) return out;
+    const auto v = LabRecentes(mine, c.varier.fenetre);
+    if (v.size() < 10) return out;  // trop peu de vidéos : rien ne lasse encore
+    for (const auto& L : c.leviers)
+        if (L.lasse)
+            for (const Feedback* f : v)
+                if (const auto it = f->experience.find(L.id); it != f->experience.end()) out[L.id][it->second] += 1.0 / static_cast<double>(v.size());
+    return out;
+}
 // Thompson linéaire : un tirage de TOUS les coefficients ensemble (covariance comprise), puis le meilleur bras de
 // chaque levier parmi ceux autorisés.
 inline LabChoice ChooseArms(const LabConfig& c, const LabBelief& b, std::uint32_t seed,
-                            const std::function<bool(const std::string&, const std::string&)>& allowed = {}, double explore = -1) {
+                            const std::function<bool(const std::string&, const std::string&)>& allowed = {}, double explore = -1,
+                            const LabParts& parts = {}) {
     if (explore < 0) explore = c.explore;
     std::mt19937 rng(seed);
     std::normal_distribution<double> N(0, 1);
@@ -444,7 +534,7 @@ inline LabChoice ChooseArms(const LabConfig& c, const LabBelief& b, std::uint32_
     // Ré-essai : l'algorithme change, et un bras jugé mauvais il y a 200 vidéos n'est plus jamais tiré par Thompson
     // (sa moyenne reste basse). Une vidéo sur 10, un levier au hasard reprend le bras le moins mesuré récemment.
     std::string retestLever, retestArm;
-    if (explore > 0 && std::uniform_real_distribution<double>(0, 1)(rng) < c.retest) {
+    if (explore > 0 && std::uniform_real_distribution<double>(0, 1)(rng) < c.retest * std::min(1.0, explore / std::max(1e-9, c.explore))) {
         const auto& Lv = c.leviers[rng() % c.leviers.size()];
         double least = 1e9;
         for (const auto& a : Lv.bras) {
@@ -466,7 +556,10 @@ inline LabChoice ChooseArms(const LabConfig& c, const LabBelief& b, std::uint32_
         for (const auto& a : Lv.bras) {
             if (allowed && !allowed(Lv.id, a.id)) continue;
             const int i = b.Col(Lv.id, a.id);
-            const double x = i >= 0 && i < static_cast<int>(draw.size()) ? draw[i] : ArmPrior(c, b.savoir, Lv.id, a.id) + N(rng) * 0.5;
+            double x = i >= 0 && i < static_cast<int>(draw.size()) ? draw[i] : ArmPrior(c, b.savoir, Lv.id, a.id) + N(rng) * 0.5;
+            if (Lv.lasse && c.varier.actif)  // formule trop utilisée ces derniers temps : elle lasse
+                if (const auto it = parts.find(Lv.id); it != parts.end())
+                    if (const auto jt = it->second.find(a.id); jt != it->second.end()) x -= c.varier.penalite * std::max(0.0, jt->second - c.varier.seuil);
             if (x > best) best = x, out[Lv.id] = a.id;
         }
     }
