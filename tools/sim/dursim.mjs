@@ -57,6 +57,8 @@ const REBATTABLES = ['accroche', 'fin', 'duree', 'heure', 'legende', 'ouverture'
 /* une formule (accroche, fin, première image) utilisée sur plus de la moitié des 30 dernières vidéos lasse */
 /* talent : qualité du contenu au-delà des leviers (idées, script, voix, montage), en unités de score. 0 = créateur moyen. */
 const TALENT = +(process.env.DURSIM_TALENT || 0);
+/* hypothèse : avec les commentaires fermés, un raid fait FERME × ses dégâts habituels (0,3 par défaut ; DURSIM_FERME pour tester) */
+const FERME = Math.min(1, Math.max(0, +(process.env.DURSIM_FERME ?? .3)));
 const lassitude = (mineRows, l, a) => !LASSANTS.includes(l) || mineRows.length < 10 ? 0 : .35 * Math.max(0, mineRows.filter(x => x.ex[l] === a).length / mineRows.length - .5);
 /* paliers : test de 200 à 500 personnes, puis ×8 à chaque palier passé */
 export const PAL = { theta0: 1.3, delta: .76, tau: .3, mult: 8, cap: 6e7, b0: 300 };
@@ -262,7 +264,7 @@ export function run(bin, NV, seed, mode, outDir, config, quiet = false) {
     /* commentaires fermés (OMNIS le décide après un raid ou une percée) : un raid a beaucoup moins de prise (hypothèse :
        ses signalements passent surtout par les commentaires, perte de santé × 0,3), mais la vidéo perd un peu d'engagement */
     const fermes = !!(prop.commentaires && prop.commentaires.fermes); if (fermes) ev.push('commentaires fermés');
-    const raid = raidLeft > 0; if (raid) { raidLeft--; ev.push('raid'); H -= fermes ? .036 : .12; }
+    const raid = raidLeft > 0; if (raid) { raidLeft--; ev.push('raid'); H -= fermes ? .12 * FERME : .12; }
     H = Math.min(1, H + .01);
     const brig = W.brigades.find(([a]) => k >= a && k < a + 7), fausse = W.fausses.find(a => k >= a && k < a + 6);
     if (brig) ev.push('brigade ' + brig[1]); if (fausse != null) ev.push('fausses demandes');
