@@ -262,12 +262,12 @@
    "id": "prompt_image",
    "parent": "art_visuel",
    "branche": "visuels",
-   "titre": "Prompts d'image (Nano Banana)",
+   "titre": "Prompts d'image (faits par OMNIS)",
    "mots": [
-    "nano banana",
     "prompt image",
     "image ia",
-    "générer une image"
+    "générer une image",
+    "nano banana"
    ],
    "pour": [
     "visuels"
@@ -278,6 +278,32 @@
     "Dire la taille de plan et l'objectif (gros plan 85 mm, plan large 24 mm) et le format vertical 9:16.",
     "Pas de texte dans l'image (les lettres générées sont souvent fausses), pas de personne réelle, pas de marque.",
     "Un visuel déjà généré se réutilise : 0 coût, même style."
+   ]
+  },
+  {
+   "id": "visuels_internet",
+   "parent": "art_visuel",
+   "branche": "visuels",
+   "titre": "Trouver ses visuels sur Internet",
+   "mots": [
+    "banque d'images",
+    "libre de droits",
+    "openverse",
+    "pexels",
+    "photo libre"
+   ],
+   "pour": [
+    "visuels",
+    "publier"
+   ],
+   "savoir": [
+    "Seulement des visuels qu'on a le droit d'utiliser sur une chaîne qui gagne de l'argent : CC0 ou domaine public (aucune condition), ou licence Pexels ; jamais une image trouvée au hasard sur un site ou un moteur de recherche.",
+    "Chercher comme une banque d'images est rangée : 2 à 5 mots anglais concrets, l'objet ou l'action qu'on voit (« burnt circuit board »), pas l'idée abstraite de la phrase (« disaster »).",
+    "Une vraie photo pour une vraie chose (objet, lieu, geste, nature) ; une image faite par moi quand j'y apparais ou que la scène n'existe pas.",
+    "Vertical d'abord ; une photo horizontale se recadre au centre du sujet, jamais étirée ; trop petite (moins de 600 px de côté), on la laisse.",
+    "Une image d'Internet ne sert qu'une fois sur la chaîne : la revoir d'une vidéo à l'autre fait « banque d'images » et lasse.",
+    "Pas de personne reconnaissable montrée sous un mauvais jour, rien qui laisse croire qu'une personne ou une marque soutient la chaîne ; pas de logo visible.",
+    "Le crédit (auteur, licence, lien) va dans la description : obligatoire pour Pexels qui demande de le citer, honnête pour le reste."
    ]
   },
   {

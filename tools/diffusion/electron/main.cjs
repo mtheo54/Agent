@@ -27,12 +27,21 @@ const YT = require('./youtube.cjs');
 const TT = require('./tiktok.cjs');
 const ARBRE = require('./arbre.cjs');
 const PONT = require('./pont.cjs');
+const INTERNET = require('./internet.cjs');
 const TOURNAGE = require('./tournage.cjs');
 const GEMINI = require('./gemini.cjs');
 const VEO = require('./veo.cjs');
 
 /* ---------- Gemini (Nano Banana) : clé chiffrée, budget du mois ---------- */
 const moisNow = () => new Date().toISOString().slice(0, 7);
+/* ---------- visuels trouvés sur Internet (Openverse CC0 sans clé ; Pexels avec une clé gratuite, chiffrée) ---------- */
+function pexelsKey() {
+  const k = (readSet().internet || {}).pexels;
+  if (k && safeStorage.isEncryptionAvailable()) { try { return dec(k); } catch { } }
+  return process.env.PEXELS_API_KEY || '';
+}
+let NET = null;
+const internet = () => NET || (NET = INTERNET.creer({ dossier: () => PONT.dir(), pexelsCle: pexelsKey, log: t => console.log(t) }));
 function geminiKey() {
   const g = readSet().gemini || {};
   if (g.key && safeStorage.isEncryptionAvailable()) { try { return { key: dec(g.key), src: 'chiffrée sur ce PC' }; } catch { } }
@@ -75,8 +84,8 @@ function veoEtat() {
   if (v.budget - v.cout.usd < prix) return { ok: false, raison: `budget vidéo du mois atteint (${v.budget} $)` };
   return { ok: true, mode: 'api', parVideo: v.parVideo, attenteH: v.attenteH, reste: v.budget - v.cout.usd, dureeMax: VEO.DUREE_MAX };
 }
-/* le pont dit à OMNIS ce qui marche (sans la clé) : sans ça, ses règles « cle_gemini » ne se déclenchaient jamais */
-function capacitesPont() { try { PONT.capacites({ gemini: geminiEtat().ok, veo: veoEtat().ok }); } catch (e) { console.warn('capacites', e.message); } }
+/* le pont dit à OMNIS ce qui marche (sans la clé) : sans ça, son arbre ne savait pas qu'il peut chercher ses visuels sur Internet */
+function capacitesPont() { try { PONT.capacites({ gemini: geminiEtat().ok, veo: veoEtat().ok, internet: true, videosInternet: !!pexelsKey() }); } catch (e) { console.warn('capacites', e.message); } }
 /* mode API : le clip est fait en tâche de fond, le résultat écrit dans le pont comme le ferait le programme Chrome */
 const veoJobs = new Set();
 function veoApi(d) {
@@ -237,14 +246,19 @@ app.whenReady().then(() => {
     return { json, files };
   });
   ipcMain.handle('pickFolder', async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
-  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, validation: readSet().validation !== false, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })(), veo: (() => { const v = veoCfg(), w = PONT.veoVivant(); return { ...v, vivant: w ? { le: w.le, connecte: w.connecte, restants: w.restants } : null }; })() }; });
-  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini, veo, validation }) => {
+  ipcMain.handle('getSettings', () => { const s = migrateYt(readSet()), k = apiKey(), y = s.yt || {}, acc = y.accounts || {}; return { hasKey: !!k.key, keySource: k.src, watch: s.watch || null, auto: !!s.auto, prep: s.prep !== false, ahead: Math.max(2, s.ahead || 2), login: app.getLoginItemSettings().openAtLogin, yt: { clientId: y.clientId || '', hasSecret: !!y.secret, accounts: Object.fromEntries(ACCS.map(a => [a, acc[a] && acc[a].refresh ? acc[a].channel || { title: 'chaîne connectée' } : null])), privacy: y.privacy || 'private', auto: !!y.auto }, tt: ttPublic(s), pont: PONT.dir(), modele: modele(), cout: s.cout && s.cout.mois === new Date().toISOString().slice(0, 7) ? s.cout : null, tournage: { apps: s.tournageApps || [], midi: s.midiPort || '' }, validation: readSet().validation !== false, internet: { hasPexels: !!pexelsKey() }, gemini: (() => { const g = geminiCfg(), k = geminiKey(); return { hasKey: !!k.key, keySource: k.src, on: g.on, modele: g.modele, budget: g.budget, parVideo: g.parVideo, cout: g.cout }; })(), veo: (() => { const v = veoCfg(), w = PONT.veoVivant(); return { ...v, vivant: w ? { le: w.le, connecte: w.connecte, restants: w.restants } : null }; })() }; });
+  ipcMain.handle('setSettings', (_e, { key, watch, auto, yt, tt, prep, ahead, login, modele: mo, tournage, gemini, veo, validation, internet: inet }) => {
     const s = migrateYt(readSet());
     if (mo !== undefined && PRIX[mo]) s.modele = mo;
     if (tournage) { s.tournageApps = (tournage.apps || []).map(String).filter(Boolean).slice(0, 30); s.midiPort = String(tournage.midi || '').slice(0, 60); }
     if (prep !== undefined) s.prep = !!prep; if (ahead !== undefined) s.ahead = Math.max(2, Math.min(14, +ahead || 2));
     if (login !== undefined) app.setLoginItemSettings({ openAtLogin: !!login });
     if (key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.key = enc(key); }
+    if (inet) {
+      s.internet = s.internet || {};
+      if (inet.pexels) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); if (!/^[\w-]{20,120}$/.test(String(inet.pexels).trim())) throw new Error('clé Pexels invalide'); s.internet.pexels = enc(String(inet.pexels).trim()); }
+      if (inet.effacer) delete s.internet.pexels;
+    }
     if (gemini) {
       s.gemini = s.gemini || {};
       if (gemini.key) { if (!safeStorage.isEncryptionAvailable()) throw new Error('Chiffrement indisponible sur ce PC'); s.gemini.key = enc(gemini.key); }
@@ -298,6 +312,8 @@ app.whenReady().then(() => {
   /* pont avec OMNIS */
   PONT.init(app.getPath('videos'), readSet().pont || null);
   capacitesPont(); setInterval(capacitesPont, 10 * 60e3);
+  const menage = () => { try { const n = PONT.nettoyer(60); if (n) console.log(`pont : ${n} dossier(s) de visuels de plus de 60 jours effacé(s)`); } catch (e) { console.warn('ménage', e.message); } };
+  setTimeout(menage, 60e3); setInterval(menage, 24 * 3600e3);
   PONT.watch(id => win.webContents.send('pont', id));
   /* appli téléphone : tes feux verts écrits dans pont/reponses (comme le launcher), le reste transmis à la page */
   const TEL = TELEPHONE.creer({
@@ -384,6 +400,10 @@ app.whenReady().then(() => {
     return { ok: true, video: !!e.video, gpu: String(e.gpu || ''), modele: String(e.modele || ''), attenteH: 3 }; });
   ipcMain.handle('localDemande', wrap(async ({ id, nom, type, prompt, duree }) => PONT.genDemande(id, nom, type, prompt, duree)));
   ipcMain.handle('localResultat', wrap(async ({ id, nom }) => PONT.genResultat(id, nom)));
+  /* visuels trouvés sur Internet : chercher (liste de candidats), puis télécharger celui choisi dans le pont */
+  ipcMain.handle('internetEtat', () => internet().etat());
+  ipcMain.handle('internetChercher', wrap(async ({ q, type, duree }) => (await internet().chercher({ q: String(q || '').slice(0, 120), type: type === 'video' ? 'video' : 'image', duree: +duree || 0 })).slice(0, 12)));
+  ipcMain.handle('internetTelecharger', wrap(async ({ id, nom, choix }) => internet().telecharger({ id, nom, choix })));
   ipcMain.handle('notify', (_e, { title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); });
 });
 app.on('will-quit', () => { try { require('electron').globalShortcut.unregisterAll(); } catch { } });

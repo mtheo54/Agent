@@ -36,6 +36,8 @@ struct VisuelOmnis {
     std::string prompt;          // anglais, pour le générateur
     int duree = 0;               // clip : secondes
     std::string origine;         // cerveau | reecrit | gabarit
+    std::string source = "genere";  // genere (OMNIS le fait sur le PC) | internet (photo ou vidéo libre de droits)
+    std::string recherche;       // 1 à 6 mots anglais pour les banques d'images (Openverse, Pexels)
 };
 
 // Les styles complets, recopiés mot pour mot dans chaque prompt d'une vidéo (mêmes textes que STYLES de prompts.js).
@@ -189,6 +191,44 @@ inline std::vector<std::string> VerifierPromptVisuel(const std::string& prompt, 
     return out;
 }
 
+// Les mots d'une recherche d'images : anglais, lettres et chiffres, 6 mots au plus (rien d'autre ne part sur Internet).
+inline std::string NettoyerRecherche(const std::string& texte) {
+    std::string out, mot;
+    int n = 0;
+    const auto finir = [&] {
+        if (mot.size() > 1 && n < 6) out += (out.empty() ? "" : " ") + mot, ++n;
+        mot.clear();
+    };
+    for (char c : texte) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) && u < 0x80) mot += static_cast<char>(std::tolower(u));
+        else finir();
+    }
+    finir();
+    return out.size() > 60 ? out.substr(0, out.rfind(' ', 60)) : out;
+}
+
+// Sans mots écrits par le cerveau : le sujet de la 1re phrase du prompt, sans les mots vides ni ceux du cadrage.
+inline std::string RechercheDuPrompt(const std::string& prompt) {
+    static const std::set<std::string> vides = {"a", "an", "the", "of", "in", "on", "with", "and", "or", "at", "to", "for", "from", "by", "is", "its",
+                                                "into", "over", "under", "very", "small", "large", "tiny", "big", "two", "one", "vertical", "shot", "close",
+                                                "up", "medium", "wide", "lens", "mm", "angle", "level", "light", "lit", "glowing", "soft", "cold", "warm", "eye"};
+    const std::string phrase = prompt.substr(0, prompt.find_first_of(".\n"));
+    std::string out, mot;
+    int n = 0;
+    const auto finir = [&] {
+        if (mot.size() > 2 && !vides.contains(mot) && n < 4) out += (out.empty() ? "" : " ") + mot, ++n;
+        mot.clear();
+    };
+    for (char c : phrase) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isalnum(u) && u < 0x80) mot += static_cast<char>(std::tolower(u));
+        else finir();
+    }
+    finir();
+    return out;
+}
+
 // Une ligne « concrète » : chiffres, noms propres, mots longs (objets, logiciels, actions). L'accroche passe toujours d'abord.
 inline double ConcretLigneVisuel(const ScriptLine& l) {
     static const std::set<std::string> vides = {"vraiment", "toujours", "jamais", "quelque", "comment", "pourquoi", "parce", "maintenant",
@@ -291,16 +331,22 @@ inline std::string ConsigneVisuels(const Script& s, const std::string& format, c
         "sous-titres sont posés par-dessus au montage. Visuel que tu avais prévu : {}.\n\nTon script (une ligne = une phrase dite) :\n{}\n"
         "À écrire, exactement :\n{}\nQuand tu apparais (pas obligatoire), tu es toujours le même personnage : {}.\n"
         "Bloc de style à recopier MOT POUR MOT dans chaque prompt :\n\"{}\"\n\n{}\n{}"
+        "D'OÙ VIENT CHAQUE VISUEL (source) : \"genere\" si tu y apparais, ou si la scène est imaginaire ou stylisée (impossible à "
+        "photographier) : tu le fais toi-même sur le PC avec ton prompt ; \"internet\" si une vraie photo ou une vraie vidéo montre mieux la phrase "
+        "(un objet, un lieu, un geste, la nature) : il est cherché dans des banques d'images libres de droits. Écris toujours le prompt (il sert si "
+        "l'autre source manque) ET recherche : 2 à 5 mots anglais concrets, ceux qu'une photo de banque d'images porte en tags (ex. \"computer fan "
+        "smoke\", \"burnt circuit board\"), jamais une marque ni le nom d'une personne.\n"
         "Réponds en JSON : {{\"visuels\": [{{\"ligne\": n, \"type\": \"image\" ou \"video\", \"quoi\": \"ce qu'on voit, en français, une phrase\", "
-        "\"prompt\": \"le prompt anglais\"}}]}}",
+        "\"source\": \"genere\" ou \"internet\", \"recherche\": \"mots anglais\", \"prompt\": \"le prompt anglais\"}}]}}",
         s.titre, format, s.visuel.empty() ? "-" : s.visuel, lignes, demande, kOmnisPerso, bloc, GabaritVisuelsTexte(dureeMax),
         savoir.empty() ? "" : "Ce que ton skill tree sait des visuels :\n" + savoir + "\n\n");
 }
 
 // Grammaire GBNF de la réponse (1 à 6 visuels).
 inline constexpr const char* kVisuelsGrammar = R"(root ::= "{" ws "\"visuels\":" ws "[" ws item (ws "," ws item){0,5} ws "]" ws "}"
-item ::= "{" ws "\"ligne\":" ws num "," ws "\"type\":" ws typ "," ws "\"quoi\":" ws str "," ws "\"prompt\":" ws str ws "}"
+item ::= "{" ws "\"ligne\":" ws num "," ws "\"type\":" ws typ "," ws "\"quoi\":" ws str "," ws "\"source\":" ws src "," ws "\"recherche\":" ws str "," ws "\"prompt\":" ws str ws "}"
 typ ::= "\"image\"" | "\"video\""
+src ::= "\"genere\"" | "\"internet\""
 num ::= [0-9] [0-9]?
 str ::= "\"" ([^"\\\n] | "\\" ["\\/nt])* "\""
 ws ::= [ \n]*
@@ -324,6 +370,9 @@ inline std::vector<VisuelOmnis> LireVisuels(const std::string& texte, const std:
         o.quoi = v.value("quoi", std::string{});
         o.prompt = visuels_detail::Espaces(v.value("prompt", std::string{}));
         o.origine = "cerveau";
+        if (v.contains("source") && v["source"].is_string() && v["source"].get<std::string>() == "internet") o.source = "internet";
+        if (v.contains("recherche") && v["recherche"].is_string()) o.recherche = NettoyerRecherche(v["recherche"].get<std::string>());
+        if (o.recherche.empty()) o.recherche = RechercheDuPrompt(o.prompt);
         out.push_back(std::move(o));
     }
     return out;
@@ -335,9 +384,9 @@ inline std::string CorrigerVisuelConsigne(const VisuelOmnis& v, const std::vecto
     for (const auto& p : problemes) pb += "- " + p + "\n";
     const auto& st = VisuelsStyles();
     return std::format("Ton prompt de la ligne {} ({}) ne passe pas le contrôle :\n{}Réécris-le en entier en corrigeant chaque point{}. Recopie mot pour mot : \"{}\". "
-                       "Réponds en JSON : {{\"visuels\": [{{\"ligne\": {}, \"type\": \"{}\", \"quoi\": \"…\", \"prompt\": \"…\"}}]}}\n\nPrompt à corriger :\n{}",
+                       "Réponds en JSON : {{\"visuels\": [{{\"ligne\": {}, \"type\": \"{}\", \"quoi\": \"…\", \"source\": \"{}\", \"recherche\": \"{}\", \"prompt\": \"…\"}}]}}\n\nPrompt à corriger :\n{}",
                        v.ligne, v.type == "video" ? "clip" : "image", pb, v.type == "video" ? std::format(" (durée : {} s)", duree) : "",
-                       st.contains(style) ? st.at(style) : st.at("omnis"), v.ligne, v.type, v.prompt);
+                       st.contains(style) ? st.at(style) : st.at("omnis"), v.ligne, v.type, v.source, v.recherche, v.prompt);
 }
 
 // Le gabarit de secours : toujours valide, construit sans modèle de langage. Moins inventif : OMNIS en gros plan qui
@@ -355,6 +404,8 @@ inline VisuelOmnis GabaritVisuel(const Script& s, int ligne, const std::string& 
     v.ligne = ligne;
     v.type = type;
     v.origine = "gabarit";
+    v.source = "genere";  // c'est lui, à son bureau : sans générateur, Internet cherche le décor
+    v.recherche = accroche ? "gaming setup night neon" : "gaming desk computer night";
     v.quoi = accroche ? "OMNIS en gros plan, surpris, sur son bureau de gamer (accroche)" : "OMNIS qui réagit à la phrase, sur son bureau de gamer";
     const std::string sujet = std::string("A small round robot with a mirror-polished chrome head the size of a grapefruit and two glowing cyan oval eyes ") +
                               (accroche ? "leans toward the viewer with wide, startled eyes, both tiny hands raised as if it has just discovered something it cannot keep to itself"
@@ -397,7 +448,8 @@ inline VisuelOmnis GabaritVisuel(const Script& s, int ligne, const std::string& 
 inline nlohmann::json VisuelsJson(const std::vector<VisuelOmnis>& v) {
     nlohmann::json a = nlohmann::json::array();
     for (const auto& x : v) {
-        nlohmann::json o = {{"ligne", x.ligne}, {"type", x.type}, {"quoi", x.quoi}, {"prompt", x.prompt}, {"par", "omnis"}, {"origine", x.origine}};
+        nlohmann::json o = {{"ligne", x.ligne}, {"type", x.type}, {"quoi", x.quoi}, {"prompt", x.prompt}, {"par", "omnis"}, {"origine", x.origine},
+                            {"source", x.source}, {"recherche", x.recherche.empty() ? RechercheDuPrompt(x.prompt) : x.recherche}};
         if (x.type == "video") o["duree"] = x.duree;
         a.push_back(std::move(o));
     }
@@ -426,6 +478,7 @@ std::vector<VisuelOmnis> EcrireVisuels(const Script& s, const std::string& forma
             auto re = LireVisuels(ecrire(sys, CorrigerVisuelConsigne(*it, pb, style, duree)), {{ligne, type}});
             if (!re.empty() && VerifierPromptVisuel(re[0].prompt, type, dureeMax).empty()) {
                 re[0].origine = "reecrit";
+                if (re[0].recherche.empty()) re[0].recherche = it->recherche;
                 re[0].duree = duree;
                 if (re[0].quoi.empty()) re[0].quoi = it->quoi;
                 out.push_back(re[0]);

@@ -272,9 +272,9 @@ Réponds en JSON :
     return { ...s, at: d.toISOString() };
   }
   const caption = (v, p) => `${v.legende || p.legende || ''} ${(v.hashtags.length ? v.hashtags : p.hashtags || []).join(' ')}`.trim();
-  async function publish(p, v, blob, slot) {
+  async function publish(p, v, blob, slot, at = null) {
     if (slot.pf === 'yt' && ytAuto() && ytOn('omnis')) {
-      const r = await NAT.ytUpload({ acc: 'omnis', data: await blob.arrayBuffer(), publishAt: slot.at, mime: 'video/mp4', title: `${(v.titre_youtube || p.titre).slice(0, 88)} #shorts`, description: `${caption(v, p)}\n\nOMNIS est une IA : script et voix générés par IA, relus par un humain et Claude.`, tags: ['OMNIS', 'IA', ...(v.hashtags || []).map(t => t.slice(1))] });
+      const r = await NAT.ytUpload({ acc: 'omnis', data: await blob.arrayBuffer(), publishAt: slot.at, mime: 'video/mp4', title: `${(v.titre_youtube || p.titre).slice(0, 88)} #shorts`, description: `${caption(v, p)}\n\nOMNIS est une IA : ${p.autonome && p.juge && p.juge.par === 'omnis' ? 'script, voix et montage faits et jugés par OMNIS lui-même, validés par un humain' : 'script et voix générés par IA, relus par un humain et Claude'}.${at && creditsDe(at) ? '\n\n' + creditsDe(at) : ''}`, tags: ['OMNIS', 'IA', ...(v.hashtags || []).map(t => t.slice(1))] });
       if (r.error) return { err: 'YouTube : ' + r.error };
       setMem(p.id, { yt: r.ok.id, pubAt: slot.at }); OD().published(r.ok.id, { acc: 'omnis', t: p.titre, prop: p.id });
       await NAT.pontRetour({ id: p.id, data: { publication: { publie: true, plateforme: 'youtube', id: r.ok.id, url: r.ok.url, le: Math.floor(new Date(slot.at) / 1000) } } });
@@ -360,7 +360,7 @@ Réponds en JSON :
      Avant chaque grande étape, la vidéo s'arrête et attend ton clic dans l'onglet OMNIS : lancer le travail sur l'idée,
      préparer des visuels, envoyer les prompts acceptés chez Google, monter, publier. Les allers-retours entre Claude
      et OMNIS à l'intérieur d'une étape ne te sont pas demandés. Pas de délai : sans ta réponse, la vidéo attend. */
-  const ETAPES = { script: 'Commencer le travail sur cette idée', visuels: 'Préparer des visuels générés (images, clips)', generation: 'Envoyer les prompts acceptés chez Google', montage: 'Monter la vidéo', publication: 'Publier la vidéo' };
+  const ETAPES = { script: 'Commencer le travail sur cette idée', visuels: 'Préparer les visuels (faits par OMNIS ou trouvés sur Internet)', generation: 'Envoyer les prompts acceptés chez Google', montage: 'Monter la vidéo', publication: 'Publier la vidéo' };
   let feuxOn = true;
   const feuxDe = id => (mem()[id] || {}).feux || {};
   const setFeu = (id, etape, patch) => { const f = { ...feuxDe(id) }; f[etape] = { ...(f[etape] || {}), ...patch }; setMem(id, { feux: f }); };
@@ -532,28 +532,76 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
     return 'veo';
   }
   /* ---------- mode autonome : les visuels écrits par OMNIS lui-même (src/modules/VisuelsOmnis.hpp) ----------
-     Ton feu vert « visuels » montre ses prompts et où ils partent. Le générateur du PC (tools/generation, ComfyUI) passe
-     en premier : gratuit, rien ne sort de chez toi. Sans lui, Nano Banana / Gemini si c'est réglé (feu « envoi chez Google »
-     et coût, comme avant). Sans rien : montage sans visuels générés. */
+     Ni Claude ni Gemini : chaque visuel est fait par OMNIS sur le PC (tools/generation, ComfyUI : gratuit, rien ne sort)
+     ou trouvé sur Internet (Openverse : images CC0 / domaine public ; Pexels si une clé est réglée : photos et vidéos),
+     selon ce qu'il a choisi (« source »), l'autre prenant le relais. Ton feu vert « visuels » montre tout ça.
+     Sans rien : montage sans visuels. */
   const localPret = async () => { if (!NAT || !NAT.localEtat) return { ok: false, raison: 'Omnis Diffusion trop ancien' }; return NAT.localEtat().catch(() => ({ ok: false, raison: 'générateur illisible' })); };
+  const internetPret = async () => { if (!NAT || !NAT.internetEtat) return { ok: false, raison: 'Omnis Diffusion trop ancien' }; return NAT.internetEtat().catch(() => ({ ok: false, raison: 'recherche Internet indisponible' })); };
+  /* les mots à chercher : ceux qu'OMNIS a écrits, sinon le sujet de la 1re phrase du prompt (anglais), sans les mots vides */
+  const VIDES_EN = new Set('a an the of in on with and or at to for from by is its into over under very small large tiny big two one vertical shot close up medium wide lens mm angle level light lit glowing soft cold warm'.split(' '));
+  function rechercheDe(x) {
+    const r = String(x.recherche || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim();
+    if (r.split(/\s+/).filter(Boolean).length >= 1) return r.split(/\s+/).slice(0, 6).join(' ');
+    const phrase = String(x.prompt || '').split(/[.\n]/)[0].toLowerCase();
+    return phrase.split(/[^a-z0-9]+/).filter(w => w.length > 2 && !VIDES_EN.has(w)).slice(0, 4).join(' ');
+  }
+  /* d'où vient chaque visuel : « genere » (OMNIS le fait lui-même sur le PC) ou « internet » ; l'autre source prend le relais */
+  const sourceDe = x => x.source === 'internet' ? 'internet' : 'genere';
   async function visuelsOmnis(p, at) {
     const vis = visuelsOf(p).filter(v => v.par === 'omnis');
-    if (!vis.length) { at.etape = 'montage'; at.images = { saute: 'OMNIS n\'a pas prévu de visuels générés' }; return null; }
-    const loc = await localPret(), g = loc.ok ? { ok: false } : await geminiPret(), v = loc.ok ? { ok: false } : await veoPret();
-    if (!loc.ok && !g.ok && !v.ok) { at.etape = 'montage'; at.images = { saute: loc.raison }; return null; }
+    if (!vis.length) { at.etape = 'montage'; at.images = { saute: 'OMNIS n\'a pas prévu de visuels' }; return null; }
+    /* mode autonome : ni Claude ni Gemini. Ses visuels viennent de lui (générateur du PC) ou d'Internet (images libres) */
+    const loc = await localPret(), net = await internetPret();
+    if (!loc.ok && !net.ok) { at.etape = 'montage'; at.images = { saute: `${loc.raison} ; ${net.raison}` }; return null; }
     if (!at.visuelsFini) {
-      const ou = loc.ok ? `sur ton PC (ComfyUI${loc.gpu ? `, ${loc.gpu}` : ''}) : gratuit, rien n'est envoyé` : 'chez Google : ton autre feu vert, avec le coût, viendra avant l\'envoi';
-      const r = feu(p, 'visuels', { lignes: p.lignes.map((l, k) => `${k}. ${l.voix}`), possible: `${vis.length} visuel${vis.length > 1 ? 's' : ''} écrit${vis.length > 1 ? 's' : ''} par OMNIS, générés ${ou}`,
-        prompts: vis.map(x => `${typeOf(x) === 'video' ? 'Clip' : 'Image'} ligne ${x.ligne}${x.quoi ? ` (${x.quoi})` : ''} : ${x.prompt}`) });
+      const ou = [loc.ok ? `faits par OMNIS sur ton PC (ComfyUI${loc.gpu ? `, ${loc.gpu}` : ''}, gratuit, rien n'est envoyé)` : '',
+        net.ok ? `trouvés sur Internet (images libres de droits : ${(net.sources || ['openverse']).join(', ')}${net.videos ? ', vidéos Pexels' : ''})` : ''].filter(Boolean).join(' ou ');
+      const r = feu(p, 'visuels', { lignes: p.lignes.map((l, k) => `${k}. ${l.voix}`), possible: `${vis.length} visuel${vis.length > 1 ? 's' : ''} choisi${vis.length > 1 ? 's' : ''} par OMNIS, ${ou}`,
+        prompts: vis.map(x => `${typeOf(x) === 'video' ? 'Clip' : 'Image'} ligne ${x.ligne}${x.quoi ? ` (${x.quoi})` : ''} — ${sourceDe(x) === 'internet' && net.ok || !loc.ok ? `cherché sur Internet : « ${rechercheDe(x)} »` : `fait par OMNIS : ${x.prompt}`}`) });
       if (!r) return 'validation';
       if (r === 'non') return toiNon(p, at, 'visuels');
       if (r === 'sans') { at.etape = 'montage'; at.images = { saute: 'sans visuels (ton choix)' }; return null; }
       at.visuelsFini = true;
     }
-    if (!loc.ok) return etapeImages(p, at);  /* Google : mêmes étapes qu'avant, Claude n'est pas rappelé (visuelsFini) */
-    const r = await genererLocal(p, at, vis, loc); if (r) return r;
+    /* 1) ce qu'il génère lui-même (si le générateur tourne) ; ce qui y échoue, ou ce qu'il voulait d'Internet, va à 2) */
+    if (loc.ok) {
+      const aGenerer = vis.filter(x => sourceDe(x) === 'genere' || !net.ok);
+      const r = await genererLocal(p, at, aGenerer, loc); if (r) return r;
+    }
+    if (net.ok) await chercherInternet(p, at, vis.filter(x => !visuelFait(at, x)), net);
     at.etape = 'montage'; return null;
   }
+  const visuelFait = (at, x) => { const f = (typeOf(x) === 'video' ? at.clipsFaits : at.imagesFaites) || {}, g = (at.imagesFaites || {})[x.ligne]; return !!((f[x.ligne] && f[x.ligne].fichier) || (g && g.fichier)); };
+  /* une recherche par visuel, le meilleur candidat téléchargé (2 autres essayés s'il est cassé) ; un clip sans vidéo trouvée devient une image */
+  async function chercherInternet(p, at, vis, net) {
+    const nf = at.internetFaits = at.internetFaits || {};
+    for (const x of vis) {
+      const q = rechercheDe(x), nom = `l${x.ligne}-v${p.version || 1}`;
+      if (nf[x.ligne] && nf[x.ligne].essaye && nf[x.ligne].q === q) continue;  /* déjà cherché (trouvé ou pas) : on ne refait pas la recherche à chaque passage */
+      nf[x.ligne] = { q, essaye: Date.now() };
+      if (!q) { nf[x.ligne].erreur = 'rien à chercher'; continue; }
+      let cands = [];
+      for (const type of typeOf(x) === 'video' && net.videos ? ['video', 'image'] : ['image']) {
+        const r = await NAT.internetChercher({ q, type, duree: x.duree || dureeLigne(p, x.ligne) });
+        if (r.error) { nf[x.ligne].erreur = r.error; if (r.code === 'quota') break; continue; }
+        cands = (r.ok || []).slice(0, 3); if (cands.length) break;
+      }
+      for (const c of cands) {
+        const d = await NAT.internetTelecharger({ id: p.id, nom, choix: c });
+        if (d.error) { nf[x.ligne].erreur = d.error; continue; }
+        const o = { prompt: x.prompt, fichier: d.ok.fichier, modele: c.source, usd: 0, par: 'internet', le: Math.floor(Date.now() / 1000), credit: { source: d.ok.source, titre: d.ok.titre, auteur: d.ok.auteur, lien: d.ok.lien, licence: d.ok.licence } };
+        (d.ok.type === 'video' ? (at.clipsFaits = at.clipsFaits || {}) : (at.imagesFaites = at.imagesFaites || {}))[x.ligne] = o;
+        nf[x.ligne] = { q, essaye: nf[x.ligne].essaye, fichier: d.ok.fichier, type: d.ok.type, source: c.source };
+        msg(`${d.ok.type === 'video' ? 'Vidéo' : 'Image'} de la ligne ${x.ligne} de « ${p.titre} » trouvée sur Internet (${c.source}, ${d.ok.licence || 'libre'}) : « ${q} ».`);
+        break;
+      }
+      if (!nf[x.ligne].fichier) msg(`Ligne ${x.ligne} : rien trouvé sur Internet pour « ${q} »${nf[x.ligne].erreur ? ` (${nf[x.ligne].erreur})` : ''} ; le montage s'en passe.`);
+    }
+  }
+  /* les crédits des visuels d'Internet, pour la description */
+  const creditsDe = at => { const l = [...Object.values(at.imagesFaites || {}), ...Object.values(at.clipsFaits || {})].filter(o => o && o.par === 'internet' && o.credit).map(o => o.credit);
+    if (!l.length) return ''; return 'Visuels : ' + l.map(c => c.source === 'pexels' ? `${c.auteur ? c.auteur + ' ' : ''}sur Pexels${c.lien ? ' ' + c.lien : ''}` : `${c.auteur ? c.auteur + ', ' : ''}${c.licence || 'CC0'}${c.lien ? ' ' + c.lien : ''}`).join(' ; ') + (l.some(c => c.source === 'pexels') ? ' — photos et vidéos fournies par Pexels.' : ''); };
   /* une demande par visuel au générateur du PC ; la vidéo attend ses images (3 h au plus), sans bloquer les autres */
   async function genererLocal(p, at, vis, loc) {
     const lf = at.localFaits = at.localFaits || {}, attenteH = loc.attenteH || 3; let attente = 0;
@@ -595,7 +643,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
         if (!x || !x.fichier) continue;
         let m = S.media.find(q => q.path === x.fichier && q.type === type);
         /* fichier effacé du pont, ou illisible : la phrase garde la capture ou le fond */
-        if (!m) try { m = await doImport(new File([await NAT.readFile(x.fichier)], x.fichier.split(/[\\/]/).pop(), { type: type === 'video' ? 'video/mp4' : /\.jpe?g$/i.test(x.fichier) ? 'image/jpeg' : 'image/png' }), x.fichier); } catch { m = null; }
+        if (!m) try { m = await doImport(new File([await NAT.readFile(x.fichier)], x.fichier.split(/[\\/]/).pop(), { type: type === 'video' ? 'video/mp4' : /\.jpe?g$/i.test(x.fichier) ? 'image/jpeg' : /\.webp$/i.test(x.fichier) ? 'image/webp' : 'image/png' }), x.fichier); } catch { m = null; }
         if (m) o[ligne] = m;
       }
     };
@@ -755,7 +803,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       const file = await NAT.saveExport({ name: `OMNIS ${slot.at.slice(0, 10)} ${slot.pf === 'yt' ? 'YouTube' : 'TikTok'} - ${p.titre.replace(/[\\/:*?"<>|]+/g, '').slice(0, 60)}.mp4`, data: await out.blob.arrayBuffer() });
       REC.use(S.clips, () => 'OMNIS').catch(() => { });
       await NAT.pontRetour({ id: p.id, data: { ...base, montage: { duree: Math.round(T * 10) / 10, fichier: file, creneau: slot.at, plateforme: slot.pf, bruitages: d.bruitJoue } } });
-      const pub = await publish(p, v, out.blob, slot);
+      const pub = await publish(p, v, out.blob, slot, at);
       OD().setSlot(slot.id, { st: pub.st || 'cut', cut: p.titre, file, url: pub.url || null, prop: p.id, legende: caption(v, p), err: pub.err || null });
       setMem(p.id, { slot: slot.id, file, duree: Math.round(T), style: styleOf(p), labo: !!p.cible });
       at.etat = 'publie'; await saveAt(p.id, at);

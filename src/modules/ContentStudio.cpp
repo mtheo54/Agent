@@ -642,12 +642,16 @@ ArbreFaits FaitsSeance(const std::vector<Feedback>& mine, const fs::path& bridge
     if (source == "demande") f["demande_spectateur"] = "oui";
     if (source == "suite") f["serie_en_cours"] = "oui";
     // Le générateur d'images sur le PC (tools/generation) écrit son état toutes les 30 s : vu dans les 24 h, je compte dessus.
-    if (const nlohmann::json g = ReadJson(bridge / L"generation" / L"etat.json"); g.is_object() && now - g.value("le", 0LL) < 86400 && g.value("pret", false))
-        f["generateur_local"] = g.value("video", false) ? "clips" : "images";
-    // Omnis Diffusion écrit ce qu'il sait faire (clé Gemini valide et budget, Veo) : sans ça, mes règles « cle_gemini » ne servaient jamais.
-    if (const nlohmann::json c = ReadJson(bridge / L"capacites.json"); c.is_object() && now - c.value("le", 0LL) < 86400) {
-        if (c.value("gemini", false)) f["cle_gemini"] = "oui";
-        if (c.value("veo", false)) f["veo"] = "oui";
+    // (types vérifiés : un fichier écrit par un autre programme ne doit pas faire lever d'exception à ma séance)
+    if (const nlohmann::json g = ReadJson(bridge / L"generation" / L"etat.json"); g.is_object() && g.contains("le") && g["le"].is_number() &&
+        now - g["le"].get<long long>() < 86400 && g.contains("pret") && g["pret"].is_boolean() && g["pret"].get<bool>())
+        f["generateur_local"] = g.contains("video") && g["video"].is_boolean() && g["video"].get<bool>() ? "clips" : "images";
+    // Omnis Diffusion écrit ce qu'il sait trouver sur Internet (images libres de droits ; vidéos si une clé Pexels est réglée).
+    // Je ne passe ni par Claude ni par Gemini : mes visuels viennent de moi (générateur du PC) ou d'Internet.
+    if (const nlohmann::json c = ReadJson(bridge / L"capacites.json"); c.is_object() && c.contains("le") && c["le"].is_number() && now - c["le"].get<long long>() < 86400) {
+        const auto vrai = [&](const char* k) { return c.contains(k) && c[k].is_boolean() && c[k].get<bool>(); };
+        if (vrai("internet")) f["visuels_internet"] = "oui";
+        if (vrai("videos_internet")) f["videos_internet"] = "oui";
     }
     const Feedback* dernier = nullptr;
     for (const auto& x : mine)
@@ -1357,8 +1361,9 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             // Mes visuels, écrits par moi : seulement si mon arbre a décidé des images générées pour cette vidéo.
             const auto ia = apres.faits.find("ia_visuels");
             if (ia != apres.faits.end() && ia->second == "oui") {
+                // un clip si je sais en faire un (générateur du PC avec workflow vidéo) ou en trouver un (vidéos Pexels)
                 const auto gl = f.find("generateur_local");
-                const int nClips = gl != f.end() && gl->second == "clips" ? 1 : 0;
+                const int nClips = (gl != f.end() && gl->second == "clips") || f.contains("videos_internet") ? 1 : 0;
                 const std::string savoirV = ArbreSavoirDuParcours(arbre, apres, {"visuels"}, 1400);
                 GenerateOptions ov;
                 ov.maxTokens = 1800;

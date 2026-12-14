@@ -322,8 +322,7 @@
    "but": "choisir tournage, images IA, clips ou rien",
    "voir": [
     "tournage",
-    "atelier:images_ia",
-    "atelier:clips_veo"
+    "atelier:images_ia"
    ],
    "regles": [
     {
@@ -332,35 +331,35 @@
     },
     {
      "si": "generateur_local",
-     "alors": "Images générées sur ton PC (ComfyUI, gratuit) : OMNIS écrit lui-même les prompts (gabarit long, style maison mot pour mot), une image par moment clé, l'accroche d'abord ; un clip seulement si le générateur sait en faire.",
+     "alors": "Je fais mes visuels moi-même sur le PC (ComfyUI, gratuit) quand j'y apparais ou que la scène est imaginaire ; une vraie chose (objet, lieu, geste) se cherche sur Internet en images libres de droits ; un clip seulement si je sais en faire ou en trouver.",
      "pose": {
       "ia_visuels": "oui"
      }
     },
     {
-     "si": "cle_gemini et format = histoire",
-     "alors": "Images IA (Nano Banana) : une par moment clé, prompt long et précis, un seul style par vidéo ; un clip Gemini de 3 à 15 s seulement pour le plan le plus fort.",
+     "si": "visuels_internet et format = histoire",
+     "alors": "Images trouvées sur Internet (CC0, domaine public, Pexels) : une par moment clé, l'accroche d'abord ; recherche en 2 à 5 mots anglais concrets ; une vidéo Pexels seulement pour le plan le plus fort.",
      "pose": {
       "ia_visuels": "oui"
      }
     },
     {
-     "si": "cle_gemini et format = pov",
-     "alors": "Un clip Gemini de la durée de la scène (3 à 15 s, son coupé) ; texte à l'écran par-dessus.",
+     "si": "visuels_internet et format = pov",
+     "alors": "Une vraie vidéo de la scène (Pexels) si on en trouve une, son coupé, texte à l'écran par-dessus ; sinon une image.",
      "pose": {
       "ia_visuels": "oui"
      }
     },
     {
-     "si": "cle_gemini",
-     "alors": "Images IA seulement si elles montrent ce que dit la phrase ; un visuel déjà généré se réutilise (0 $).",
+     "si": "visuels_internet",
+     "alors": "Images d'Internet seulement si elles montrent ce que dit la phrase ; jamais deux fois la même d'une vidéo à l'autre ; le crédit va dans la description.",
      "pose": {
       "ia_visuels": "oui"
      }
     },
     {
      "si": "",
-     "alors": "Pas de clé Gemini : texte cinétique sur fond animé, captures et formes ; aucune image de banque sans rapport."
+     "alors": "Ni générateur ni Internet : texte cinétique sur fond animé, captures et formes ; aucune image sans rapport."
     }
    ],
    "suivant": "style"

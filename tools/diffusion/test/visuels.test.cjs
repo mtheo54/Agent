@@ -4,7 +4,7 @@
    Usage : node test/visuels.test.cjs <chemin de atelierstep> */
 const { chromium } = require('playwright');
 const path = require('node:path'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), { execFileSync, execFile } = require('node:child_process');
-const PONT = require('../electron/pont.cjs');
+const PONT = require('../electron/pont.cjs'), NET = require('../electron/internet.cjs');
 
 const step = process.argv[2];
 if (!step) { console.error('usage : node test/visuels.test.cjs <atelierstep>'); process.exit(2); }
@@ -32,7 +32,13 @@ const repondre = (etape, rep) => fs.writeFileSync(path.join(base, 'reponses', `$
   const p0 = await b.newPage();
   const png = Buffer.from(await p0.evaluate(() => { const c = document.createElement('canvas'); c.width = 216; c.height = 384; const g = c.getContext('2d'); g.fillStyle = '#0b1020'; g.fillRect(0, 0, 216, 384); g.fillStyle = '#4fd1ff'; g.beginPath(); g.arc(108, 160, 50, 0, 7); g.fill(); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
   await p0.close();
-  const recus = [];
+  const recus = [], cherches = [];
+  /* un faux Openverse (même forme de réponse) qui rend la vraie PNG */
+  const internet = NET.creer({ dossier: () => base, lookup: async () => [{ address: '93.184.216.34' }], fetch: async url => {
+    const u = new URL(url);
+    if (u.hostname === 'api.openverse.org') { cherches.push(u.searchParams.get('q')); return new Response(JSON.stringify({ results: [{ id: 'img' + cherches.length, url: `https://upload.example.org/${cherches.length}.png`, width: 1080, height: 1920, title: u.searchParams.get('q'), license: 'cc0', license_version: '1.0', creator: 'Ana', foreign_landing_url: 'https://commons.example.org/x' }] })); }
+    return new Response(png);
+  } });
   const comfy = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x'), j = o => { r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(o)); };
     if (u.pathname === '/system_stats') return j({ devices: [{ name: 'AMD Radeon RX 9060 XT', vram_total: 16 * 2 ** 30 }] });
@@ -60,6 +66,9 @@ const repondre = (etape, rep) => fs.writeFileSync(path.join(base, 'reponses', `$
     if (fn === 'localResultat') return PONT.genResultat(a.id, a.nom);
     if (fn === 'localEtat') { const e = PONT.genEtat(); return e && e.pret && Date.now() / 1000 - e.le < 180 ? { ok: true, video: !!e.video, gpu: e.gpu, attenteH: 3 } : { ok: false, raison: 'générateur pas lancé' }; }
     if (fn === 'readFile') return fs.readFileSync(a).toString('base64');
+    if (fn === 'internetEtat') return internet.etat();
+    if (fn === 'internetChercher') return internet.chercher(a).then(ok => ({ ok }), e => ({ error: e.message, code: e.code }));
+    if (fn === 'internetTelecharger') return internet.telecharger(a).then(ok => ({ ok }), e => ({ error: e.message, code: e.code }));
     return PONT[fn]();
   });
   await page.exposeFunction('__claude', () => { claude++; return { error: 'Claude ne doit pas être appelé', code: 'api' }; });
@@ -83,6 +92,7 @@ const repondre = (etape, rep) => fs.writeFileSync(path.join(base, 'reponses', `$
       localEtat: async () => window.__pont('localEtat'),
       localDemande: async o => ({ ok: await window.__pont('localDemande', o) }),
       localResultat: async o => ({ ok: await window.__pont('localResultat', o) }),
+      internetEtat: async () => window.__pont('internetEtat'), internetChercher: async o => window.__pont('internetChercher', o), internetTelecharger: async o => window.__pont('internetTelecharger', o),
       readFile: async f => buf(await window.__pont('readFile', f)),
       geminiEtat: async () => ({ ok: true, parVideo: 4 }), veoEtat: async () => ({ ok: true, mode: 'api', parVideo: 1 }),
       gemini: o => window.__google(o), veoDemande: o => window.__google(o),
@@ -126,6 +136,29 @@ const repondre = (etape, rep) => fs.writeFileSync(path.join(base, 'reponses', `$
   const r = JSON.parse(fs.readFileSync(path.join(base, 'retours', ID + '.json'), 'utf8'));
   check(r.publication && r.publication.publie, 'vidéo publiée');
   check(claude === 0 && google === 0, `ni Claude ni Google appelés (${claude}, ${google})`);
+
+  /* 2) le générateur du PC éteint : OMNIS cherche ses visuels sur Internet (images libres de droits), toujours sans Claude ni Google */
+  const ID2 = '20261212-histoire-0010';
+  fs.writeFileSync(path.join(base, 'generation', 'etat.json'), JSON.stringify({ schema: 'omnis-generation/1', pret: true, le: now - 3600 }));
+  const prop = JSON.parse(fs.readFileSync(path.join(base, 'propositions', ID + '.json'), 'utf8'));
+  prop.visuels = [{ ...prop.visuels[0], source: 'internet', recherche: 'computer fan smoke' }, { ...prop.visuels[1], source: 'genere', recherche: '' }];
+  fs.writeFileSync(path.join(base, 'propositions', ID2 + '.json'), JSON.stringify({ ...prop, id: ID2, cree: now + 10 }));
+  const at2 = () => JSON.parse(fs.readFileSync(path.join(base, 'atelier', ID2 + '.json'), 'utf8'));
+  const rep2 = (etape, r) => fs.writeFileSync(path.join(base, 'reponses', `${ID2}__${etape}.json`), JSON.stringify({ schema: 'omnis-pont/1', id: ID2, etape, rep: r, par: 'telephone', le: Math.floor(Date.now() / 1000) }));
+  await run(); rep2('script', 'ok'); await run();
+  const v2 = attend();
+  check(v2 && v2.etape === 'visuels' && /Internet/.test(v2.details.possible) && /cherché sur Internet : « computer fan smoke »/.test(v2.details.prompts[0]), 'feu « visuels » : ce qu\'OMNIS va chercher sur Internet');
+  rep2('visuels', 'ok'); await run();
+  const a2 = at2();
+  check(cherches[0] === 'computer fan smoke' && cherches.some(q => /robot/.test(q)) && cherches.every(q => /^[a-z0-9 ]+$/.test(q)) && cherches.length <= 8, `recherches : celle d'OMNIS d'abord, puis une tirée de son prompt, assouplies si peu de résultats (${cherches.join(' | ')})`);
+  check(a2.imagesFaites && a2.imagesFaites[0] && a2.imagesFaites[0].par === 'internet' && a2.imagesFaites[0].credit.licence === 'CC0 1.0' && fs.existsSync(a2.imagesFaites[0].fichier), 'image de la ligne 0 trouvée sur Internet, avec son crédit');
+  check(a2.imagesFaites[2] && a2.imagesFaites[2].par === 'internet', 'le visuel qu\'il voulait faire lui-même vient d\'Internet quand le générateur est éteint');
+  check(!fs.readdirSync(path.join(base, 'generation', 'demandes')).some(f => f.startsWith(ID2)), 'rien demandé au générateur éteint');
+  check(attend() && attend().etape === 'montage', 'feu « montage » demandé');
+  rep2('montage', 'ok'); await run();
+  const m2 = at2().tours.length ? at2().tours[at2().tours.length - 1].montage : null;
+  check(m2 && m2.visuels && m2.visuels.images.includes(0) && m2.visuels.images.includes(2), `montage avec les images d'Internet (lignes ${m2 && m2.visuels && m2.visuels.images.join(', ')})`);
+  check(claude === 0 && google === 0, `toujours ni Claude ni Google (${claude}, ${google})`);
   check(!fs.readdirSync(path.join(base, 'reponses')).length, 'tes réponses ont été appliquées puis effacées');
   const e = errs.filter(x => !/woff|font/i.test(x)); check(!e.length, 'aucune erreur dans la page' + (e.length ? ' : ' + e.join(' | ') : ''));
   await b.close(); comfy.close(); fs.rmSync(tmp, { recursive: true, force: true });

@@ -143,7 +143,8 @@ int main(int argc, char** argv) {
         f["en_attente"] = std::to_string(pick(5));
         f["publiees_aujourdhui"] = std::to_string(pick(3));
         if (pick(2)) f["musique"] = "oui", f["bpm"] = std::to_string(50 + pick(120));
-        if (pick(2)) f["cle_gemini"] = "oui";
+        if (pick(2)) f["visuels_internet"] = "oui";
+        if (pick(3)) f["videos_internet"] = "oui";
         if (pick(5) == 0) f["demande_spectateur"] = "oui";
         if (pick(6) == 0) f["serie_en_cours"] = "oui";
         if (pick(3) == 0) f["dernier_format"] = formats[pick(9)];
@@ -249,7 +250,7 @@ int main(int argc, char** argv) {
         {"id": "spam", "titre": "Lien", "savoir": ["va voir https://exemple.fr tout de suite"]},
         {"id": "cockpit", "titre": "doublon", "savoir": ["un savoir suffisant ici"]}],
       "greffes": [
-        {"noeud": "visuels", "regle": {"si": "format = pov et pas cle_gemini", "alors": "POV sans clé : photo du créateur + parallaxe légère, texte par-dessus."}},
+        {"noeud": "visuels", "regle": {"si": "format = pov et pas visuels_internet", "alors": "POV sans Internet : photo du créateur + parallaxe légère, texte par-dessus."}},
         {"noeud": "visuels", "regle": {"si": "", "alors": "masque tout le nœud"}}]})");
     Arbre t5 = LoadArbreDossier(dossier);
     nlohmann::json m5 = ArbreMemoireVide();

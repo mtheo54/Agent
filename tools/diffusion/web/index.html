@@ -158,6 +158,11 @@
 <h4>Tes validations</h4>
 <label class="chk"><input type="checkbox" id="setFeux"> Me demander avant chaque grande étape d'une vidéo d'OMNIS (commencer, visuels, envoi chez Google, montage, publication)</label>
 <p class="note">Les échanges entre Claude et OMNIS dans une étape ne te sont pas demandés. Sans ta réponse, la vidéo attend.</p>
+<h4>Visuels d'OMNIS en mode autonome (sans Claude ni Gemini)</h4>
+<p class="note">OMNIS fait ses visuels lui-même sur ton PC (tools/generation, ComfyUI) ou les cherche sur Internet : images CC0 et domaine public d'Openverse (sans clé), et avec une clé Pexels gratuite (pexels.com/api) des photos et des vidéos en plus. Le crédit de chaque visuel va dans la description.</p>
+<label class="fl">Clé API Pexels (facultative)<input type="password" id="pexKey" placeholder="laisser vide pour garder la clé enregistrée" autocomplete="off"></label>
+<label class="chk"><input type="checkbox" id="pexEff"> Effacer la clé Pexels enregistrée</label>
+<p class="note" id="pexSt"></p>
 <h4>Images Nano Banana (Gemini)</h4>
 <p class="note">Pour les vidéos d'OMNIS : après le script, Claude écrit un prompt par image utile, OMNIS accepte ou refuse chacun, et seuls les prompts acceptés par les deux partent chez Gemini. Ton abonnement Gemini (Google AI Pro) ne couvre pas l'API : crée une clé sur aistudio.google.com (facturation activée) ; les crédits Google Cloud mensuels de l'abonnement peuvent la payer.</p>
 <label class="fl">Clé API Gemini<input type="password" id="gemKey" placeholder="AIza… (laisser vide pour garder la clé enregistrée)" autocomplete="off"></label>

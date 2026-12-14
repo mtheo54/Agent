@@ -132,6 +132,20 @@ int main(int argc, char** argv) {
         const auto j = VisuelsJson(EcrireVisuels(s, "astuce", 2, 1, "omnis", "", faux));
         CHECK(j.size() == 3 && j[0].value("par", "") == "omnis", "JSON de proposition");
         for (const auto& x : j) CHECK(x.value("type", "") != "video" || x.value("duree", 0) >= 3, "clip sans durée");
+        for (const auto& x : j) CHECK(!x.value("recherche", std::string{}).empty() && x.value("source", "") == "genere", "gabarit sans recherche ni source");
+
+        // e) source et mots de recherche : lus, nettoyés (rien d'autre que des mots anglais ne part sur Internet)
+        const auto net = [](const std::string&, const std::string&) {
+            return R"({"visuels": [{"ligne": 0, "type": "image", "quoi": "un ventilateur qui fume", "source": "internet", "recherche": "Computer FAN smoke!! <script> été http://x.y", "prompt": ")" +
+                   std::string(kBonneImage) + R"("}]})";
+        };
+        v = EcrireVisuels(s, "astuce", 1, 0, "omnis", "", net);
+        CHECK(v.size() == 1 && v[0].source == "internet" && v[0].recherche == "computer fan smoke script http", "recherche nettoyée : « %s »", v.empty() ? "" : v[0].recherche.c_str());
+        CHECK(NettoyerRecherche("a b c d e f g h") == "", "mots d'une lettre gardés");
+        CHECK(!RechercheDuPrompt(kBonneImage).empty(), "pas de recherche tirée du prompt");
+        // sans « source » (ancien cerveau) : il génère lui-même, la recherche vient du prompt
+        v = EcrireVisuels(s, "astuce", 1, 0, "omnis", "", bon);
+        CHECK(v.size() == 1 && v[0].source == "genere" && !v[0].recherche.empty(), "valeurs par défaut");
     }
 
     if (argc > 1) std::ofstream(argv[1]) << dump.dump(1);

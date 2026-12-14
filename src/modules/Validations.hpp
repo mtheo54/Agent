@@ -100,7 +100,7 @@ inline std::filesystem::path Conversation(const std::filesystem::path& pont, con
 // La question posée dans le launcher, courte.
 inline const char* Question(const std::string& etape) {
     if (etape == "script") return "Commencer le travail sur cette idée ?";
-    if (etape == "visuels") return "Préparer des visuels générés ?";
+    if (etape == "visuels") return "Préparer les visuels (faits par OMNIS ou trouvés sur Internet) ?";
     if (etape == "generation") return "Envoyer les prompts acceptés chez Google ?";
     if (etape == "montage") return "Monter la vidéo ?";
     if (etape == "publication") return "Publier la vidéo ?";

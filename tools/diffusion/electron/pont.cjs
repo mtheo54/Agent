@@ -109,8 +109,22 @@ function genResultat(id, nom) {
   if (j.fichier) { const r = path.resolve(sub(path.join('generation', 'rendus'))), f = path.resolve(String(j.fichier)); if (!f.startsWith(r + path.sep) || !fs.existsSync(f)) return { ...j, fichier: undefined, erreur: 'fichier rendu introuvable', code: 'fichier' }; }
   return j;
 }
-/* ce qu'Omnis Diffusion sait faire en ce moment (clé Gemini valide, Veo) : OMNIS le lit pour que son arbre choisisse les visuels */
-function capacites(o) { const f = path.join(base, 'capacites.json'), j = { schema: SCHEMA, gemini: !!o.gemini, veo: !!o.veo, le: Math.floor(Date.now() / 1000) }; const avant = readJson(f); if (avant && avant.gemini === j.gemini && avant.veo === j.veo && j.le - (+avant.le || 0) < 3600) return false; writeJson(f, j); return true; }
+/* ce qu'Omnis Diffusion sait faire en ce moment (images d'Internet, vidéos Pexels ; Gemini et Veo pour le mode avec Claude) : OMNIS le lit pour que son arbre choisisse les visuels */
+function capacites(o) { const f = path.join(base, 'capacites.json'), j = { schema: SCHEMA, gemini: !!o.gemini, veo: !!o.veo, internet: !!o.internet, videos_internet: !!o.videosInternet, le: Math.floor(Date.now() / 1000) }; const avant = readJson(f); if (avant && ['gemini', 'veo', 'internet', 'videos_internet'].every(k => avant[k] === j[k]) && j.le - (+avant.le || 0) < 3600) return false; writeJson(f, j); return true; }
+/* les visuels d'une vidéo (téléchargés d'Internet, rendus sur le PC) gardés 60 jours, puis effacés : sans ça le pont grossissait sans fin.
+   Seuls les sous-dossiers d'une vidéo (nom d'identifiant) de ces deux dossiers sont touchés. */
+function nettoyer(jours = 60, maintenant = Date.now()) {
+  let n = 0;
+  for (const d of [path.join(base, 'internet'), path.join(base, 'generation', 'rendus')]) {
+    let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of l) {
+      if (!e.isDirectory() || !/^[\w-]{1,80}$/.test(e.name)) continue;
+      const f = path.join(d, e.name);
+      try { if (maintenant - fs.statSync(f).mtimeMs > jours * 86400e3) { fs.rmSync(f, { recursive: true, force: true }); n++; } } catch { }
+    }
+  }
+  return n;
+}
 function genEtat() { const j = lireBrut(path.join(sub('generation'), 'etat.json')); return j && Number.isFinite(+j.le) ? j : null; }
 /* ce qui attend la réponse du créateur (écrit par Omnis Diffusion, lu par le launcher d'OMNIS et par l'appli téléphone) */
 function validations(liste) {
@@ -170,4 +184,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, validations, reponses, reponseLue, conversation, safeId };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, nettoyer, validations, reponses, reponseLue, conversation, safeId };

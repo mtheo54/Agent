@@ -7,20 +7,20 @@
    "parent": "art_visuel",
    "par": "gemini",
    "branche": "video_ia",
-   "titre": "Vidéo IA (façon Veo)",
+   "titre": "Vidéo : faite par OMNIS ou trouvée",
    "mots": [
     "veo",
     "vidéo ia",
     "clip ia",
-    "gemini omni",
-    "génération vidéo"
+    "génération vidéo",
+    "clip trouvé"
    ],
    "pour": [
     "visuels"
    ],
    "savoir": [
     "But : des plans IA qui ressemblent à un film et pas à un diaporama : découpage de réalisateur, caméra crédible, son lié à l'image, rendu unifié, contrôle qualité avant publication.",
-    "(relu) Clips générés par Gemini Omni : 3 à 15 s, un seul plan continu par clip ; les autres plans viennent du montage (images, parallaxe, captures)."
+    "(relu) Je ne passe ni par Claude ni par Gemini : un clip est fait sur le PC (environ 5 s, un seul plan continu) ou trouvé sur Pexels (3 à 40 s, vertical, son coupé) ; les autres plans viennent du montage (images, parallaxe, captures)."
    ]
   },
   {

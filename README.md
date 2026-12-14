@@ -434,7 +434,10 @@ Tests : `tools/sim/jugetest.cpp` (monde simulé où ce qui compte n'est pas ce q
   Claude (anglais, plan, lumière, style maison mot pour mot) et ce que son skill tree sait (prompt_image, grammaire_cine…).
   Chaque prompt passe le même contrôle qu'Omnis Diffusion ; raté, il est réécrit une fois, puis un gabarit sûr prend le
   relais (et son skill tree le retient). Test : `tools/sim/visuelstest.cpp`.
-- **Générés sur ton PC** par `tools/generation` (ComfyUI sur la RX 9060 XT), gratuitement, sans rien envoyer à Google.
+- **Sans Claude ni Gemini** : chaque visuel est **fait par OMNIS** sur ton PC (`tools/generation`, ComfyUI sur la RX 9060 XT,
+  gratuit) quand il y apparaît ou que la scène est imaginaire, ou **trouvé sur Internet** quand une vraie photo montre mieux
+  la phrase : images CC0 et domaine public (Openverse, sans clé), photos et vidéos Pexels avec une clé gratuite. Il écrit
+  lui-même ses mots de recherche ; l'autre source prend le relais si la première manque ; le crédit va dans la description.
 - **L'appli téléphone** (dans Omnis Diffusion, Réglages → Appli téléphone ; de partout avec Tailscale) : tes feux verts,
   les vidéos TikTok à télécharger avec leur légende à copier, « C'est posté », les chiffres TikTok que l'API ne donne pas,
   et une notification quand une validation attend depuis 30 min. Mode d'emploi : `tools/diffusion/README.md`.

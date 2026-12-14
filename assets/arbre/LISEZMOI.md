@@ -32,7 +32,7 @@ garde ce qui est bon, refuse le reste (raisons dans `<fichier>.rapport.txt`) et 
    "pour": ["visuels"], "savoir": ["Une source principale nommée, un remplissage doux, un contre-jour pour détacher le sujet."]}
  ],
  "greffes": [
-  {"noeud": "visuels", "regle": {"si": "format = pov et pas cle_gemini", "alors": "Photo du créateur et parallaxe légère, texte par-dessus.", "pose": {"ia_visuels": "non"}}}
+  {"noeud": "visuels", "regle": {"si": "format = pov et pas visuels_internet", "alors": "Photo du créateur et parallaxe légère, texte par-dessus.", "pose": {"ia_visuels": "non"}}}
  ]
 }
 ```
@@ -48,7 +48,7 @@ Règles de vérification :
   - pas de condition déjà présente dans le nœud.
 
 Faits connus des décisions :
-`format`, `duree`, `duree_cible`, `nb_lignes`, `voix`, `musique`, `bpm`, `besoin`, `cle_gemini` (Omnis Diffusion a une clé Gemini valide et du budget : `capacites.json` du pont), `veo` (clips Veo possibles), `generateur_local` (images ou clips : le générateur du PC tourne), `en_attente`,
+`format`, `duree`, `duree_cible`, `nb_lignes`, `voix`, `musique`, `bpm`, `besoin`, `visuels_internet` (Omnis Diffusion peut chercher des images libres de droits : `capacites.json` du pont), `videos_internet` (vidéos Pexels : une clé est réglée), `generateur_local` (images ou clips : le générateur du PC tourne), `en_attente`,
 `publiees_aujourdhui`, `jours_sans_post`, `dernier_bilan`, `dernier_format`, `demande_spectateur`, `serie_en_cours`,
 `coupes`, `ia_visuels` et `labo_<levier>` / `labo_<levier>_eviter`.
 

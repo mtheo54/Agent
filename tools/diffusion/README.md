@@ -82,13 +82,24 @@ Sécurité : code à 6 chiffres (10 min, 5 essais), jeton de 256 bits dont le PC
 disque que les montages de la conduite, notifications vides (rien de privé ne passe par Google ou Apple). Test :
 `node test/telephone.test.cjs`.
 
-## Visuels écrits par OMNIS, générés sur ton PC
-En mode autonome, OMNIS écrit lui-même les prompts de ses images et clips (même gabarit et même contrôle que pour Claude ;
-un prompt raté est réécrit, sinon un gabarit sûr prend le relais). Ton feu vert « visuels » les montre. Ils partent
-d'abord au générateur du PC (`tools/generation`, ComfyUI sur ta carte graphique : gratuit, rien ne sort), sinon chez
-Gemini si c'est réglé (avec ton feu vert et le coût). Omnis Diffusion écrit dans le pont `capacites.json`
-(`{ gemini, veo, le }` : clé valide et budget, jamais la clé) : c'est ce qui permet à l'arbre d'OMNIS de prévoir des
-images Gemini quand le générateur du PC est éteint. Test de bout en bout : `node test/visuels.test.cjs <atelierstep>`.
+## Visuels d'OMNIS : faits par lui ou trouvés sur Internet (sans Claude ni Gemini)
+En mode autonome, OMNIS ne passe ni par Claude ni par Gemini. Pour chaque visuel, il écrit un prompt, des mots de recherche
+anglais et sa source préférée :
+- **« genere »** (il y apparaît, ou la scène est imaginaire) : fait sur ton PC par le générateur (`tools/generation`, ComfyUI :
+  gratuit, rien ne sort de chez toi) ;
+- **« internet »** (une vraie chose : objet, lieu, geste) : cherché dans des banques d'images **libres de droits** :
+  Openverse (images CC0 et domaine public seulement, sans clé) et, avec une clé Pexels gratuite (Réglages), des photos et des
+  vidéos Pexels.
+
+Si la source préférée manque (générateur éteint, rien trouvé), l'autre prend le relais ; sans rien, la vidéo se monte sans
+visuels. Ton feu vert « visuels » montre ce qui sera fait ou cherché. Une image d'Internet ne sert qu'une fois sur la chaîne ;
+son crédit (auteur, licence, lien) est gardé à côté du fichier et ajouté à la description YouTube. Le téléchargement est
+bridé : https seulement, jamais une adresse du réseau local, 25 Mo par image et 120 Mo par vidéo, type vérifié sur les
+premiers octets. Les visuels de plus de 60 jours sont effacés du pont. Omnis Diffusion écrit dans le pont `capacites.json`
+(`internet`, `videos_internet`, jamais une clé) : c'est ce qui dit à l'arbre d'OMNIS ce qu'il peut trouver.
+Tests : `node test/internet.test.cjs`, et de bout en bout `node test/visuels.test.cjs <atelierstep>`.
+
+(Le mode « Claude juge », lui, garde son ancien circuit : prompts écrits par Claude, images Nano Banana et clips chez Google.)
 
 ## Ton feu vert avant chaque grande étape
 Une vidéo d'OMNIS s'arrête avant chaque grande étape et attend ton clic dans l'onglet OMNIS (une notification te prévient, et le launcher d'OMNIS affiche combien de vidéos t'attendent) :
