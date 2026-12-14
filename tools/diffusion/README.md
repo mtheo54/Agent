@@ -63,6 +63,9 @@ téléphone te sert à :
 - voir ce qui est programmé sur YouTube (là, Omnis Diffusion publie tout seul).
 
 Une notification arrive sur le téléphone quand une validation attend depuis 30 min (réglable) ou qu'une vidéo est prête.
+Si l'envoi rate (réseau coupé), il est retenté chaque minute, 5 fois au plus. Si Windows ne peut pas chiffrer la clé des
+notifications, elle reste en mémoire seulement (jamais en clair sur le disque) : après un redémarrage d'Omnis Diffusion,
+refais « Recevoir les notifications » sur le téléphone.
 
 **Installer**
 1. Réglages → Appli téléphone : coche « Activer », Appliquer (Windows demande d'autoriser le réseau : réseau privé).
@@ -83,7 +86,9 @@ disque que les montages de la conduite, notifications vides (rien de privé ne p
 En mode autonome, OMNIS écrit lui-même les prompts de ses images et clips (même gabarit et même contrôle que pour Claude ;
 un prompt raté est réécrit, sinon un gabarit sûr prend le relais). Ton feu vert « visuels » les montre. Ils partent
 d'abord au générateur du PC (`tools/generation`, ComfyUI sur ta carte graphique : gratuit, rien ne sort), sinon chez
-Gemini si c'est réglé (avec ton feu vert et le coût). Test de bout en bout : `node test/visuels.test.cjs <atelierstep>`.
+Gemini si c'est réglé (avec ton feu vert et le coût). Omnis Diffusion écrit dans le pont `capacites.json`
+(`{ gemini, veo, le }` : clé valide et budget, jamais la clé) : c'est ce qui permet à l'arbre d'OMNIS de prévoir des
+images Gemini quand le générateur du PC est éteint. Test de bout en bout : `node test/visuels.test.cjs <atelierstep>`.
 
 ## Ton feu vert avant chaque grande étape
 Une vidéo d'OMNIS s'arrête avant chaque grande étape et attend ton clic dans l'onglet OMNIS (une notification te prévient, et le launcher d'OMNIS affiche combien de vidéos t'attendent) :

@@ -104,6 +104,51 @@ def adapter_prompt(prompt: str) -> tuple[str, str]:
     return p, neg
 
 
+def reperes_auto(workflow):
+    """Un workflow exporté tel quel (« Export (API) », ex. le modèle officiel Z-Image Turbo ou Wan 2.2) n'a pas de repères :
+       on les pose là où un humain les mettrait. Le prompt va dans le nœud texte branché sur « positive » du sampler,
+       le négatif dans celui branché sur « negative » (sauf si c'est le même, ou un « zero out » du positif), la graine
+       dans seed / noise_seed, la taille et le nombre d'images dans le nœud latent. Rend (workflow, ce qui a été posé)."""
+    if not isinstance(workflow, dict) or '%PROMPT%' in json.dumps(workflow):
+        return workflow, []
+    wf = copy.deepcopy(workflow)
+    noeuds = {k: v for k, v in wf.items() if isinstance(v, dict) and isinstance(v.get('inputs'), dict)}
+    pose, pris = [], set()
+
+    def texte_de(lien, profondeur=0):
+        # remonte la chaîne de conditionnement (FluxGuidance, ConditioningZeroOut…) jusqu'au nœud qui a un champ texte
+        if not (isinstance(lien, list) and lien and str(lien[0]) in noeuds) or profondeur > 4:
+            return None
+        n = noeuds[str(lien[0])]
+        if 'zeroout' in str(n.get('class_type', '')).lower().replace('_', ''):
+            return 'zero'
+        if isinstance(n['inputs'].get('text'), str):
+            return str(lien[0])
+        for cle in ('conditioning', 'positive', 'conditioning_to'):
+            if cle in n['inputs']:
+                return texte_de(n['inputs'][cle], profondeur + 1)
+        return None
+
+    for n in noeuds.values():
+        e = n['inputs']
+        if 'positive' in e:
+            t = texte_de(e['positive'])
+            if t and t != 'zero' and t not in pris:
+                noeuds[t]['inputs']['text'] = '%PROMPT%'; pris.add(t); pose.append('prompt')
+        if 'negative' in e:
+            t = texte_de(e['negative'])
+            if t and t != 'zero' and t not in pris:
+                noeuds[t]['inputs']['text'] = '%NEGATIF%'; pris.add(t); pose.append('négatif')
+        for cle in ('seed', 'noise_seed'):
+            if isinstance(e.get(cle), int):
+                e[cle] = '%SEED%'; pose.append('graine')
+        if 'latent' in str(n.get('class_type', '')).lower() and isinstance(e.get('width'), int) and isinstance(e.get('height'), int):
+            e['width'], e['height'] = '%LARGEUR%', '%HAUTEUR%'; pose.append('taille')
+            if isinstance(e.get('length'), int):
+                e['length'] = '%IMAGES%'; pose.append('images')
+    return wf, sorted(set(pose))
+
+
 def remplir(workflow, valeurs: dict):
     """Remplace les repères %X% : une valeur seule prend le type de la valeur (nombre), sinon le texte est complété."""
     def go(o):
@@ -165,7 +210,7 @@ class Comfy:
         try:
             r = self._post('/prompt', {'prompt': workflow, 'client_id': self.client})
         except OSError as e:
-            raise ErreurGeneration(f'ComfyUI injoignable ({e})', 'moteur') from e
+            raise ErreurGeneration(f'ComfyUI injoignable ({e})', 'injoignable') from e
         if r.get('node_errors'):
             raise ErreurGeneration(f'workflow refusé : {json.dumps(r["node_errors"])[:400]}', 'workflow')
         pid = r.get('prompt_id')
@@ -178,7 +223,7 @@ class Comfy:
             try:
                 h = self._get('/history/' + urllib.parse.quote(pid))
             except OSError as e:
-                raise ErreurGeneration(f'ComfyUI injoignable pendant le rendu ({e})', 'moteur') from e
+                raise ErreurGeneration(f'ComfyUI injoignable pendant le rendu ({e})', 'injoignable') from e
             if pid in h:
                 break
             time.sleep(self.scrute)
@@ -217,7 +262,15 @@ class Generateur:
             sys.exit(f'Workflow image illisible : {a.workflow_image} (exporte-le avec « Export (API) » dans ComfyUI)')
         if a.workflow_video and not isinstance(self.wf_video, dict):
             sys.exit(f'Workflow vidéo illisible : {a.workflow_video}')
+        for nom in ('wf_image', 'wf_video'):
+            wf, pose = reperes_auto(getattr(self, nom))
+            if pose:
+                print(f"Workflow {'vidéo' if nom == 'wf_video' else 'image'} sans repères : posés automatiquement ({', '.join(pose)})", flush=True)
+            if wf is not None and '%PROMPT%' not in json.dumps(wf):
+                sys.exit(f"Workflow {'vidéo' if nom == 'wf_video' else 'image'} : je ne trouve pas où mettre le prompt. Ajoute %PROMPT% dans le champ texte (voir README).")
+            setattr(self, nom, wf)
         self.machine = None
+        self.essais: dict[str, int] = {}  # demandes en attente parce que ComfyUI était injoignable
 
     def etat(self) -> None:
         self.machine = self.moteur.pret()
@@ -250,7 +303,12 @@ class Generateur:
             return {**base, 'erreur': 'prompt vide', 'code': 'prompt'}
         positif, negatif = adapter_prompt(prompt)
         seed = int(d.get('seed')) if str(d.get('seed', '')).isdigit() else random.randint(1, 2**31 - 1)
-        duree = max(3, min(15, int(d.get('duree') or 4)))
+        try:
+            duree = max(3, min(15, int(float(d.get('duree') or 4))))
+            if clip:
+                duree = min(duree, int(self.a.clip_max))  # un modèle local tient quelques secondes (Wan 2.2 5B : environ 5 s)
+        except (TypeError, ValueError):
+            duree = 4  # une durée illisible ne doit pas arrêter le programme
         valeurs = {'%PROMPT%': positif, '%NEGATIF%': negatif, '%SEED%': seed, '%LARGEUR%': int(self.a.largeur), '%HAUTEUR%': int(self.a.hauteur),
                    '%MODELE%': self.a.modele, '%DUREE%': duree, '%IMAGES%': duree * int(self.a.ips) + 1}
         wf = remplir(self.wf_video if clip else self.wf_image, valeurs)
@@ -283,6 +341,15 @@ class Generateur:
             d = lire(f) or {}
             print(f"[{time.strftime('%H:%M:%S')}] {d.get('type', 'image')} {d.get('id')} / {d.get('nom')}…", flush=True)
             r = self.traiter(f)
+            if r.get('code') == 'injoignable':
+                # ComfyUI coupé ou relancé : la demande attend (3 essais), au lieu de finir en échec définitif
+                self.essais[f.name] = self.essais.get(f.name, 0) + 1
+                if self.essais[f.name] < 3:
+                    print(f"   ComfyUI injoignable, je réessaierai ({self.essais[f.name]}/3)", flush=True)
+                    self.machine = None
+                    return n
+                r['code'] = 'moteur'
+            self.essais.pop(f.name, None)
             ecrire(self.dir / 'faites' / f.name, r)
             print('   ' + (f"prête : {r['fichier']} ({r['secondes']} s)" if 'fichier' in r else f"échec : {r['erreur']}"), flush=True)
             if r.get('code') == 'moteur':
@@ -316,6 +383,7 @@ def main(argv=None) -> None:
     ap.add_argument('--attente-min', type=float, default=15.0, help='minutes au plus par génération')
     ap.add_argument('--scrute', type=float, default=3.0, help='secondes entre deux regards dans le pont')
     ap.add_argument('--une-fois', action='store_true', help='traiter ce qui attend, puis s\'arrêter')
+    ap.add_argument('--clip-max', type=int, default=5, help='durée max d\'un clip local en secondes (Wan 2.2 5B : 5)')
     ap.add_argument('--essai', default='', help='générer une image de ce prompt tout de suite (vérification)')
     a = ap.parse_args(argv)
     g = Generateur(a)

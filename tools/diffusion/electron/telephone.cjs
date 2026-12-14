@@ -103,7 +103,7 @@ function creer(o) {
   async function api(req, res, u, tel) {
     const p = u.pathname;
     if (p === '/api/etat' && req.method === 'GET') return envoyer(res, 200, vue());
-    if (p === '/api/vapid' && req.method === 'GET') { const s = st(); if (!s.vapid) { s.vapid = vapidCles(); garder(s); } return envoyer(res, 200, { cle: s.vapid.publique }); }
+    if (p === '/api/vapid' && req.method === 'GET') { const s = st(); if (!s.vapid) { s.vapid = vapidCles(); s.abonnements = []; garder(s); }  /* nouvelle clé : les anciens abonnements ne marchent plus avec elle */ return envoyer(res, 200, { cle: s.vapid.publique }); }
     if (p.startsWith('/api/video/') && req.method === 'GET') return video(req, res, decodeURIComponent(p.slice(11)));
     if (req.method !== 'POST') return envoyer(res, 405, { erreur: 'méthode' });
     const b = await lireJson(req);
@@ -186,6 +186,7 @@ function creer(o) {
   }
 
   /* une notification à chaque téléphone abonné (sans contenu : il vient lire l'état) ; cle évite de répéter la même */
+  const essais = new Map();
   async function notifier(cle) {
     if (cle) { if (deja.has(cle)) return 0; deja.set(cle, Date.now()); if (deja.size > 500) deja.delete(deja.keys().next().value); }
     const s = st(); if (!s.vapid || !s.abonnements.length) return 0;
@@ -194,6 +195,7 @@ function creer(o) {
       try {
         const r = await f(a.endpoint, { method: 'POST', headers: { TTL: '3600', Urgency: 'high', 'Content-Length': '0', Authorization: vapidEntete(a.endpoint, s.vapid) } });
         if (r.status === 404 || r.status === 410) { s.abonnements = s.abonnements.filter(x => x !== a); change = true; } else if (r.status < 300) n++;
+        else o.log && o.log(`notification téléphone refusée (${r.status})${r.status === 403 ? ' : clé changée ? réactive les notifications sur le téléphone' : ''}`);
       } catch (e) { o.log && o.log('notification téléphone : ' + (e.message || e)); }
     }
     if (change) garder(s);
@@ -206,8 +208,13 @@ function creer(o) {
     for (const x of v.aPoster) cles.push(`poster:${x.slot}`);
     const nouvelles = cles.filter(k => !deja.has(k));
     if (!nouvelles.length) return 0;
-    nouvelles.forEach(k => deja.set(k, maintenant));
-    return notifier(null);
+    const s = st(), marquer = () => nouvelles.forEach(k => { deja.set(k, maintenant); essais.delete(k); });
+    /* sans abonnement, rien à renvoyer (la page ouverte se met à jour seule) ; un envoi raté est retenté à la minute suivante, 5 fois au plus */
+    if (!s.vapid || !s.abonnements.length) { marquer(); return 0; }
+    const n = await notifier(null);
+    if (n > 0) marquer();
+    else nouvelles.forEach(k => { const e = (essais.get(k) || 0) + 1; if (e >= 5) { deja.set(k, maintenant); essais.delete(k); } else essais.set(k, e); });
+    return n;
   }
 
   function demarrer(port = 8787, hote = '0.0.0.0') {

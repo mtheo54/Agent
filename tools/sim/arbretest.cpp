@@ -7,6 +7,7 @@
 #include "core/ArbreVivant.hpp"
 
 #include <cstdio>
+#include <set>
 #include <random>
 
 using namespace companion;
@@ -192,6 +193,13 @@ int main(int argc, char** argv) {
     const std::string sv = ArbreSavoirDuParcours(t, pv, {"accroche"}, 4000);
     CHECK(sv.find("Leçon numéro 19") != std::string::npos && sv.find("Leçon numéro 19") < sv.find("Accroches] L'accroche est vue"));
     CHECK(ArbreSavoirPour(t, "un bon hook", 2000).find("Leçon numéro 19") != std::string::npos);
+    {   // savoir des visuels : à tour de rôle, une ligne par compétence, pour que toutes soient lues dans un petit budget
+        const std::string sv2 = ArbreSavoirDuParcours(t, pv, {"visuels"}, 1400);
+        std::set<std::string> titres;
+        for (std::size_t i = sv2.find("- ["); i != std::string::npos; i = sv2.find("- [", i + 1)) titres.insert(sv2.substr(i, sv2.find(']', i) - i));
+        std::printf("savoir « visuels » en 1400 caractères : %zu compétences\n", titres.size());
+        CHECK(sv2.size() <= 1400 && titres.size() >= 6);
+    }
 
     // la mémoire se recharge à l'identique sur un arbre neuf
     Arbre t2 = LoadArbreDossier(dossier);

@@ -131,6 +131,8 @@ async function activerNotifs(b) {
   try {
     if (await Notification.requestPermission() !== 'granted') throw new Error('notifications refusées dans le navigateur');
     const reg = await navigator.serviceWorker.ready, { cle: k } = await appel('/api/vapid');
+    /* « renouveler » : un ancien abonnement (autre clé) ferait échouer subscribe */
+    const vieux = await reg.pushManager.getSubscription(); if (vieux) await vieux.unsubscribe().catch(() => { });
     const ab = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle(k) });
     await appel('/api/abonner', { abonnement: ab.toJSON() }); toast('Notifications activées'); b.textContent = 'Notifications activées';
   } catch (e) { toast(e.message); b.disabled = false; }

@@ -9,7 +9,7 @@ let fails = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'ÉCHEC ') +
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tel-'));
 const mp4 = path.join(tmp, 'OMNIS TikTok.mp4'); fs.writeFileSync(mp4, Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 251)));
 const maintenant = Math.floor(Date.now() / 1000);
-let stock = {}, rep = [], postes = [], chiffres = [], pushs = [];
+let stock = {}, rep = [], postes = [], chiffres = [], pushs = [], pushPanne = false;
 const etat = {
   validations: [{ id: '20261211-histoire-0009', titre: 'Mon PC a pris feu en pleine game', etape: 'visuels', depuis: maintenant - 31 * 60,
     details: { question: 'Préparer des visuels générés (images, clips)', lignes: ['0. Mon PC a pris feu.', '1. Le ventilateur hurlait.'], possible: '2 visuels écrits par OMNIS, générés sur ton PC', prompts: ['Image ligne 0 : A small round robot <img src=x onerror=alert(1)>…', 'Clip ligne 1 : Medium shot…'] } }],
@@ -25,7 +25,7 @@ const tel = T.creer({
   poste: p => { postes.push(p); etat.plan.find(s => s.id === p.slot).st = 'done'; },
   chiffres: c => chiffres.push(c),
   fichierVideo: slot => { const s = etat.plan.find(x => x.id === slot); return s && s.file ? s.file : null; },
-  fetch: async (url, o) => { pushs.push({ url, o }); return { status: url.includes('perime') ? 410 : 201 }; },
+  fetch: async (url, o) => { pushs.push({ url, o }); if (pushPanne) throw new Error('réseau coupé'); return { status: url.includes('perime') ? 410 : 201 }; },
 });
 
 (async () => {
@@ -71,9 +71,10 @@ const tel = T.creer({
   check((await post('/api/poste', { slot: 'omnis|tt|2026-12-12', url: 'https://evil.example/video/1' }, cookie)).status === 400, 'lien qui n\'est pas TikTok refusé');
   check((await post('/api/chiffres', { slot: 'omnis|tt|2026-12-10', pctEntier: 140 }, cookie)).status === 400, 'chiffre impossible refusé (140 %)');
   check((await post('/api/abonner', { abonnement: { endpoint: 'http://127.0.0.1:9/x', keys: { p256dh: 'a' } } }, cookie)).status === 400, 'notification vers une adresse quelconque refusée');
-  check((await post('/api/abonner', { abonnement: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'a', auth: 'b' } } }, cookie)).status === 200, 'abonnement aux notifications (service de Chrome)');
+  /* comme le vrai téléphone : la clé d'abord, l'abonnement ensuite (une nouvelle clé efface les abonnements faits avec l'ancienne) */
   const k = await (await req('/api/vapid', { headers: { Cookie: cookie } })).json();
   check(Buffer.from(k.cle, 'base64url').length === 65, 'clé publique VAPID (P-256)');
+  check((await post('/api/abonner', { abonnement: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'a', auth: 'b' } } }, cookie)).status === 200, 'abonnement aux notifications (service de Chrome)');
 
   /* notifications : une validation attend depuis 31 min -> une notification signée, une seule fois */
   const n1 = await tel.surveiller(30), n2 = await tel.surveiller(30);
@@ -82,6 +83,13 @@ const tel = T.creer({
   const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: Buffer.from(m[4], 'base64url').subarray(1, 33).toString('base64url'), y: Buffer.from(m[4], 'base64url').subarray(33).toString('base64url') }, format: 'jwk' });
   const jwt = JSON.parse(Buffer.from(m[2], 'base64url'));
   check(crypto.verify('sha256', Buffer.from(`${m[1]}.${m[2]}`), { key: pub, dsaEncoding: 'ieee-p1363' }, Buffer.from(m[3], 'base64url')) && jwt.aud === 'https://fcm.googleapis.com' && h['Content-Length'] === '0', 'signature VAPID valide, pour le bon service, sans contenu');
+  /* un envoi raté (réseau) est retenté à la minute suivante au lieu d'être perdu */
+  const autre = { ...etat.validations[0], id: '20261211-pov-0010' };
+  etat.validations.push(autre); pushPanne = true;
+  const n3 = await tel.surveiller(30); pushPanne = false;
+  const n4 = await tel.surveiller(30), n5 = await tel.surveiller(30);
+  check(n3 === 0 && n4 === 1 && n5 === 0, `notification ratée retentée une fois (${n3}, ${n4}, ${n5})`);
+  etat.validations = etat.validations.filter(v => v !== autre);
 
   /* ---------- la vraie page, sur un téléphone ---------- */
   const b = await chromium.launch();

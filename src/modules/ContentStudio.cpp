@@ -644,6 +644,11 @@ ArbreFaits FaitsSeance(const std::vector<Feedback>& mine, const fs::path& bridge
     // Le générateur d'images sur le PC (tools/generation) écrit son état toutes les 30 s : vu dans les 24 h, je compte dessus.
     if (const nlohmann::json g = ReadJson(bridge / L"generation" / L"etat.json"); g.is_object() && now - g.value("le", 0LL) < 86400 && g.value("pret", false))
         f["generateur_local"] = g.value("video", false) ? "clips" : "images";
+    // Omnis Diffusion écrit ce qu'il sait faire (clé Gemini valide et budget, Veo) : sans ça, mes règles « cle_gemini » ne servaient jamais.
+    if (const nlohmann::json c = ReadJson(bridge / L"capacites.json"); c.is_object() && now - c.value("le", 0LL) < 86400) {
+        if (c.value("gemini", false)) f["cle_gemini"] = "oui";
+        if (c.value("veo", false)) f["veo"] = "oui";
+    }
     const Feedback* dernier = nullptr;
     for (const auto& x : mine)
         if (x.publie && (!dernier || x.publieLe > dernier->publieLe)) dernier = &x;

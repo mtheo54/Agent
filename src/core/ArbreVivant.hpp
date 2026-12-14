@@ -284,13 +284,19 @@ inline std::string ArbreCombler(Arbre& a, nlohmann::json& m, const ArbreTrou& t,
 }
 
 // Le savoir utile pour un parcours : celui des nœuds visités et des compétences qui servent à ces nœuds ;
-// ce qui a été appris sur le tas passe en premier (c'est ce qui est propre à SA chaîne).
+// ce qui a été appris sur le tas passe en premier (c'est ce qui est propre à SA chaîne). Le reste est pris à tour de rôle,
+// une ligne par compétence (la première est la plus importante) : avant, les premières compétences remplissaient tout le
+// budget et les suivantes n'étaient jamais lues. Une ligne trop longue pour la place qui reste est sautée, pas la fin.
 inline std::string ArbreSavoirDuParcours(const Arbre& a, const ArbreParcours& p, const std::vector<std::string>& noeuds, std::size_t maxChars) {
-    std::vector<std::string> appris, origine;
-    std::set<std::string> vus;
+    std::vector<std::string> appris;
+    std::vector<std::vector<std::string>> parNoeud;
+    std::set<std::string> vus, pris;
     const auto prendre = [&](const ArbreNoeud& n) {
+        if (!pris.insert(n.id).second) return;
+        std::vector<std::string> mien;
         for (const auto& s : n.savoir)
-            if (vus.insert(s).second) (s.rfind("(appris) ", 0) == 0 ? appris : origine).push_back("- [" + n.titre + "] " + s);
+            if (vus.insert(s).second) (s.rfind("(appris) ", 0) == 0 ? appris : mien).push_back("- [" + n.titre + "] " + s);
+        if (!mien.empty()) parNoeud.push_back(std::move(mien));
     };
     for (const auto& e : p.etapes) {
         if (!noeuds.empty() && std::ranges::find(noeuds, e.noeud) == noeuds.end()) continue;
@@ -298,13 +304,16 @@ inline std::string ArbreSavoirDuParcours(const Arbre& a, const ArbreParcours& p,
         for (const auto& n : a.noeuds)
             if (std::ranges::find(n.pour, e.noeud) != n.pour.end()) prendre(n);
     }
-    std::reverse(appris.begin(), appris.end());  // le plus récent d'abord
+    std::vector<std::string> ordre(appris.rbegin(), appris.rend());  // le plus récent d'abord
+    for (std::size_t rang = 0;; ++rang) {
+        bool reste = false;
+        for (const auto& v : parNoeud)
+            if (rang < v.size()) ordre.push_back(v[rang]), reste = true;
+        if (!reste) break;
+    }
     std::string out;
-    for (const auto* v : {&appris, &origine})
-        for (const auto& s : *v) {
-            if (out.size() + s.size() + 1 > maxChars) return out;
-            out += s + "\n";
-        }
+    for (const auto& s : ordre)
+        if (out.size() + s.size() + 1 <= maxChars) out += s + "\n";
     return out;
 }
 

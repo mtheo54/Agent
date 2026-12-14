@@ -109,6 +109,8 @@ function genResultat(id, nom) {
   if (j.fichier) { const r = path.resolve(sub(path.join('generation', 'rendus'))), f = path.resolve(String(j.fichier)); if (!f.startsWith(r + path.sep) || !fs.existsSync(f)) return { ...j, fichier: undefined, erreur: 'fichier rendu introuvable', code: 'fichier' }; }
   return j;
 }
+/* ce qu'Omnis Diffusion sait faire en ce moment (clé Gemini valide, Veo) : OMNIS le lit pour que son arbre choisisse les visuels */
+function capacites(o) { const f = path.join(base, 'capacites.json'), j = { schema: SCHEMA, gemini: !!o.gemini, veo: !!o.veo, le: Math.floor(Date.now() / 1000) }; const avant = readJson(f); if (avant && avant.gemini === j.gemini && avant.veo === j.veo && j.le - (+avant.le || 0) < 3600) return false; writeJson(f, j); return true; }
 function genEtat() { const j = lireBrut(path.join(sub('generation'), 'etat.json')); return j && Number.isFinite(+j.le) ? j : null; }
 /* ce qui attend la réponse du créateur (écrit par Omnis Diffusion, lu par le launcher d'OMNIS et par l'appli téléphone) */
 function validations(liste) {
@@ -168,4 +170,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, validations, reponses, reponseLue, conversation, safeId };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, validations, reponses, reponseLue, conversation, safeId };

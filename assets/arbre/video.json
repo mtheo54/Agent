@@ -435,28 +435,28 @@
    "regles": [
     {
      "si": "labo_heure et voix",
-     "alors": "Publier à l'heure que le labo a trouvée la meilleure (labo_heure) ; étiquette « contenu IA » (voix de synthèse) ; légende courte avec question ; 3 à 5 hashtags précis.",
+     "alors": "Publier à l'heure que le labo a trouvée la meilleure (labo_heure) ; étiquette « contenu IA » (voix de synthèse) ; légende qui commence par le mot-clé que le public tape dans la recherche, puis une question ; 3 à 5 hashtags précis.",
      "pose": {
       "etiquette_ia": "oui"
      }
     },
     {
      "si": "ia_visuels = oui",
-     "alors": "Étiquette « contenu IA » obligatoire (voix ou images générées) ; légende courte qui pose une question ; 3 à 5 hashtags précis.",
+     "alors": "Étiquette « contenu IA » obligatoire (voix ou images générées) ; légende qui commence par le mot-clé recherché, puis une question ; 3 à 5 hashtags précis.",
      "pose": {
       "etiquette_ia": "oui"
      }
     },
     {
      "si": "voix",
-     "alors": "Étiquette « contenu IA » (voix de synthèse) ; légende courte qui pose une question ; 3 à 5 hashtags précis.",
+     "alors": "Étiquette « contenu IA » (voix de synthèse) ; légende qui commence par le mot-clé recherché, puis une question ; 3 à 5 hashtags précis.",
      "pose": {
       "etiquette_ia": "oui"
      }
     },
     {
      "si": "",
-     "alors": "Légende courte qui pose une question ; 3 à 5 hashtags précis ; heure : celle que le labo a trouvée la meilleure."
+     "alors": "Le mot-clé recherché dit dans la 1re phrase, écrit à l'écran et en tête de la légende, qui pose une question ; 3 à 5 hashtags précis ; heure : celle que le labo a trouvée la meilleure."
     }
    ],
    "suivant": "bilan"

@@ -75,6 +75,8 @@ function veoEtat() {
   if (v.budget - v.cout.usd < prix) return { ok: false, raison: `budget vidéo du mois atteint (${v.budget} $)` };
   return { ok: true, mode: 'api', parVideo: v.parVideo, attenteH: v.attenteH, reste: v.budget - v.cout.usd, dureeMax: VEO.DUREE_MAX };
 }
+/* le pont dit à OMNIS ce qui marche (sans la clé) : sans ça, ses règles « cle_gemini » ne se déclenchaient jamais */
+function capacitesPont() { try { PONT.capacites({ gemini: geminiEtat().ok, veo: veoEtat().ok }); } catch (e) { console.warn('capacites', e.message); } }
 /* mode API : le clip est fait en tâche de fond, le résultat écrit dans le pont comme le ferait le programme Chrome */
 const veoJobs = new Set();
 function veoApi(d) {
@@ -175,10 +177,14 @@ const toAB = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
    Réglages dans reglages.json, bloc « tel » : on, port, delaiMin, téléphones appairés (empreintes des jetons), abonnements
    aux notifications ; la clé privée des notifications est chiffrée par Windows comme les autres secrets. */
 const telCfg = () => { const t = readSet().tel || {}; return { on: !!t.on, port: Math.max(1024, Math.min(65535, +t.port || 8787)), delaiMin: Math.max(5, Math.min(240, +t.delaiMin || 30)) }; };
+/* sans chiffrement Windows, la clé privée reste en mémoire (jamais en clair sur le disque) : avant, elle était perdue à chaque lecture
+   et une nouvelle clé était faite à chaque appel, donc aucune notification ne passait */
+let telVapidMemoire = null;
 const telStockage = {
-  lire() { const t = { ...(readSet().tel || {}) }; if (t.vapidChiffre && safeStorage.isEncryptionAvailable()) { try { t.vapid = JSON.parse(dec(t.vapidChiffre)); } catch { } } delete t.vapidChiffre; return t; },
+  lire() { const t = { ...(readSet().tel || {}) }; if (t.vapidChiffre && safeStorage.isEncryptionAvailable()) { try { t.vapid = JSON.parse(dec(t.vapidChiffre)); } catch { } } if (!t.vapid && telVapidMemoire) t.vapid = telVapidMemoire; delete t.vapidChiffre; return t; },
   ecrire(t) { const s = readSet(), o = { ...(s.tel || {}), jetons: t.jetons || [], abonnements: t.abonnements || [] };
-    if (t.vapid && safeStorage.isEncryptionAvailable()) o.vapidChiffre = enc(JSON.stringify(t.vapid)); s.tel = o; writeSet(s); },
+    if (t.vapid && safeStorage.isEncryptionAvailable()) o.vapidChiffre = enc(JSON.stringify(t.vapid)); else if (t.vapid) telVapidMemoire = t.vapid;
+    s.tel = o; writeSet(s); },
 };
 /* la conduite telle que la page l'a envoyée (créneaux, fichiers des montages, légendes) : gardée pour répondre au téléphone même avant que la page ne s'ouvre */
 const TEL_PLAN = () => path.join(app.getPath('userData'), 'telephone-plan.json');
@@ -261,7 +267,7 @@ app.whenReady().then(() => {
     s.watch = watch; s.auto = !!auto;
     if (yt) { s.yt = s.yt || {}; if (yt.clientId !== undefined && yt.clientId !== s.yt.clientId) { s.yt.clientId = yt.clientId; delete s.yt.accounts; } if (yt.secret) s.yt.secret = enc(yt.secret); s.yt.privacy = yt.privacy || 'private'; s.yt.auto = !!yt.auto; }
     if (tt) { s.tt = s.tt || {}; if (tt.clientKey !== undefined && tt.clientKey !== s.tt.clientKey) { s.tt.clientKey = tt.clientKey; delete s.tt.accounts; } if (tt.secret) s.tt.secret = enc(tt.secret); if (tt.auto !== undefined) s.tt.auto = !!tt.auto; if (tt.mode !== undefined) s.tt.mode = tt.mode === 'direct' ? 'direct' : 'brouillon'; if (tt.privacy !== undefined) s.tt.privacy = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'].includes(tt.privacy) ? tt.privacy : ''; }
-    writeSet(s); startWatch(win); return true;
+    writeSet(s); startWatch(win); capacitesPont(); return true;
   });
   /* YouTube : les secrets restent chiffrés dans les réglages, la page ne les voit jamais */
   const NAMES = { abrasion: 'ABRASION', omnis: 'OMNIS', perso: 'perso' };
@@ -291,6 +297,7 @@ app.whenReady().then(() => {
   ipcMain.handle('ttStats', wrap(acc => TT.stats(ttCred(acc))));
   /* pont avec OMNIS */
   PONT.init(app.getPath('videos'), readSet().pont || null);
+  capacitesPont(); setInterval(capacitesPont, 10 * 60e3);
   PONT.watch(id => win.webContents.send('pont', id));
   /* appli téléphone : tes feux verts écrits dans pont/reponses (comme le launcher), le reste transmis à la page */
   const TEL = TELEPHONE.creer({

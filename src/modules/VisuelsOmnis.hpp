@@ -22,6 +22,7 @@
 #include <format>
 #include <map>
 #include <regex>
+#include <unordered_map>
 #include <set>
 #include <string>
 #include <vector>
@@ -86,7 +87,13 @@ inline int Mots(const std::string& s) {
 inline int Compter(const std::string& s, const std::regex& re) {
     return static_cast<int>(std::distance(std::sregex_iterator(s.begin(), s.end(), re), std::sregex_iterator()));
 }
-inline bool Trouve(const std::string& s, const char* motif) { return std::regex_search(s, std::regex(motif, std::regex::icase)); }
+// Les motifs sont des littéraux : chaque regex est compilée une seule fois (avant : à chaque appel, une quinzaine par prompt vérifié).
+inline bool Trouve(const std::string& s, const char* motif) {
+    thread_local std::unordered_map<const char*, std::regex> cache;
+    auto it = cache.find(motif);
+    if (it == cache.end()) it = cache.emplace(motif, std::regex(motif, std::regex::icase)).first;
+    return std::regex_search(s, it->second);
+}
 
 struct Segment {
     int a, b;
@@ -191,7 +198,9 @@ inline double ConcretLigneVisuel(const ScriptLine& l) {
     bool debut = true;
     const auto finir = [&] {
         if (mot.empty()) return;
-        const bool maj = std::isupper(static_cast<unsigned char>(mot[0])) != 0;
+        // majuscule ASCII, ou accentuée en UTF-8 (À à Þ : 0xC3 0x80-0x9E, sauf ×) : « Écran » compte comme « Ableton »
+        const unsigned char c0 = static_cast<unsigned char>(mot[0]), c1 = mot.size() > 1 ? static_cast<unsigned char>(mot[1]) : 0;
+        const bool maj = std::isupper(c0) != 0 || (c0 == 0xC3 && c1 >= 0x80 && c1 <= 0x9E && c1 != 0x97);
         const bool chiffre = std::any_of(mot.begin(), mot.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
         const std::string b = visuels_detail::Bas(mot);
         if (chiffre) s += 1.0;
@@ -200,9 +209,13 @@ inline double ConcretLigneVisuel(const ScriptLine& l) {
         debut = false;
         mot.clear();
     };
-    for (char c : l.voix + " " + l.ecran) {
+    // une majuscule en début de phrase n'est pas un nom propre (la phrase suivante, le texte à l'écran)
+    for (char c : l.voix + ". " + l.ecran) {
         if (std::isalnum(static_cast<unsigned char>(c)) || (static_cast<unsigned char>(c) >= 0x80)) mot += c;
-        else finir();
+        else {
+            finir();
+            if (c == '.' || c == '!' || c == '?' || c == ':') debut = true;
+        }
     }
     finir();
     return s;

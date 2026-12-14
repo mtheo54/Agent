@@ -557,12 +557,14 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
   /* une demande par visuel au générateur du PC ; la vidéo attend ses images (3 h au plus), sans bloquer les autres */
   async function genererLocal(p, at, vis, loc) {
     const lf = at.localFaits = at.localFaits || {}, attenteH = loc.attenteH || 3; let attente = 0;
+    /* le pont range le prompt rogné (trim, 6000 caractères) : on compare sous la même forme, sinon un visuel fini n'était jamais repris */
+    const pn = t => String(t || '').trim().slice(0, 6000);
     for (const x of vis) {
-      const type = typeOf(x) === 'video' && loc.video ? 'video' : 'image', nom = `l${x.ligne}-v${p.version || 1}`, f = lf[x.ligne];
-      if (f && f.prompt === x.prompt && (f.fichier || f.erreur)) continue;
+      const type = typeOf(x) === 'video' && loc.video ? 'video' : 'image', nom = `l${x.ligne}-v${p.version || 1}`, f = lf[x.ligne], px = pn(x.prompt);
+      if (f && pn(f.prompt) === px && (f.fichier || f.erreur)) continue;
       const r = await NAT.localResultat({ id: p.id, nom });
       const res = r && r.ok;
-      if (res && res.prompt === x.prompt && (res.fichier || res.erreur)) {
+      if (res && pn(res.prompt) === px && (res.fichier || res.erreur)) {
         const le = +res.le || Math.floor(Date.now() / 1000);
         if (res.fichier) {
           const o = { prompt: x.prompt, fichier: res.fichier, modele: res.modele || 'local', usd: 0, par: 'local', le };
@@ -572,7 +574,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
         } else { lf[x.ligne] = { prompt: x.prompt, erreur: res.erreur || 'échec', code: res.code || '', le }; msg(`Visuel de la ligne ${x.ligne} : ${res.erreur}`); }
         continue;
       }
-      if (!f || f.prompt !== x.prompt || !f.demande) {
+      if (!f || pn(f.prompt) !== px || !f.demande) {
         const d = await NAT.localDemande({ id: p.id, nom, type, prompt: x.prompt, duree: x.duree || dureeLigne(p, x.ligne) });
         if (d.error) { lf[x.ligne] = { prompt: x.prompt, erreur: d.error }; continue; }
         lf[x.ligne] = { prompt: x.prompt, demande: Date.now(), type };

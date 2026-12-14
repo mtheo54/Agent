@@ -127,7 +127,7 @@ def main():
         wv.write_text(json.dumps({'1': {'class_type': 'WanTextToVideo', 'inputs': {'text': '%PROMPT%', 'frames': '%IMAGES%', 'seconds': '%DUREE%'}},
                                   '12': {'class_type': 'VHS_VideoCombine', 'inputs': {'filename_prefix': 'omnis_clip'}}}))
         (dem / 'omnis_2__l1-v1.json').write_text(json.dumps({**clip, 'id': 'omnis_2', 'nom': 'l1-v1'}))
-        G.main(['--pont', str(pont), '--comfy', url, '--workflow-video', str(wv), '--une-fois'])
+        G.main(['--pont', str(pont), '--comfy', url, '--workflow-video', str(wv), '--clip-max', '8', '--une-fois'])
         r = G.lire(fa / 'omnis_2__l1-v1.json')
         check(r and r['type'] == 'video' and Path(r['fichier']).suffix == '.mp4' and Path(r['fichier']).read_bytes() == MP4, f'clip : {r}')
         check(recu[-1][1]['1']['inputs']['frames'] == 6 * 16 + 1 and recu[-1][1]['1']['inputs']['seconds'] == 6, 'durée du clip')
@@ -147,6 +147,44 @@ def main():
         G.main(['--pont', str(pont), '--comfy', url, '--une-fois'])
         check(not (fa / 'omnis_4__l0-v1.json').exists(), 'demande perdue alors que ComfyUI est éteint')
         check(G.lire(pont / 'generation' / 'etat.json')['pret'] is False, 'état prêt alors que ComfyUI est éteint')
+
+        # 8) ComfyUI répond à l'état mais coupe pendant le rendu : la demande attend (pas d'échec définitif) puis échoue au 3e essai ;
+        #    une durée illisible ne fait pas planter le programme
+        class Coupe:
+            def pret(self):
+                return {'gpu': 'faux'}
+
+            def generer(self, wf):
+                raise G.ErreurGeneration('ComfyUI injoignable (coupé)', 'injoignable')
+        (dem / 'omnis_5__l0-v1.json').write_text(json.dumps({**bon, 'id': 'omnis_5', 'duree': 'cinq'}))
+        a = G.main.__globals__['argparse'].Namespace(pont=str(pont), comfy=url, modele='m', workflow_image='', workflow_video='', largeur=768,
+                                                       hauteur=1344, ips=16, attente_min=1, scrute=1, clip_max=5)
+        g = G.Generateur(a, moteur=Coupe())
+        g.etat(); g.passe()
+        check(not (fa / 'omnis_5__l0-v1.json').exists(), 'coupure passagère de ComfyUI notée comme échec définitif')
+        for _ in range(6):  # omnis_4 (ComfyUI éteint au 7) attend aussi, devant
+            g.etat(); g.passe()
+        r = G.lire(fa / 'omnis_5__l0-v1.json')
+        check(r and r.get('code') == 'moteur', f'après 3 coupures, échec attendu : {r}')
+
+    # 9) workflows officiels exportés tels quels (forme du modèle Z-Image Turbo et de Wan 2.2 5B) : repères posés tout seuls
+    zimage = {'3': {'class_type': 'KSampler', 'inputs': {'seed': 42, 'steps': 8, 'cfg': 1, 'model': ['11', 0], 'positive': ['6', 0], 'negative': ['7', 0], 'latent_image': ['13', 0]}},
+              '6': {'class_type': 'CLIPTextEncode', 'inputs': {'text': 'a cat', 'clip': ['18', 0]}},
+              '7': {'class_type': 'ConditioningZeroOut', 'inputs': {'conditioning': ['6', 0]}},
+              '13': {'class_type': 'EmptySD3LatentImage', 'inputs': {'width': 1024, 'height': 1024, 'batch_size': 1}},
+              '9': {'class_type': 'SaveImage', 'inputs': {'images': ['8', 0], 'filename_prefix': 'z'}}}
+    wf, pose = G.reperes_auto(zimage)
+    check(wf['6']['inputs']['text'] == '%PROMPT%' and wf['7']['inputs'] == {'conditioning': ['6', 0]}, f'Z-Image : prompt mal posé {pose}')
+    check(wf['3']['inputs']['seed'] == '%SEED%' and wf['13']['inputs']['width'] == '%LARGEUR%' and zimage['6']['inputs']['text'] == 'a cat', 'Z-Image : graine/taille, ou original modifié')
+    wan = {'3': {'class_type': 'KSampler', 'inputs': {'seed': 1, 'positive': ['6', 0], 'negative': ['7', 0], 'latent_image': ['55', 0]}},
+           '6': {'class_type': 'CLIPTextEncode', 'inputs': {'text': 'a dog runs', 'clip': ['38', 0]}},
+           '7': {'class_type': 'CLIPTextEncode', 'inputs': {'text': 'blurry', 'clip': ['38', 0]}},
+           '55': {'class_type': 'Wan22ImageToVideoLatent', 'inputs': {'width': 1280, 'height': 704, 'length': 121, 'batch_size': 1, 'vae': ['39', 0]}}}
+    wf, pose = G.reperes_auto(wan)
+    v = G.remplir(wf, {'%PROMPT%': 'p', '%NEGATIF%': 'n', '%SEED%': 7, '%LARGEUR%': 704, '%HAUTEUR%': 1280, '%IMAGES%': 81})
+    check(v['6']['inputs']['text'] == 'p' and v['7']['inputs']['text'] == 'n' and v['55']['inputs']['length'] == 81 and v['3']['inputs']['seed'] == 7, f'Wan : {pose}')
+    deja = {'1': {'class_type': 'CLIPTextEncode', 'inputs': {'text': '%PROMPT% style'}}}
+    check(G.reperes_auto(deja) == (deja, []), 'workflow avec repères modifié')
 
     if ko:
         print(f'génération : {ko} échec(s)')
