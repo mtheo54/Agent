@@ -85,3 +85,45 @@ Part des vidéos où un levier qui vient d'être rebattu reçoit le vrai meilleu
 3. **Protéger le compte après une vidéo qui perce** : modérer plus fort et ralentir quelques jours (les raids suivent les percées), pour moins de comptes bannis.
 4. **La régularité, la force du vrai Cockpit** : « jamais deux jours manqués ». La simulation la donne à tout le monde. Dans la vraie vie, OMNIS dépend du PC au repos et de tes feux verts : un rappel le lendemain d'un jour sans vidéo ne coûterait rien.
 5. **Mieux valider l'imitation** : si tu peux me décrire ce que Cockpit te conseille vraiment sur une semaine (sans me donner ton compte), je peux rendre l'imitation plus fidèle.
+
+## Les améliorations, testées
+
+Les pistes 1 à 4 sont faites :
+
+- **Exploiter quand ça perce** (`labo.exploite`) : si 15 % des 20 dernières vidéos du compte passent 100 000 vues, OMNIS explore 2 fois moins.
+- **Varier** (`labo.varier`) : une accroche, une fin ou une première image utilisée sur plus de 45 % des 30 dernières vidéos perd des points. OMNIS alterne alors ses meilleures formules.
+- **Protéger le compte** (`labo.protection`) : après un raid de haine (au moins 45 % de commentaires toxiques sur au moins 20 commentaires), les deux vidéos suivantes sortent commentaires fermés sur TikTok (`disable_comment`).
+- **Régularité** : si OMNIS n'a rien publié depuis 30 h et que rien n'est programmé dans les 12 h, Omnis Diffusion t'envoie un rappel, au plus un par jour. Il dit ce qui bloque : tes feux verts, ou un PC jamais au repos.
+
+**Mondes d'essai 41 à 48** (ceux du classement plus haut). Chaque amélioration seule, puis toutes ensemble :
+
+| Talent | Version | Vidéos à 100 000 | Vidéos à 1 M | Meilleur compte : vidéos à 1 M | Comptes bannis par monde |
+|---|---|---|---|---|---|
+| 1 | OMNIS d'avant | 89,6 | 12,6 | 7 | 2,3 |
+| 1 | + exploiter | 99,6 | 15,1 | 9,4 | 2,3 |
+| 1 | + varier | 87,8 | 15,8 | 7,8 | 2,5 |
+| 1 | + protéger | 105,1 | 12,9 | 10,5 | 0 |
+| 1 | **tout** | **111,6** | **14,6** | **10,8** | **0** |
+| 2 | OMNIS d'avant | 181,3 | 42,4 | 17,1 | 4,6 |
+| 2 | + exploiter | 161,3 | 40,8 | 15,1 | 4,5 |
+| 2 | + varier | 169 | 38,8 | 13,6 | 4,6 |
+| 2 | + protéger | 257,8 | 55,6 | 27,1 | 1,5 |
+| 2 | **tout** | **314,6** | **84,1** | **35,5** | **1,8** |
+
+**Validation sur 8 mondes jamais vus (61 à 68)**, pour vérifier que ce n'est pas réglé sur mesure pour les mondes d'essai :
+
+| Talent | Stratégie | Médiane | Vidéos à 100 000 | Vidéos à 1 M | Meilleur compte : vidéos à 1 M | Mondes avec un compte à 20 vidéos à 1 M |
+|---|---|---|---|---|---|---|
+| 1 | OMNIS d'avant | 5 018 | 88,1 | 10,6 | 6,4 | 0 / 8 |
+| 1 | Imitation de Cockpit | 2 853 | 76,6 | 10,3 | 5,5 | 0 / 8 |
+| 1 | **OMNIS amélioré** | **6 939** | **111,8** | **14,9** | **9,8** | **1 / 8** |
+| 2 | OMNIS d'avant | 9 807 | 197,9 | 49,6 | 14,5 | 1 / 8 |
+| 2 | Imitation de Cockpit | 11 115 | 186,3 | 46,6 | 12,9 | 1 / 8 |
+| 2 | **OMNIS amélioré** | **31 423** | **290,8** | **63,6** | **33,5** | **6 / 8** |
+
+**À lire honnêtement :**
+
+- La plus grosse part du gain vient de la protection. Elle repose sur une hypothèse que je n'ai pas pu vérifier : un raid fait 0,3 fois ses dégâts habituels quand les commentaires sont fermés, et la vidéo perd un peu d'engagement. Avec une hypothèse beaucoup moins favorable (0,7 fois les dégâts), le gain est bien plus petit, mais reste positif : au talent 2, 210 vidéos à 100 000 au lieu de 181, et 52,5 à 1 M au lieu de 42,4. Sur YouTube, l'API ne permet pas de fermer les commentaires : la protection ne joue que sur TikTok.
+- Le total de vues bouge peu, et pas toujours dans le bon sens : au talent 2 sur les mondes neufs, 413 M au lieu de 448 M. Ce total dépend surtout de quelques énormes succès, c'est le chiffre le plus bruité. Les chiffres qui comptent pour tes objectifs (vidéos à 100 000, à 1 M, meilleur compte) montent tous.
+- « Exploiter » et « varier » seuls ne gagnent qu'au talent 1. Au talent 2, chacun seul fait un peu moins bien. Ensemble et avec la protection, c'est la meilleure version. Je les garde, mais c'est à surveiller sur les vrais chiffres.
+- Les réglages sont dans `assets/persona/tiktok.json` : chaque amélioration se coupe avec `"actif": false`.

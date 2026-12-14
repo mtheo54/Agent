@@ -1889,10 +1889,14 @@
    "max": 2,
    "recentes": 12
   },
+  "exploite": {"_doc": "Exploiter quand ça perce : si au moins `part` des `fenetre` dernières vidéos du compte ont passé 100 000 vues, il explore `facteur` fois moins. Ça revient de soi-même quand les vues retombent (simulation : tools/sim/cockpitsim_rapport.md).", "actif": true, "fenetre": 20, "part": 0.15, "facteur": 0.5},
+  "varier": {"_doc": "Varier : une formule des leviers « lasse » (accroche, fin, première image) utilisée sur plus de `seuil` des `fenetre` dernières vidéos perd des points dans le choix ; il alterne ses meilleures au lieu d'user la première.", "actif": true, "fenetre": 30, "seuil": 0.45, "penalite": 1.0},
+  "protection": {"_doc": "Protéger le compte : raid de haine sur l'une des `recentes` dernières vidéos (part toxique >= `toxique`, sur au moins `min_commentaires` commentaires) -> la vidéo suivante sort commentaires fermés sur TikTok. percee > 0 : aussi juste après une vidéo qui dépasse ce nombre de vues.", "actif": true, "toxique": 0.45, "min_commentaires": 20, "recentes": 2, "percee": 0},
   "abandon": {"_doc": "Quand OMNIS conseille de repartir sur un nouveau compte (jamais avant min_videos) : vidéo médiane des `fenetre` dernières sous vues_min sans progrès, ou vues divisées par 4 depuis `chute` vidéos.", "min_videos": 60, "fenetre": 30, "chute": 40, "vues_min": 300, "quantile": 0.5},
   "leviers": [
    {
     "id": "accroche",
+    "lasse": true,
     "nom": "type d'accroche",
     "qui": "omnis",
     "bras": [
@@ -1942,6 +1946,7 @@
    },
    {
     "id": "fin",
+    "lasse": true,
     "nom": "type de fin",
     "qui": "omnis",
     "bras": [
@@ -2091,6 +2096,7 @@
    },
    {
     "id": "ouverture",
+    "lasse": true,
     "nom": "première image",
     "qui": "diffusion",
     "bras": [

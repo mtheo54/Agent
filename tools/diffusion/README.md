@@ -160,6 +160,14 @@ Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes
 - **Perso** : toi.
 - **OMNIS** : un personnage à part. Il chambre (le jeu, jamais la personne), raconte de petites histoires de PC et donne des techs LoL ou logiciels seulement s'il en est sûr.
 
+## Ce qu'OMNIS a appris de la comparaison avec Cockpit
+- **Il exploite quand ça perce** : quand ses vidéos passent souvent 100 000 vues, il teste moins de nouveaux réglages.
+- **Il varie** ses accroches, ses fins et ses premières images au lieu d'user la meilleure jusqu'à la corde.
+- **Commentaires fermés pendant un raid** : après une vidéo envahie par la haine, les deux suivantes sortent sur TikTok commentaires fermés. Pas sur YouTube : l'API ne le permet pas.
+- **Rappel de régularité** : si OMNIS n'a rien publié depuis 30 h et que rien n'est programmé, tu reçois une notification par jour au plus, qui dit ce qui bloque.
+
+Chiffres et limites : `tools/sim/cockpitsim_rapport.md`. Chaque réglage se coupe dans `assets/persona/tiktok.json` (`labo.exploite`, `labo.varier`, `labo.protection`).
+
 ## Charte ABRASION et produits
 Les fiches produits viennent des pubs RAW 2 déjà faites (`raw2/promo` du dépôt Twisted) et du site ABRASION :
 - **RAW** : synthé gratuit (2 oscillateurs wavetable, VIE, interface ASCII). Carton « GRATUIT SUR ABRASION », tampon « GRATUIT ».
