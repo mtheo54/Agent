@@ -5,6 +5,7 @@
 #include "core/Juge.hpp"
 #include "modules/JugeAtelier.hpp"
 #include "modules/VisuelsOmnis.hpp"
+#include "modules/CerveauPont.hpp"
 #include "core/LocalBrain.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
@@ -368,6 +369,40 @@ void JugeVeille(const ContentSessionContext& ctx, const fs::path& bridge, const 
     GarderJuge(ctx, m);
     for (const auto& [noeud, l] : lecons) ApprendreDansArbre(ctx, bridge, noeud, l, "juge (autres comptes)", now);
     log::Info("ContentStudio: mon juge a appris de {} vidéo(s) d'autres comptes (rythme visé {} s par plan)", appris, m.value("plan_cible", 2.4));
+}
+
+// Les demandes d'Omnis Diffusion à mon cerveau (réponses aux commentaires, visibilité) : avant, c'était Claude.
+// Trois séances sans réponse lisible : la demande passe en échec (Omnis Diffusion le dit, rien ne part).
+std::string RunCerveau(ContentSessionContext& ctx, const fs::path& bridge, std::stop_token stop) {
+    const fs::path dir = bridge / L"cerveau";
+    std::error_code ec;
+    int faites = 0, echecs = 0;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (stop.stop_requested()) break;
+        if (e.path().extension() != ".json") continue;
+        nlohmann::json j = ReadJson(e.path());
+        if (!j.is_object() || j.value("etat", std::string{}) != "attente" || j.value("id", std::string{}) != e.path().stem().string()) continue;
+        const int essais = j.value("essais", 0) + 1;
+        j["essais"] = essais;
+        const auto generer = [&](const std::string& systeme, const std::string& prompt, const char* grammaire, int maxTokens) -> std::optional<std::string> {
+            GenerateOptions o;
+            o.maxTokens = maxTokens;
+            o.temperature = 0.7f;
+            o.grammar = grammaire;
+            o.stop = stop;
+            return ctx.brain.Generate({{"system", systeme}, {"user", prompt}}, o);
+        };
+        auto r = TraiterCerveau(j, generer, Now());
+        if (!r && essais >= 3) r = j, (*r)["etat"] = "echec", (*r)["erreur"] = "mon cerveau n'a rien rendu de lisible";
+        if (!r) {
+            WriteAtomic(e.path(), j.dump(1));
+            continue;
+        }
+        WriteAtomic(e.path(), r->dump(1));
+        ++((*r)["etat"] == "fait" ? faites : echecs);
+    }
+    if (faites + echecs) log::Info("ContentStudio: cerveau : {} demande(s) d'Omnis Diffusion traitée(s), {} en échec", faites, echecs);
+    return faites ? std::format("J'ai rédigé {} réponse{} pour Omnis Diffusion.", faites, faites > 1 ? "s" : "") : std::string{};
 }
 
 // L'atelier : je relis le jugement de Claude sur mes vidéos en cours, point par point, j'applique ce que j'accepte
@@ -909,6 +944,9 @@ bool ContentAtelierEnAttente(const CompanionConfig& cfg) {
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(ContentBridgeDir(cfg) / L"atelier", ec))
         if (e.path().extension() == ".json" && ReadJson(e.path()).value("etat", std::string{}) == "omnis") return true;
+    // une demande d'Omnis Diffusion à mon cerveau (réponse à un commentaire…) attend aussi
+    for (const auto& e : fs::directory_iterator(ContentBridgeDir(cfg) / L"cerveau", ec))
+        if (e.path().extension() == ".json" && ReadJson(e.path()).value("etat", std::string{}) == "attente") return true;
     return false;
 }
 
@@ -916,7 +954,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     if (!ctx.cfg.contentStudio) return {};
     const fs::path bridge = ContentBridgeDir(ctx.cfg), props = bridge / L"propositions", rets = bridge / L"retours", audio = bridge / L"audio";
     std::error_code ec;
-    for (const auto& d : {props, rets, audio, bridge / L"atelier"}) fs::create_directories(d, ec);
+    for (const auto& d : {props, rets, audio, bridge / L"atelier", bridge / L"cerveau"}) fs::create_directories(d, ec);
     const TikTokTraining training = LoadTraining(ctx.assetsDir / L"persona" / L"tiktok.json");
     if (training.formats.empty()) {
         log::Info("ContentStudio: entraînement TikTok illisible (assets/persona/tiktok.json)");
@@ -993,6 +1031,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
 
     // 1c) L'atelier passe avant tout : finir les vidéos en cours compte plus que d'en commencer d'autres.
     if (std::string at = RunAtelier(ctx, bridge, stop); !at.empty()) report += (report.empty() ? "" : " ") + at;
+    if (std::string cv = RunCerveau(ctx, bridge, stop); !cv.empty()) report += (report.empty() ? "" : " ") + cv;
     if (stop.stop_requested()) return report;
     std::string rappel;
     const VeilleResume veille = ReadVeille(ctx, bridge, training, now, rappel);

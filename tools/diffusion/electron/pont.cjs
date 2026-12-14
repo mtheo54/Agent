@@ -4,7 +4,9 @@
    ce qu'il a changé et pourquoi, puis les vrais chiffres. OMNIS lit les retours pendant son entraînement.
    Aucun des deux ne pilote l'autre : seulement des fichiers, écrits d'un coup (fichier temporaire puis renommage).
    L'atelier (atelier/<id>.json) : Claude juge, OMNIS répond, chacun son tour, jusqu'à ce que la vidéo soit parfaite
-   pour les deux. La veille TikTok (tools/veille) écrit veille/resume.json : ce qu'elle a vu qui marche. */
+   pour les deux. La veille TikTok (tools/veille) écrit veille/resume.json : ce qu'elle a vu qui marche.
+   Le cerveau (cerveau/<id>.json) : ce qu'Omnis Diffusion demandait avant à Claude (réponses aux commentaires,
+   visibilité, bilan quotidien des comptes) est demandé au cerveau local d'OMNIS ; il répond à sa prochaine courte séance (PC au repos). */
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -16,7 +18,7 @@ const safeId = id => /^[\w.-]{1,80}$/.test(String(id || '')) ? String(id) : null
 
 function init(videosDir, custom) {
   base = custom || path.join(videosDir, 'Omnis Diffusion', 'OMNIS');
-  ['propositions', 'retours', 'audio', 'atelier', 'veille'].forEach(sub);
+  ['propositions', 'retours', 'audio', 'atelier', 'veille', 'cerveau'].forEach(sub);
   return base;
 }
 function readJson(f) { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); return j && j.schema === SCHEMA ? j : null; } catch { return null; } }
@@ -113,8 +115,31 @@ function genResultat(id, nom) {
 function capacites(o) { const f = path.join(base, 'capacites.json'), j = { schema: SCHEMA, gemini: !!o.gemini, veo: !!o.veo, internet: !!o.internet, videos_internet: !!o.videosInternet, le: Math.floor(Date.now() / 1000) }; const avant = readJson(f); if (avant && ['gemini', 'veo', 'internet', 'videos_internet'].every(k => avant[k] === j[k]) && j.le - (+avant.le || 0) < 3600) return false; writeJson(f, j); return true; }
 /* les visuels d'une vidéo (téléchargés d'Internet, rendus sur le PC) gardés 60 jours, puis effacés : sans ça le pont grossissait sans fin.
    Seuls les sous-dossiers d'une vidéo (nom d'identifiant) de ces deux dossiers sont touchés. */
+/* ---------- le cerveau local d'OMNIS : une demande, une réponse, dans le même fichier ---------- */
+const TACHES = ['reponse', 'visibilite', 'bilan'];
+function cerveauDemande(o) {
+  const tache = String(o && o.tache || ''), prompt = String(o && o.prompt || '');
+  if (!TACHES.includes(tache)) throw new Error('tâche inconnue');
+  if (prompt.trim().length < 10) throw new Error('demande vide');
+  const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const eviter = (Array.isArray(o.eviter) ? o.eviter : []).filter(x => typeof x === 'string' && x.trim()).slice(0, 40).map(x => x.toLowerCase().slice(0, 60));
+  writeJson(path.join(sub('cerveau'), id + '.json'), { schema: SCHEMA, id, tache, prompt: prompt.slice(0, 12000), eviter, etat: 'attente', le: Math.floor(Date.now() / 1000) });
+  return id;
+}
+/* l'état d'une demande : { etat: 'attente' } tant qu'OMNIS n'a pas répondu, sinon { etat: 'fait', sortie } ou
+   { etat: 'echec', erreur } (le fichier est alors effacé : la réponse n'est rendue qu'une fois) ; null si inconnue */
+function cerveauLire(id) {
+  if (!/^c[a-z0-9]{6,30}$/.test(String(id || ''))) return null;
+  const f = path.join(sub('cerveau'), id + '.json'), j = readJson(f); if (!j || j.id !== id) return null;
+  if (j.etat === 'attente') return { etat: 'attente', essais: +j.essais || 0, le: +j.le || 0 };
+  try { fs.unlinkSync(f); } catch { }
+  if (j.etat === 'fait' && j.sortie && typeof j.sortie === 'object') return { etat: 'fait', sortie: j.sortie };
+  return { etat: 'echec', erreur: String(j.erreur || 'réponse illisible').slice(0, 200) };
+}
 function nettoyer(jours = 60, maintenant = Date.now()) {
   let n = 0;
+  /* demandes au cerveau de plus de 3 jours : plus personne ne les attend */
+  try { for (const f of fs.readdirSync(path.join(base, 'cerveau'))) { const p = path.join(base, 'cerveau', f); if (/^c[a-z0-9]{6,30}\.json$/.test(f) && maintenant - fs.statSync(p).mtimeMs > 3 * 86400e3) { fs.unlinkSync(p); n++; } } } catch { }
   for (const d of [path.join(base, 'internet'), path.join(base, 'generation', 'rendus')]) {
     let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
     for (const e of l) {
@@ -184,4 +209,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, nettoyer, validations, reponses, reponseLue, conversation, safeId };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, nettoyer, cerveauDemande, cerveauLire, validations, reponses, reponseLue, conversation, safeId };

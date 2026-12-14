@@ -152,8 +152,10 @@ L'expérience est recopiée dans le retour, avec les chiffres : OMNIS sait quel 
 node tools/sim/labsim.mjs ./omnissim 100 6 tools/sim/labsim_rapport.md
 ```
 
-## Réponses aux commentaires
-Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si Claude en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation. Les commentaires agressifs, ceux qui poussent au pire et le spam ne reçoivent pas de réponse. Un sujet sensible n'a jamais de réponse automatique.
+## Réponses aux commentaires, visibilité et bilan : le cerveau d'OMNIS, plus Claude
+Ces trois tâches passent maintenant par le cerveau local d'OMNIS, sur ton PC, et plus par Claude. Omnis Diffusion dépose une demande dans le pont (`cerveau/<id>.json`). OMNIS y répond à sa prochaine courte séance, la même que celle de l'atelier : il faut que le PC soit au repos depuis quelques minutes. La réponse revient dans la page, qui vérifie toutes les minutes. Ce n'est donc plus instantané : « Confier à OMNIS » met le commentaire en file, et le brouillon arrive plus tard. Si l'option est cochée, les réponses simples partent seules. En attendant le bilan d'OMNIS, la page Bilan montre celui fait sans modèle. Côté OMNIS, une grammaire impose la forme de la réponse, une ligne rouge vide la réponse, et une idée de vidéo passe le même filtre que ses sujets (`src/modules/CerveauPont.hpp`).
+
+Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes, elles reprennent un mot du commentaire, n'ouvrent jamais deux fois de la même façon et évitent les formules de service client. Si OMNIS en écrit une quand même, la réponse est réécrite. Si elle ressort encore, elle attend ta validation. Les commentaires agressifs, ceux qui poussent au pire et le spam ne reçoivent pas de réponse. Un sujet sensible n'a jamais de réponse automatique.
 - **ABRASION** : la personne derrière la marque.
 - **Perso** : toi.
 - **OMNIS** : un personnage à part. Il chambre (le jeu, jamais la personne), raconte de petites histoires de PC et donne des techs LoL ou logiciels seulement s'il en est sûr.
@@ -171,7 +173,7 @@ L'onglet Éléments propose la charte des pubs RAW 2 : titre en police pixel (Si
 ## Trois comptes
 - **ABRASION** : Claude prépare et programme les pubs des plugins, avec la charte des pubs RAW 2.
 - **OMNIS** : la chaîne du compagnon IA. OMNIS fait ses vidéos, et Claude les relit, les monte et les publie (voir plus haut). Chaque compte a ses horaires, ses vidéos, ses commentaires et son bilan.
-- **Perso** : tes idées et tes montages. Claude ne prépare rien, il gère les réponses aux commentaires et la visibilité (titres et tags proposés, appliqués quand tu cliques).
+- **Perso** : tes idées et tes montages. Rien n'est préparé à ta place : OMNIS gère les réponses aux commentaires et la visibilité (titres et tags proposés, appliqués quand tu cliques).
 
 ## Préparation à l'avance
 La conduite couvre trois semaines avec de vraies dates. Chaque créneau automatique doit être monté au moins **2 jours** avant sa diffusion (marge réglable, minimum 2). Toutes les heures, si tu n'utilises pas l'éditeur à ce moment-là, l'application prépare les créneaux qui entrent dans la marge : elle choisit la capture la moins utilisée du dossier surveillé, Claude monte, l'export part dans `Montages` et, si YouTube est connecté, la vidéo est envoyée et programmée. Un créneau en retard passe en rouge. TikTok n'autorise pas la publication directe sans application validée : les vidéos TikTok sont montées et rangées, il reste à les poster.
@@ -179,7 +181,7 @@ La conduite couvre trois semaines avec de vraies dates. Chaque créneau automati
 L'application doit être ouverte pour préparer : Réglages → « Ouvrir Omnis Diffusion au démarrage de Windows ».
 
 ## Bilan
-Une fois par jour et par compte, Claude lit les statistiques (vues, likes, rétention, partages) et les commentaires des dernières vidéos, puis tient une fiche : ce qui marche, ce qu'il faut éviter, idées de vidéos. Ces leçons sont reprises dans chaque montage suivant du même compte. Les commentaires simples (merci, compliment) reçoivent une réponse automatique si l'option est cochée ; les questions et critiques attendent ta validation.
+Une fois par jour et par compte, OMNIS (son cerveau local) lit les statistiques (vues, likes, rétention, partages) et les commentaires des dernières vidéos, puis tient une fiche : ce qui marche, ce qu'il faut éviter, idées de vidéos. Ces leçons sont reprises dans chaque montage suivant du même compte. Les commentaires simples (merci, compliment) reçoivent une réponse automatique si l'option est cochée ; les questions et critiques attendent ta validation.
 
 ## Récents et bibliothèque 3D
 Tout élément déjà utilisé (modèle 3D, HDRI, calque 3D, texte, habillage, effet) reste dans les **Récents** : le dernier utilisé remonte en haut, les autres redescendent, rien n'est supprimé. Les fichiers sont gardés pour être reposés dans une autre vidéo. L'onglet 3D cherche aussi des modèles et HDRI sur **Poly Haven** (licence CC0, utilisables en pub sans condition) ; Claude peut en demander un pendant un montage.

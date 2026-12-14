@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('odNative', {
   veoEtat: () => ipcRenderer.invoke('veoEtat'),
   pontValidations: l => ipcRenderer.invoke('pontValidations', l),
   pontReponses: () => ipcRenderer.invoke('pontReponses'),
+  cerveauDemande: o => ipcRenderer.invoke('cerveauDemande', o),
+  cerveauLire: id => ipcRenderer.invoke('cerveauLire', id),
   pontReponseLue: f => ipcRenderer.invoke('pontReponseLue', f),
   pontConversation: o => ipcRenderer.invoke('pontConversation', o),
   veoDemande: o => ipcRenderer.invoke('veoDemande', o),

@@ -361,6 +361,8 @@ app.whenReady().then(() => {
   ipcMain.handle('pontBilans', wrap(async () => PONT.bilans()));
   ipcMain.handle('pontValidations', wrap(async l => PONT.validations(l)));
   ipcMain.handle('pontReponses', wrap(async () => PONT.reponses()));
+  ipcMain.handle('cerveauDemande', wrap(async o => PONT.cerveauDemande(o)));
+  ipcMain.handle('cerveauLire', wrap(async id => PONT.cerveauLire(id)));
   ipcMain.handle('pontReponseLue', wrap(async f => PONT.reponseLue(f)));
   ipcMain.handle('pontConversation', wrap(async o => PONT.conversation(o.id, o.html)));
   ipcMain.handle('pontAudio', (_e, name) => { const b = PONT.audio(name); return b ? toAB(b) : null; });

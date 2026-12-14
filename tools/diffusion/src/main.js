@@ -726,7 +726,7 @@ if (NAT) {
   ytBtn();
   $('dlgYt').addEventListener('click', async () => { if (!outBlob) return; const acc = $('dlgAcc').value || 'abrasion', sl = S.slotIx && OD().slot(S.slotIx); $('dlgYt').disabled = true; $('dlgT').textContent = `Envoi sur la chaîne ${ACCN[acc]}…`;
     try { const v = await publishYT(outBlob, null, acc, sl && sl.p ? OD().prodBy(sl.p) : null); $('dlgT').innerHTML = `Envoyée sur ${ACCN[acc]} (${yt.privacy === 'public' ? 'publique' : yt.privacy === 'unlisted' ? 'non répertoriée' : 'privée'}) : <a href="${v.url}" target="_blank" rel="noopener">${v.url}</a>`; } catch (e) { $('dlgT').textContent = 'YouTube : ' + e.message; } finally { $('dlgYt').disabled = false; } });
-  /* commentaires réels, compte par compte : Claude trie et rédige dans la voix du compte */
+  /* commentaires réels, compte par compte : OMNIS (son cerveau local) trie et rédige dans la voix du compte */
   /* Réponses aux commentaires : courtes, variées, dans la voix du compte. OMNIS est un personnage à part : il chambre,
      raconte, donne des techs (LoL, logiciels), mais seulement ce qu'il sait vraiment, et jamais au-delà des lignes rouges. */
   const CH = OM.chaine;
@@ -750,59 +750,98 @@ ${CH.lignes_rouges.map(x => '- ' + x).join('\n')}`,
 - réponds dans la langue du commentaire.`;
   const ROBOT = /merci (beaucoup )?(pour|de) (ton|votre) (commentaire|soutien|retour|message)|n'h[ée]sitez? pas|super question|bonne question|ravie? que|bonne (journ[ée]e|soir[ée]e)|absolument|je comprends|content que [çc]a te plaise|en tant qu'(ia|intelligence)|#\w/i;
   const facts = acc => acc === 'omnis' ? '' : `Faits sur les plugins, n'invente rien d'autre : ${OD().PROD.map(p => `${p.n} : ${p.faits || p.d}${p.prix ? ' Prix : ' + p.prix + '.' : ''}`).join(' ')}\n`;
-  const RSCHEMA = { type: 'object', additionalProperties: false, required: ['type', 'simple', 'reponse', 'idee_video'], properties: { type: { type: 'string', enum: ['question', 'question technique', 'compliment', 'critique', 'idee', 'troll', 'spam', 'autre'] }, simple: { type: 'boolean' }, reponse: { type: 'string' }, idee_video: { type: 'string' } } };
   const lastReplies = acc => (OD().store.get('od-ytlast', {})[acc] || []);
   const keepReply = (acc, t) => { const m = OD().store.get('od-ytlast', {}); m[acc] = [t, ...(m[acc] || [])].slice(0, 8); OD().store.set('od-ytlast', m); };
+  /* Le brouillon est écrit par le cerveau local d'OMNIS (avant : Claude). OMNIS répond à sa prochaine courte séance,
+     quand le PC est au repos : les demandes partent dans le pont et les réponses reviennent ici (voir suivreCerveau). */
+  const EVITER = ['merci pour ton commentaire', 'merci pour ton soutien', 'merci de ton commentaire', 'merci pour ton retour', "n'hésite pas", "n'hesite pas", 'super question', 'bonne question', 'ravi que', 'ravie que', 'bonne journée', 'bonne soirée', 'absolument', 'je comprends', 'content que ça te plaise', "en tant qu'ia", "en tant qu'intelligence", '🙏'];
+  const enAttente = () => OD().store.get('od-ytcerveau', {}), brouillons = () => OD().store.get('od-ytbrouillons', {});
   async function draft(acc, c) {
     /* tri sur place d'abord : haine, agression, « pousse au pire » et spam ne reçoivent pas de réponse (et ne nourrissent rien) */
     const k = classify(c.text);
     if (['agressif', 'pire', 'spam'].includes(k.type)) return { type: k.type === 'spam' ? 'spam' : 'troll', simple: false, reponse: '', idee_video: '', ignore: k.type };
+    if (enAttente()[c.id]) return { attente: true };
     const vid = acc === 'omnis' && c.video ? await OM.videoOf(c.video).catch(() => null) : null;
     const ctx = vid ? `Ta vidéo sous laquelle on commente : « ${vid.titre} » (${vid.format}). Ce que tu y dis : ${vid.lignes.map(l => l.voix).join(' ')}\n` : '';
     const prev = lastReplies(acc);
-    const base = `${VOICE[acc]}\n\n${HUMAN}\n\n${facts(acc)}${ctx}${OD().lessons(acc) ? 'Ce que tu sais déjà de ce public :\n' + OD().lessons(acc) + '\n' : ''}${prev.length ? `Tes dernières réponses (ne les imite pas) :\n${prev.map(x => '- ' + x).join('\n')}\n` : ''}
+    const prompt = `${VOICE[acc]}\n\n${HUMAN}\n\n${facts(acc)}${ctx}${OD().lessons(acc) ? 'Ce que tu sais déjà de ce public :\n' + OD().lessons(acc) + '\n' : ''}${prev.length ? `Tes dernières réponses (ne les imite pas) :\n${prev.map(x => '- ' + x).join('\n')}\n` : ''}
 Classe le commentaire. « simple » = remerciement, compliment, petite vanne, ou question dont tu es certain de la réponse ; tout le reste (critique, question technique incertaine, sujet sensible) n'est pas simple. idee_video : ${acc === 'omnis' ? 'si le commentaire demande ou suggère une vidéo, le sujet en quelques mots (sinon vide)' : 'vide'}.
+Réponds en JSON : {"type", "simple", "reponse", "idee_video"}.
 
 Commentaire de ${c.author} : « ${c.text} »`;
-    let r = await NAT.claude({ schema: RSCHEMA, prompt: base }); if (r.error) throw new Error(r.error);
-    if (r.plan.reponse && ROBOT.test(r.plan.reponse)) { /* formule de robot : une seule réécriture */
-      const r2 = await NAT.claude({ schema: RSCHEMA, prompt: `${base}\n\nTa première version sonnait comme un robot : « ${r.plan.reponse} ». Réécris-la plus naturelle, sans aucune des formules interdites.` });
-      if (!r2.error) r = r2; if (ROBOT.test(r.plan.reponse)) r.plan.simple = false;
-    }
-    if (r.plan.reponse.length > 280 || k.type === 'sensible') r.plan.simple = false; /* sujet sensible : jamais de réponse automatique */
-    if (k.type === 'sensible') r.plan.idee_video = '';
-    if (acc === 'omnis' && r.plan.idee_video && NAT.pontDemande) NAT.pontDemande(r.plan.idee_video).catch(() => { });
-    return r.plan;
+    const r = await NAT.cerveauDemande({ tache: 'reponse', prompt, eviter: EVITER }); if (r.error) throw new Error(r.error);
+    const m = enAttente(); m[c.id] = { id: r.ok, acc, c: { id: c.id, author: c.author, text: c.text }, sensible: k.type === 'sensible', le: Date.now() }; OD().store.set('od-ytcerveau', m);
+    return { attente: true };
   }
+  /* la réponse d'OMNIS est arrivée : mêmes garde-fous qu'avant, puis envoi direct si elle est simple et que tu l'as permis */
+  async function recevoir(cid, w, sortie) {
+    const p = { type: sortie.type || 'autre', simple: !!sortie.simple, reponse: String(sortie.reponse || '').trim(), idee_video: String(sortie.idee_video || '').trim() };
+    if (p.reponse && ROBOT.test(p.reponse)) p.simple = false;
+    if (p.reponse.length > 280 || w.sensible) p.simple = false; /* sujet sensible : jamais de réponse automatique */
+    if (w.sensible) p.idee_video = '';
+    if (w.acc === 'omnis' && p.idee_video && NAT.pontDemande) NAT.pontDemande(p.idee_video).catch(() => { });
+    if (p.simple && p.reponse && $('autoRep').checked && await send(w.acc, w.c, p.reponse, null)) return;
+    const b = brouillons(); b[cid] = { ...p, acc: w.acc, le: Date.now() }; OD().store.set('od-ytbrouillons', b);
+    const sel = String(cid).replace(/[^\w-]/g, ''), ta = $('ytCms').querySelector(`[data-yc="${sel}"]`); if (ta && !ta.value.trim()) ta.value = p.reponse;
+    const tg = $('ytCms').querySelector(`[data-ycg="${sel}"]`); if (tg) tg.textContent = p.type + (p.simple ? ' · simple' : '');
+  }
+  async function suivreCerveau() {
+    const m = enAttente(); let change = false;
+    for (const [cid, w] of Object.entries(m)) {
+      const r = await NAT.cerveauLire(w.id); if (r.error) continue;
+      if (!r.ok) { delete m[cid]; change = true; continue; }                       /* demande perdue (pont effacé) */
+      if (r.ok.etat === 'attente') { if (Date.now() - w.le > 3 * 86400e3) { delete m[cid]; change = true; } continue; }
+      delete m[cid]; change = true; OD().store.set('od-ytcerveau', m);
+      if (r.ok.etat === 'fait') await recevoir(cid, w, r.ok.sortie); else msg(`OMNIS n'a pas pu rédiger la réponse à ${w.c.author} : ${r.ok.erreur}`);
+    }
+    if (change) OD().store.set('od-ytcerveau', m);
+    for (const [vid, w] of Object.entries(visAttente())) {
+      const r = await NAT.cerveauLire(w.id); if (r.error || (r.ok && r.ok.etat === 'attente')) continue;
+      const va = visAttente(); delete va[vid]; OD().store.set('od-viscerveau', va);
+      if (r.ok && r.ok.etat === 'fait') { const pr = visProps(); pr[vid] = r.ok.sortie; OD().store.set('od-visprops', pr); montrerVis(vid); }
+      else if (r.ok) msg('OMNIS n\'a pas pu proposer de titre : ' + r.ok.erreur);
+    }
+  }
+  setInterval(() => suivreCerveau().catch(e => console.warn('cerveau', e)), 60e3); setTimeout(() => suivreCerveau().catch(() => { }), 8000);
   const done = () => OD().store.get('od-ytdone', {});
   $('ytLoad').addEventListener('click', async () => {
     const acc = $('ytAcc').value; $('ytCms').innerHTML = '<p class="note">Chargement…</p>'; const r = await NAT.ytComments(acc); if (r.error) { $('ytCms').innerHTML = `<p class="note">${esc(r.error)}</p>`; return; }
     const dn = done(), list = r.ok.filter(c => !c.replies && !dn[c.id]); window.__ytc = { acc, list };
-    $('ytCms').innerHTML = list.length ? list.map((c, i) => `<div class="ytcm"><div class="who">${esc(c.author)} <small>· ${new Date(c.at).toLocaleString('fr-FR')}</small> <span class="tag" data-yk="${i}"></span></div><div>${esc(c.text)}</div><textarea rows="2" data-yi="${i}" placeholder="Ta réponse"></textarea><div class="acts"><button class="sm" data-yd="${i}">Rédiger avec Claude</button><button class="sm pri" data-ys="${i}">Envoyer</button></div></div>`).join('') + '<div class="acts"><button class="sm pri" id="ytAll">Tout traiter avec Claude</button></div>' : '<p class="note">Aucun commentaire sans réponse.</p>';
+    const att = enAttente(), br = brouillons(), cid = c => esc(String(c.id).replace(/[^\w-]/g, ''));
+    $('ytCms').innerHTML = list.length ? list.map((c, i) => `<div class="ytcm"><div class="who">${esc(c.author)} <small>· ${new Date(c.at).toLocaleString('fr-FR')}</small> <span class="tag" data-yk="${i}" data-ycg="${cid(c)}">${att[c.id] ? 'OMNIS rédige…' : br[c.id] ? esc(br[c.id].type + (br[c.id].simple ? ' · simple' : '')) : ''}</span></div><div>${esc(c.text)}</div><textarea rows="2" data-yi="${i}" data-yc="${cid(c)}" placeholder="Ta réponse">${br[c.id] ? esc(br[c.id].reponse) : ''}</textarea><div class="acts"><button class="sm" data-yd="${i}">Confier à OMNIS</button><button class="sm pri" data-ys="${i}">Envoyer</button></div></div>`).join('') + '<div class="acts"><button class="sm pri" id="ytAll">Tout confier à OMNIS</button></div><p class="note">OMNIS rédige avec son propre cerveau, à sa prochaine pause (PC au repos depuis quelques minutes). Ses brouillons arrivent ici ; avec « réponses simples automatiques », il envoie seul les plus simples.</p>' : '<p class="note">Aucun commentaire sans réponse.</p>';
   });
-  const send = async (acc, c, text, btn) => { const r = await NAT.ytReply({ acc, parentId: c.id, text }); if (r.error) { msg('YouTube : ' + r.error); if (btn) btn.textContent = 'Échec'; return false; } const dn = done(); dn[c.id] = Date.now(); OD().store.set('od-ytdone', dn); keepReply(acc, text); if (btn) { btn.textContent = 'Envoyée'; btn.disabled = true; } return true; };
+  const send = async (acc, c, text, btn) => { const r = await NAT.ytReply({ acc, parentId: c.id, text }); if (r.error) { msg('YouTube : ' + r.error); if (btn) btn.textContent = 'Échec'; return false; } const dn = done(); dn[c.id] = Date.now(); OD().store.set('od-ytdone', dn); const b = brouillons(); if (b[c.id]) { delete b[c.id]; OD().store.set('od-ytbrouillons', b); } keepReply(acc, text); if (btn) { btn.textContent = 'Envoyée'; btn.disabled = true; } return true; };
   $('ytCms').addEventListener('click', async e => {
     const { acc, list } = window.__ytc || {}; if (!list) return; const d = e.target.dataset.yd, sd = e.target.dataset.ys;
-    const one = async i => { const c = list[i], ta = $('ytCms').querySelector(`[data-yi="${i}"]`), tg = $('ytCms').querySelector(`[data-yk="${i}"]`); ta.value = 'Claude rédige…';
-      try { const r = await draft(acc, c); tg.textContent = r.ignore ? ({ agressif: 'agressif · ignoré', pire: 'pousse au pire · ignoré', spam: 'spam · ignoré' })[r.ignore] : r.type + (r.simple ? ' · simple' : ''); ta.value = r.reponse || ''; if (r.simple && r.reponse && $('autoRep').checked) await send(acc, c, r.reponse, $('ytCms').querySelector(`[data-ys="${i}"]`)); } catch (err) { ta.value = ''; msg('Claude : ' + err.message); } };
-    if (e.target.id === 'ytAll') { e.target.disabled = true; for (let i = 0; i < list.length; i++) await one(i); e.target.textContent = 'Traité'; return; }
+    const one = async i => { const c = list[i], tg = $('ytCms').querySelector(`[data-yk="${i}"]`);
+      if (brouillons()[c.id]) return; /* déjà un brouillon d'OMNIS : à toi de l'envoyer ou de le retoucher */
+      try { const r = await draft(acc, c); tg.textContent = r.ignore ? ({ agressif: 'agressif · ignoré', pire: 'pousse au pire · ignoré', spam: 'spam · ignoré' })[r.ignore] : 'OMNIS rédige…'; } catch (err) { msg('OMNIS : ' + err.message); } };
+    if (e.target.id === 'ytAll') { e.target.disabled = true; for (let i = 0; i < list.length; i++) await one(i); e.target.textContent = 'Confié à OMNIS'; return; }
     if (d !== undefined) { e.target.disabled = true; await one(+d); e.target.disabled = false; }
     if (sd !== undefined) { const ta = $('ytCms').querySelector(`[data-yi="${sd}"]`); if (!ta.value.trim()) return; e.target.disabled = true; if (!await send(acc, list[+sd], ta.value.trim(), e.target)) e.target.disabled = false; }
   });
-  /* visibilité du compte perso : Claude propose titre et tags, tu appliques sur YouTube */
-  const VSCHEMA = { type: 'object', additionalProperties: false, required: ['titre', 'tags', 'pourquoi'], properties: { titre: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, pourquoi: { type: 'string' } } };
+  /* visibilité du compte perso : OMNIS (son cerveau local) propose titre et tags, tu appliques sur YouTube */
+  const visAttente = () => OD().store.get('od-viscerveau', {}), visProps = () => OD().store.get('od-visprops', {});
+  function montrerVis(vid) {
+    const vs = window.__vis || [], i = vs.findIndex(v => v.id === vid); if (i < 0) return;
+    const out = $('visList').querySelector(`[data-vp="${i}"]`), p = visProps()[vid]; if (!out) return;
+    if (p) { vs[i].prop = p; out.innerHTML = `<b>${esc(p.titre)}</b><br>${esc((p.tags || []).join(', '))}<br><i>${esc(p.pourquoi || '')}</i>`; $('visList').querySelector(`[data-va="${i}"]`).hidden = false; }
+    else if (visAttente()[vid]) out.textContent = 'OMNIS réfléchit (à sa prochaine pause)…';
+  }
   $('visGo').addEventListener('click', async () => {
     $('visList').innerHTML = '<p class="note">Lecture de tes vidéos…</p>'; const r = await NAT.ytStats('perso'); if (r.error) { $('visList').innerHTML = `<p class="note">${esc(r.error)}</p>`; return; }
     const vs = r.ok.videos.slice(0, 6); window.__vis = vs;
     $('visList').innerHTML = vs.map((v, i) => `<div class="ytcm"><div class="who">${esc(v.title)} <small>· ${fmtN(v.views)} vues${v.retention != null ? ` · ${Math.round(v.retention)} % regardés` : ''}</small></div><div class="note" data-vp="${i}"></div><div class="acts"><button class="sm" data-vd="${i}">Proposer mieux</button><button class="sm pri" data-va="${i}" hidden>Appliquer sur YouTube</button></div></div>`).join('') || '<p class="note">Aucune vidéo sur cette chaîne.</p>';
+    vs.forEach(v => montrerVis(v.id));
   });
   const fmtN = n => n.toLocaleString('fr-FR');
   $('visList').addEventListener('click', async e => {
     const vs = window.__vis || [], d = e.target.dataset.vd, a = e.target.dataset.va;
-    if (d !== undefined) { const v = vs[+d], out = $('visList').querySelector(`[data-vp="${d}"]`); e.target.disabled = true; out.textContent = 'Claude réfléchit…';
-      const r = await NAT.claude({ schema: VSCHEMA, prompt: `Tu t'occupes de la visibilité de la chaîne YouTube perso d'un créateur de musique (il fait aussi les plugins ABRASION). Tu ne changes pas le sujet de la vidéo : tu proposes un titre plus accrocheur (60 caractères max, français, sans mensonge ni majuscules partout) et 8 à 12 tags.\n${OD().lessons('perso') ? 'Ce que tu sais de son public :\n' + OD().lessons('perso') + '\n' : ''}Vidéo : « ${v.title} », ${v.views} vues, ${v.likes} j'aime, ${v.comments} commentaires${v.retention != null ? `, ${Math.round(v.retention)} % regardés en moyenne` : ''}. Tags actuels : ${v.tags.join(', ') || 'aucun'}. Description : ${v.description.slice(0, 600)}` });
-      e.target.disabled = false; if (r.error) { out.textContent = 'Claude : ' + r.error; return; } v.prop = r.plan; out.innerHTML = `<b>${esc(r.plan.titre)}</b><br>${esc(r.plan.tags.join(', '))}<br><i>${esc(r.plan.pourquoi)}</i>`; $('visList').querySelector(`[data-va="${d}"]`).hidden = false; }
-    if (a !== undefined) { const v = vs[+a]; if (!v.prop) return; e.target.disabled = true; const r = await NAT.ytUpdate({ acc: 'perso', id: v.id, title: v.prop.titre, tags: v.prop.tags }); e.target.textContent = r.error ? 'Échec' : 'Appliqué'; if (r.error) { msg('YouTube : ' + r.error); e.target.disabled = false; } }
+    if (d !== undefined) { const v = vs[+d], out = $('visList').querySelector(`[data-vp="${d}"]`); if (visAttente()[v.id]) return; e.target.disabled = true;
+      const r = await NAT.cerveauDemande({ tache: 'visibilite', prompt: `Tu t'occupes de la visibilité de la chaîne YouTube perso d'un créateur de musique (il fait aussi les plugins ABRASION). Tu ne changes pas le sujet de la vidéo : tu proposes un titre plus accrocheur (60 caractères max, français, sans mensonge ni majuscules partout) et 8 à 12 tags.\n${OD().lessons('perso') ? 'Ce que tu sais de son public :\n' + OD().lessons('perso') + '\n' : ''}Vidéo : « ${v.title} », ${v.views} vues, ${v.likes} j'aime, ${v.comments} commentaires${v.retention != null ? `, ${Math.round(v.retention)} % regardés en moyenne` : ''}. Tags actuels : ${v.tags.join(', ') || 'aucun'}. Description : ${v.description.slice(0, 600)}\nRéponds en JSON : {"titre", "tags", "pourquoi"}.` });
+      e.target.disabled = false; if (r.error) { out.textContent = 'OMNIS : ' + r.error; return; }
+      const va = visAttente(); va[v.id] = { id: r.ok, le: Date.now() }; OD().store.set('od-viscerveau', va); const pr = visProps(); delete pr[v.id]; OD().store.set('od-visprops', pr); montrerVis(v.id); }
+    if (a !== undefined) { const v = vs[+a]; if (!v.prop) return; e.target.disabled = true; const r = await NAT.ytUpdate({ acc: 'perso', id: v.id, title: v.prop.titre, tags: v.prop.tags }); e.target.textContent = r.error ? 'Échec' : 'Appliqué'; if (r.error) { msg('YouTube : ' + r.error); e.target.disabled = false; } else { const pr = visProps(); delete pr[v.id]; OD().store.set('od-visprops', pr); } }
   });
   /* une nouvelle capture arrive dans le dossier surveillé : montage, export, créneau ABRASION */
   const queue = []; let qbusy = false;
@@ -879,25 +918,39 @@ async function prepare(list, forced) {
 }
 
 /* ---------- bilan d'un compte : statistiques et commentaires → leçons pour les prochaines vidéos ---------- */
-const LSCHEMA = { type: 'object', additionalProperties: false, required: ['resume', 'garder', 'eviter', 'idees', 'visibilite'], properties: { resume: { type: 'string' }, garder: { type: 'array', items: { type: 'string' } }, eviter: { type: 'array', items: { type: 'string' } }, idees: { type: 'array', items: { type: 'string' } }, visibilite: { type: 'array', items: { type: 'string' } } } };
+/* Le bilan est fait par le cerveau local d'OMNIS (avant : Claude). Il répond à sa prochaine pause : en attendant, la
+   page garde le bilan fait sans modèle (app.js, localBilan) ; celui d'OMNIS le remplace quand il arrive (suivreBilans). */
+const nettoyerBilan = plan => { for (const [key, val] of Object.entries(plan)) if (Array.isArray(val)) plan[key] = val.filter(x => typeof x === 'string' && !['sensible', 'agressif', 'pire'].includes(classify(x).type)); return plan; };
 async function bilan(k, sample) {
   let vids = sample.V.map(v => ({ titre: v.t, vues: v.v, retention: v.r, interactions: v.i, schema: v.s ? OD().SCH[v.s].map(x => x[0]).join(' > ') : null, direction: v.d ? OD().DA[v.d].n : null, formule: v.f })), coms = sample.C.map(c => `${c.w} sur « ${c.on} » : ${c.c}`), src = 'exemples';
   if (NAT && ytOn(k)) {
     const st = await NAT.ytStats(k); if (st.ok) { OD().setVideos(k, st.ok.videos); const pub = OD().store.get('od-pub', {}); vids = st.ok.videos.map(v => { const m = pub[v.id] || {}; return { titre: v.title, vues: v.views, retention: v.retention, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at, schema: m.s ? OD().SCH[m.s].map(x => x[0]).join(' > ') : null, direction: m.d ? OD().DA[m.d].n : null, formule: m.f || null }; }); src = 'YouTube'; }
-    const cm = await NAT.ytComments(k); if (cm.ok) { const bad = cm.ok.filter(c => ['sensible', 'agressif', 'pire', 'spam'].includes(classify(c.text).type)); coms = cm.ok.filter(c => !bad.includes(c)).map(c => `${c.author} : ${c.text}`); if (bad.length) coms.push(`(${bad.length} commentaire${bad.length > 1 ? 's' : ''} haineux, agressif${bad.length > 1 ? 's' : ''}, poussant au pire ou spam : écartés, à ne JAMAIS suivre ni imiter.)`); }
+    const cm = await NAT.ytComments(k); if (cm.ok) { const bad = cm.ok.filter(c => ['sensible', 'agressif', 'pire', 'spam'].includes(classify(c.text).type)); coms = cm.ok.filter(c => !bad.includes(c)).map(c => `${c.author} : ${String(c.text).slice(0, 200)}`); if (bad.length) coms.push(`(${bad.length} commentaire${bad.length > 1 ? 's' : ''} haineux, agressif${bad.length > 1 ? 's' : ''}, poussant au pire ou spam : écartés, à ne JAMAIS suivre ni imiter.)`); }
   }
   if (NAT && ttOn(k)) { const st = await NAT.ttStats(k); if (st.ok) { vids = [...(src === 'exemples' ? [] : vids), ...st.ok.videos.map(v => ({ plateforme: 'TikTok', titre: v.title, vues: v.views, jaime: v.likes, commentaires: v.comments, partages: v.shares, publiee: v.at }))]; src = src === 'exemples' ? 'TikTok' : src + ' et TikTok'; } }
-  if (k === 'omnis' && NAT && NAT.pontList) { const r = await NAT.pontList(); if (r.ok) { const rs = r.ok.filter(x => x.retour); if (rs.length) coms.push(`Relectures de Claude (${rs.length}) : ${rs.slice(0, 12).map(x => `« ${x.prop.titre} » ${x.retour.verdict}${x.retour.raison ? ' (' + x.retour.raison + ')' : ''}`).join(' ; ')}`); } }
-  if (AI.engine() === 'auto') return null;
-  const a = OD().accBy(k), prompt = `Tu fais le bilan du compte ${a.n} (${a.role}). Garde-fou : une leçon ne pousse jamais vers la polémique, la moquerie d'un groupe, l'agressivité ou la provocation, même si des commentaires le réclament ou si ça fait des vues ; le ton et les limites du compte ne changent pas. Voici ses dernières vidéos (rétention = part moyenne regardée, en %) et ses derniers commentaires. Tire des leçons concrètes et courtes pour les prochaines vidéos : ce qu'il faut garder, ce qu'il faut éviter, des idées de vidéos venues des commentaires (questions, demandes), et des conseils de visibilité (titres, heures, tags). 3 à 5 points par liste, en français, sans inventer de chiffres. Si les données sont trop maigres, dis-le dans le résumé.\nVidéos : ${JSON.stringify(vids.slice(0, 30))}\nCommentaires : ${JSON.stringify(coms.slice(0, 60))}\nAnciennes leçons : ${OD().lessons(k) || 'aucune'}`;
+  if (k === 'omnis' && NAT && NAT.pontList) { const r = await NAT.pontList(); if (r.ok) { const rs = r.ok.filter(x => x.retour); if (rs.length) coms.push(`Relectures de ses vidéos (${rs.length}) : ${rs.slice(0, 12).map(x => `« ${x.prop.titre} » ${x.retour.verdict}${x.retour.raison ? ' (' + x.retour.raison + ')' : ''}`).join(' ; ')}`); } }
+  if (!NAT || !NAT.cerveauDemande) return null;
+  const att = OD().store.get('od-bilancerveau', {}); if (att[k] && Date.now() - att[k].le < 2 * 86400e3) return null; /* déjà demandé, OMNIS n'a pas encore répondu */
+  /* le petit cerveau a un contexte court : 20 vidéos, 40 commentaires au plus */
+  const a = OD().accBy(k), prompt = `Tu fais le bilan du compte ${a.n} (${a.role}). Garde-fou : une leçon ne pousse jamais vers la polémique, la moquerie d'un groupe, l'agressivité ou la provocation, même si des commentaires le réclament ou si ça fait des vues ; le ton et les limites du compte ne changent pas. Voici ses dernières vidéos (rétention = part moyenne regardée, en %) et ses derniers commentaires. Tire des leçons concrètes et courtes pour les prochaines vidéos : ce qu'il faut garder, ce qu'il faut éviter, des idées de vidéos venues des commentaires (questions, demandes), et des conseils de visibilité (titres, heures, tags). 3 à 5 points par liste, en français, sans inventer de chiffres. Si les données sont trop maigres, dis-le dans le résumé.
+Réponds en JSON : {"resume", "garder", "eviter", "idees", "visibilite"}.
+Anciennes leçons : ${(OD().lessons(k) || 'aucune').slice(0, 1500)}
+Vidéos : ${JSON.stringify(vids.slice(0, 20)).slice(0, 5000)}
+Commentaires : ${JSON.stringify(coms.slice(0, 40)).slice(0, 4000)}`;
   try {
-    const r = AI.native() ? await AI.native().claude({ prompt, schema: LSCHEMA }) : null;
-    const plan = r ? (r.error ? null : r.plan) : await AI.sampleJSON(prompt); if (!plan) return null;
-    /* double sécurité : une leçon qui parle d'un groupe protégé ou pousse au pire est retirée */
-    for (const [key, val] of Object.entries(plan)) if (Array.isArray(val)) plan[key] = val.filter(x => typeof x !== 'string' || !['sensible', 'agressif', 'pire'].includes(classify(x).type));
-    return { ...plan, src: `Claude · ${src}` };
-  } catch (e) { console.warn('bilan', e); return null; }
+    const r = await NAT.cerveauDemande({ tache: 'bilan', prompt }); if (r.error) return null;
+    att[k] = { id: r.ok, src, le: Date.now() }; OD().store.set('od-bilancerveau', att);
+  } catch (e) { console.warn('bilan', e); }
+  return null;
 }
+async function suivreBilans() {
+  for (const [k, w] of Object.entries(OD().store.get('od-bilancerveau', {}))) {
+    const r = await NAT.cerveauLire(w.id); if (r.error || (r.ok && r.ok.etat === 'attente')) continue;
+    const att = OD().store.get('od-bilancerveau', {}); delete att[k]; OD().store.set('od-bilancerveau', att);
+    if (r.ok && r.ok.etat === 'fait' && OD().apprendre) OD().apprendre(k, { ...nettoyerBilan(r.ok.sortie), src: `OMNIS · ${w.src}` });
+  }
+}
+if (NAT && NAT.cerveauLire) { setInterval(() => suivreBilans().catch(e => console.warn('bilan', e)), 60e3); setTimeout(() => suivreBilans().catch(() => { }), 9000); }
 
 /* ---------- liens avec la conduite ---------- */
 function loadTemplate(mid, pid, ttl, six) {

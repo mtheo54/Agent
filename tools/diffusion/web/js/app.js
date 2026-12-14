@@ -261,6 +261,8 @@ const OD=window.OD={SCH,DA,PROD,prodBy,models,mName,title,esc,store,ACC,accBy,le
  /* remplacé par le montage : prépare une liste de créneaux (montage, export, programmation) */
  async prepare(list){if(window.ODM&&window.ODM.prepare)return window.ODM.prepare(list)},
  async bilan(k){if(window.ODM&&window.ODM.bilan){const r=await window.ODM.bilan(k,{V:V.filter(v=>v.acc===k),C:C.filter(c=>c.acc===k)});if(r){LEARN[k]={at:Date.now(),...r};store.set('od-learn',LEARN);renderLearn();return}}LEARN[k]=localBilan(k);store.set('od-learn',LEARN);renderLearn()},
+ /* le bilan d'OMNIS arrive (son cerveau local répond à sa prochaine pause) : il remplace le bilan fait sans modèle */
+ apprendre(k,r){if(!ACC.some(a=>a.k===k)||!r||typeof r!=='object')return;LEARN[k]={at:Date.now(),...r};store.set('od-learn',LEARN);renderLearn()},
  setLearn(k,l){LEARN[k]={at:Date.now(),...l};store.set('od-learn',LEARN);renderLearn()},
  learnAt:k=>LEARN[k]?LEARN[k].at:0,
  setConn(k,txt){CONN[k]=txt;const el=document.querySelector(`[data-conn="${k}"]`);if(el)el.textContent=txt},
