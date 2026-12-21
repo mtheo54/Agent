@@ -693,7 +693,7 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
       if (r === 'non') return toiNon(p, at, 'publication');
     }
     if (at.etape === 'script' && !at.tours.length && !at.scriptOk) {
-      const r = feu(p, 'script', { format: p.format, sujet: p.sujet, accroche: p.accroche, lignes: p.lignes.map(l => l.voix) });
+      const r = feu(p, 'script', { format: p.format, sujet: p.sujet, accroche: p.accroche, lignes: p.lignes.map(l => l.voix), ...exempleDe(p) });
       if (!r) return attendre();
       if (r === 'non' || r === 'sans') return toiNon(p, at, 'script');
     }
@@ -848,6 +848,13 @@ ${nI ? `${GABARIT.image}\n\nExemple au niveau attendu (image) :\n${EXEMPLES.imag
   /* Régularité (la force d'un planificateur comme Cockpit : « jamais deux jours manqués de suite ») : si OMNIS n'a rien
      publié depuis plus de 30 h et que rien n'est programmé dans les 12 h, un rappel par jour au plus ; il dit ce qui
      bloque (tes feux verts, ou un PC jamais au repos pour qu'il prépare). */
+  /* la vidéo sort de la partie test d'OMNIS (un exemple TikTok qui a percé, sa recette testée en plusieurs versions) */
+  const exempleDe = p => {
+    const e = p.exemple; if (!e || typeof e !== 'object') return {};
+    const tests = Array.isArray(e.tests) ? e.tests : [], best = tests.reduce((m, t) => Math.max(m, +t.score || 0), 0);
+    return { exemple: { url: /^https:\/\/(www\.)?tiktok\.com\//.test(String(e.url || '')) ? String(e.url) : '', auteur: String(e.auteur || '').slice(0, 60), versions: tests.length, meilleur: Math.round(best * 100) / 100,
+      pourquoi: (Array.isArray(e.pourquoi) ? e.pourquoi : []).filter(x => typeof x === 'string').slice(0, 4).map(x => x.slice(0, 200)) } };
+  };
   async function rappelRegularite(att) {
     if (!NAT || !NAT.notify) return null;
     const r = regularite(Object.values(mem()), OD().slots().filter(x => x.acc === 'omnis'), att.length, OD().store.get('od-rappelreg', 0), Date.now());

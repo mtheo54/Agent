@@ -6,6 +6,7 @@
 #include "modules/JugeAtelier.hpp"
 #include "modules/VisuelsOmnis.hpp"
 #include "modules/CerveauPont.hpp"
+#include "modules/Exemples.hpp"
 #include "core/LocalBrain.hpp"
 #include "core/Log.hpp"
 #include "core/MemoryDB.hpp"
@@ -369,6 +370,131 @@ void JugeVeille(const ContentSessionContext& ctx, const fs::path& bridge, const 
     GarderJuge(ctx, m);
     for (const auto& [noeud, l] : lecons) ApprendreDansArbre(ctx, bridge, noeud, l, "juge (autres comptes)", now);
     log::Info("ContentStudio: mon juge a appris de {} vidéo(s) d'autres comptes (rythme visé {} s par plan)", appris, m.value("plan_cible", 2.4));
+}
+
+// Ma partie test : j'étudie les vidéos que ma veille a regardées sur TikTok (Exemples.hpp). Chacune est jugée (utile ou
+// pas, parfaite comme exemple ou pas) ; les utiles sont analysées image par image ; une parfaite ouvre un chantier que
+// je teste avant de sortir quoi que ce soit (voir la fabrication du script) ; la vidéo sortie d'un chantier est
+// vérifiée sur ses vrais chiffres. Tout ce que j'en apprends va dans mon skill tree. État : <données>/exemples.json ;
+// vue pour Omnis Diffusion et toi : pont/exemples.json.
+std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, const TikTokTraining& training, const std::vector<Feedback>& mine, long long now) {
+    const fs::path etatF = ctx.dataDir / L"exemples.json";
+    nlohmann::json st = ReadJson(etatF);
+    if (!st.is_object()) st = nlohmann::json::object();
+    for (const char* k : {"vus", "fiches", "historique"})
+        if (!st.contains(k) || !st[k].is_array()) st[k] = nlohmann::json::array();
+    std::set<std::string> vus;
+    for (const auto& c : st["vus"])
+        if (c.is_string()) vus.insert(c.get<std::string>());
+    // ce que la veille a vu (les 3 000 dernières lignes au plus)
+    std::vector<ExempleVideo> tout;
+    {
+        std::istringstream in(ReadAll(bridge / L"veille" / L"videos.jsonl"));
+        std::vector<std::string> lignes;
+        for (std::string l; std::getline(in, l);)
+            if (l.size() > 2) lignes.push_back(std::move(l));
+        if (lignes.size() > 3000) lignes.erase(lignes.begin(), lignes.end() - 3000);
+        for (const auto& l : lignes) {
+            const nlohmann::json j = nlohmann::json::parse(l, nullptr, false);
+            if (ExempleVideo v = LireExemple(j); !v.url.empty()) tout.push_back(std::move(v));
+        }
+    }
+    std::string report;
+    int nouvelles = 0, utiles = 0, parfaites = 0, lecons = 0;
+    if (!tout.empty()) {
+        std::vector<std::string> textes;
+        for (const auto& i : training.idees) textes.push_back(i.sujet + " " + i.titre);
+        for (const auto& f : training.formats) textes.push_back(f.nom);
+        textes.push_back(ReadAll(bridge / L"veille" / L"requetes.txt"));
+        const ExempleContexte cx = ContexteExemples(tout, textes);
+        for (const auto& v : tout) {
+            if (vus.contains(v.cle)) continue;
+            vus.insert(v.cle), st["vus"].push_back(v.cle), ++nouvelles;
+            const ExempleNote n = NoterExemple(v, cx);
+            if (n.verdict == "inutile") continue;
+            ++utiles;
+            const ExempleFiche f = AnalyserExemple(v);
+            nlohmann::json fj = FicheJson(f, n);
+            fj["vu_le"] = now;
+            if (n.verdict == "parfaite") {
+                ++parfaites;
+                // ce qu'un exemple parfait m'apprend va dans mon skill tree (6 leçons par séance au plus)
+                for (const auto& [noeud, texte] : f.lecons)
+                    if (lecons < 6) ApprendreDansArbre(ctx, bridge, noeud, texte, "exemple TikTok", now), ++lecons;
+                ctx.db.AddLesson("tiktok exemple", "pourquoi une vidéo a percé", f.pourquoi.empty() ? f.accroche : f.pourquoi.front());
+            }
+            st["fiches"].push_back(fj);
+        }
+        // je garde les 40 meilleures fiches, et le souvenir des 6 000 dernières vidéos vues
+        auto& fs_ = st["fiches"];
+        std::stable_sort(fs_.begin(), fs_.end(), [](const auto& a, const auto& b) { return a["note"].value("score", 0.0) > b["note"].value("score", 0.0); });
+        if (fs_.size() > 40) fs_.erase(fs_.begin() + 40, fs_.end());
+        if (st["vus"].size() > 6000) st["vus"].erase(st["vus"].begin(), st["vus"].end() - 6000);
+        if (nouvelles) log::Info("ContentStudio: exemples : {} vidéo(s) jugée(s), {} utile(s), {} parfaite(s)", nouvelles, utiles, parfaites);
+        if (parfaites) report = std::format("J'ai étudié {} vidéo{} TikTok : {} parfaite{} comme exemple{}.", nouvelles, nouvelles > 1 ? "s" : "", parfaites,
+                                            parfaites > 1 ? "s" : "", parfaites > 1 ? "s" : "");
+    }
+    // le chantier : vérifier celui qui est sorti, sinon en ouvrir un sur le meilleur exemple parfait pas encore travaillé
+    nlohmann::json& ch = st["chantier"];
+    if (ch.is_object() && ch.value("etat", std::string{}) == "sorti") {
+        const std::string id = ch.value("id", std::string{});
+        std::vector<double> autres;
+        double vues = -1;
+        long long le = 0;
+        for (const auto& f : mine) {
+            if (f.id == id) vues = f.vues, le = f.publieLe;
+            else if (f.publie && f.vues >= 0) autres.push_back(f.vues);
+        }
+        std::sort(autres.begin(), autres.end());
+        const double med = autres.size() >= 5 ? autres[autres.size() / 2] : -1;
+        if (vues >= 0 && le > 0 && now - le >= 3 * 86400) {  // jugée sur ses chiffres à 3 jours
+            if (const BilanChantierRes b = BilanChantier(ch, vues, med); b.pret) {
+                ApprendreDansArbre(ctx, bridge, "analyse", b.lecon, "test d'un exemple", now);
+                ctx.db.AddLesson("tiktok exemple", "recette testée sur ma chaîne", b.lecon);
+                report += (report.empty() ? "" : " ") + b.lecon;
+                ch["bilan"] = {{"ratio", std::round(b.ratio * 100) / 100}, {"confirme", b.confirme}, {"le", now}};
+                ch["etat"] = b.confirme ? "confirme" : "infirme";
+            } else ch["etat"] = "sans_mesure";
+            st["historique"].push_back(ch), ch = nullptr;
+        } else if (now - ch.value("ouvert", now) > 20 * 86400)
+            ch["etat"] = "perdu", st["historique"].push_back(ch), ch = nullptr;
+    } else if (ch.is_object() && now - ch.value("ouvert", now) > 7 * 86400)  // pas testé en 7 jours : l'exemple a vieilli
+        ch["etat"] = "abandonne", st["historique"].push_back(ch), ch = nullptr;
+    if (!ch.is_object()) {
+        std::set<std::string> deja;
+        for (const auto& h : st["historique"]) deja.insert(h.value("fiche", nlohmann::json::object()).value("cle", std::string{}));
+        for (const auto& f : st["fiches"])
+            if (f["note"].value("verdict", std::string{}) == "parfaite" && !deja.contains(f.value("cle", std::string{})) && now - f.value("vu_le", now) < 5 * 86400) {
+                ch = {{"fiche", f}, {"etat", "a_tester"}, {"ouvert", now}};
+                log::Info("ContentStudio: chantier ouvert sur un exemple parfait ({})", f.value("url", std::string{}));
+                report += (report.empty() ? "" : " ") + std::string("Je travaille sur un exemple qui a percé : je le teste avant de sortir quoi que ce soit.");
+                break;
+            }
+    }
+    if (st["historique"].size() > 50) st["historique"].erase(st["historique"].begin(), st["historique"].end() - 50);
+    WriteAtomic(etatF, st.dump(1));
+    // la vue pour Omnis Diffusion et le launcher : sans la liste des vidéos vues
+    nlohmann::json vue = {{"schema", "omnis-pont/1"}, {"maj", now}, {"fiches", nlohmann::json::array()}, {"chantier", st["chantier"]},
+                          {"historique", st["historique"]}};
+    for (std::size_t i = 0; i < st["fiches"].size() && i < 15; ++i) vue["fiches"].push_back(st["fiches"][i]);
+    WriteAtomic(bridge / L"exemples.json", vue.dump(1));
+    return report;
+}
+
+// Le chantier en cours (null s'il n'y en a pas) et sa mise à jour, pour la fabrication du script
+nlohmann::json ChantierEnCours(const ContentSessionContext& ctx) {
+    const nlohmann::json st = ReadJson(ctx.dataDir / L"exemples.json");
+    if (st.is_object() && st.contains("chantier") && st["chantier"].is_object() && st["chantier"].value("etat", std::string{}) == "a_tester") return st["chantier"];
+    return nullptr;
+}
+void MajChantier(const ContentSessionContext& ctx, const nlohmann::json& ch) {
+    nlohmann::json st = ReadJson(ctx.dataDir / L"exemples.json");
+    if (!st.is_object()) return;
+    if (const std::string e = ch.value("etat", std::string{}); e == "echec") {
+        if (!st.contains("historique") || !st["historique"].is_array()) st["historique"] = nlohmann::json::array();
+        st["historique"].push_back(ch), st["chantier"] = nullptr;
+    } else st["chantier"] = ch;
+    WriteAtomic(ctx.dataDir / L"exemples.json", st.dump(1));
 }
 
 // Les demandes d'Omnis Diffusion à mon cerveau (réponses aux commentaires, visibilité) : avant, c'était Claude.
@@ -1036,6 +1162,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     std::string rappel;
     const VeilleResume veille = ReadVeille(ctx, bridge, training, now, rappel);
     if (!rappel.empty()) report += (report.empty() ? "" : " ") + rappel;
+    if (const std::string ex = RunExemples(ctx, bridge, training, mine, now); !ex.empty()) report += (report.empty() ? "" : " ") + ex;
 
     // Quotas : contentPerDay par 24 h, 4 en attente de relecture au plus.
     std::vector<long long> made;
@@ -1161,6 +1288,12 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             if (v.is_string()) choice[k] = v.get<std::string>();
     } else if (!lab.Empty())
         choice = ChooseArms(lab, belief, static_cast<std::uint32_t>(rng()), allowed, lab.explore * LabExploreFacteur(lab, mine), LabPartsRecentes(lab, mine));
+    // Ma partie test : un exemple parfait attend d'être testé. Sa recette remplace l'expérience du labo (qui mesure quand
+    // même ce qu'elle donne). Jamais pour ta demande, ni pour une séance reprise.
+    nlohmann::json chantier = !yours && !rp.ok ? ChantierEnCours(ctx) : nlohmann::json(nullptr);
+    if (chantier.is_object())
+        for (const auto& [l, a] : chantier["fiche"].value("recette", nlohmann::json::object()).items())
+            if (const LabLever* L = lab.Lever(l); L && a.is_string() && L->Arm(a.get<std::string>()) && allowed(l, a.get<std::string>())) choice[l] = a.get<std::string>();
     // Une vidéo ratée à retenter (bilan à 12 h) passe une fois sur deux avant le reste (jamais avant ta demande).
     nlohmann::json aRefaire = ReadJson(ctx.dataDir / L"a_refaire.json");
     nlohmann::json refait;
@@ -1258,6 +1391,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     const JugeContexte cxJuge = ContexteJuge(ctx, bridge, mine, jugeMem);
     const std::string sujetJuge = idea ? idea->sujet : freeTopic;
     std::string system = ScriptSystem(training, *spec);
+    if (chantier.is_object()) system += "\n\n" + ConsigneChantier(chantier["fiche"]);
     if (!arbre.Empty()) {
         const ArbreParcours avant = Parcourir(arbre, faitsSeance);
         system += "\n\nCe que ton arbre vidéo a décidé pour cette vidéo (suis-le) :\n" + ParcoursTexte(avant);
@@ -1289,7 +1423,10 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             bestProblems = rp.problemes;
             last = rp.scriptBrut;
         }
-    for (int attempt = best.Empty() ? 0 : 1; attempt < 3 && !stop.stop_requested() && (best.Empty() || !bestProblems.empty()); ++attempt) {
+    // Chantier : trois versions, toutes jugées (mon juge + fidélité à la recette), la meilleure seule peut sortir.
+    std::vector<EssaiChantier> essais;
+    double bestEssai = -1;
+    for (int attempt = best.Empty() ? 0 : 1; attempt < 3 && !stop.stop_requested() && (best.Empty() || !bestProblems.empty() || chantier.is_object()); ++attempt) {
         std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
         if (attempt > 0 && !last.empty()) {
             msgs.push_back({"assistant", last});
@@ -1308,8 +1445,18 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
                 for (std::size_t k = 0; k < av.corrections.size() && k < 3; ++k)
                     problems.push_back(std::format("Mon juge ({:.1f}/10) : {}", av.note, av.corrections[k]));
         }
+        double essai = -1;
+        if (chantier.is_object()) {
+            const JugeAvis av = Juger(JugeDeScript(s, format, sujetJuge, target, 0), cxJuge, jugeMem);
+            const EssaiChantier e = JugerEssai(chantier["fiche"], s.accroche.empty() ? s.lignes.front().voix : s.accroche, s.lignes.back().voix, EstimateSeconds(s), av.p);
+            essais.push_back(e);
+            essai = e.score;
+            for (const auto& x : e.ecarts) problems.push_back("Recette de l'exemple : " + x);
+            log::Info("ContentStudio: chantier, version {} : juge {:.1f}/10, fidélité {:.0f} %, score {:.2f}", attempt + 1, av.note, e.fidelite * 100, e.score);
+        }
         log::Info("ContentStudio: essai {} -> {} problème(s)", attempt + 1, problems.size());
-        if (best.Empty() || problems.size() < bestProblems.size()) {
+        if (best.Empty() || (chantier.is_object() ? essai > bestEssai : problems.size() < bestProblems.size())) {
+            bestEssai = essai;
             best = std::move(s);
             bestProblems = problems;
             last = *out;
@@ -1317,7 +1464,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             rp.problemes = bestProblems;
             studio::Ecrire(enCours, rp);
         }
-        if (bestProblems.empty()) break;
+        if (bestProblems.empty() && !chantier.is_object()) break;
     }
     if (best.Empty()) {
         if (!stop.stop_requested()) studio::Effacer(enCours);
@@ -1330,6 +1477,26 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             studio::Effacer(enCours);
             return report;
         }
+
+    // 5a) Chantier : rien ne sort si aucune version ne passe le test ; ce que les versions m'apprennent va dans mon arbre.
+    if (chantier.is_object()) {
+        chantier["tests"] = nlohmann::json::array();
+        for (const auto& e : essais)
+            chantier["tests"].push_back({{"juge", std::round(e.juge * 100) / 100}, {"fidelite", std::round(e.fidelite * 100) / 100}, {"score", std::round(e.score * 100) / 100},
+                                         {"ecarts", e.ecarts}});
+        if (const std::string l = LeconEssais(chantier["fiche"], essais); !l.empty()) {
+            ApprendreDansArbre(ctx, bridge, "analyse", l, "test d'un exemple", now);
+            ctx.db.AddLesson("tiktok exemple", "test d'une recette", l);
+        }
+        if (bestEssai < kSeuilChantier) {
+            chantier["etat"] = "echec", chantier["ferme"] = now;
+            MajChantier(ctx, chantier);
+            report += (report.empty() ? "" : " ") + std::format("J'ai testé {} versions d'après un exemple qui a percé : aucune n'est assez bonne ({:.2f} au mieux), rien ne sort.",
+                                                                 essais.size(), std::max(0.0, bestEssai));
+            studio::Effacer(enCours);
+            return report;
+        }
+    }
 
     // 5b) Mon juge décide seul : sous son seuil, la vidéo ne part pas (l'idée est marquée faite, pour ne pas y revenir en boucle).
     if (jugeOmnis) {
@@ -1367,6 +1534,14 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // 7) Proposition (les problèmes restants voyagent avec : Claude sait quoi regarder en premier).
     nlohmann::json j = ProposalJson(info, best);
     j["aVerifier"] = bestProblems;
+    if (chantier.is_object()) {  // elle sort d'un chantier : on saura d'où vient la recette, et comment elle a été testée
+        const auto& f = chantier["fiche"];
+        j["exemple"] = {{"cle", f.value("cle", std::string{})}, {"url", f.value("url", std::string{})}, {"auteur", f.value("auteur", std::string{})},
+                        {"recette", f.value("recette", nlohmann::json::object())}, {"pourquoi", f.value("pourquoi", nlohmann::json::array())}, {"tests", chantier["tests"]}};
+        chantier["etat"] = "sorti", chantier["id"] = id, chantier["sorti_le"] = now;
+        MajChantier(ctx, chantier);
+        report += (report.empty() ? "" : " ") + std::format("« {} » sort d'un chantier : testée en {} versions, la meilleure retenue.", best.titre, essais.size());
+    }
     if (jugeOmnis) {
         // Mon avis, avec la vraie durée de ma voix : il voyage avec la vidéo, et Omnis Diffusion ne demande plus à Claude.
         const JugeAvis av = Juger(JugeDeScript(best, format, sujetJuge, target, info.duree), cxJuge, jugeMem);

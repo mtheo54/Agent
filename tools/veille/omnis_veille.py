@@ -10,6 +10,11 @@ Ce qu'il fait :
   - il relève les chiffres affichés (j'aime, commentaires, partages, vues quand TikTok les montre), la légende, les
     hashtags et la musique.
 
+Pour les vidéos qui marchent (assez de j'aime), il lit aussi les premiers commentaires affichés sur la page de la vidéo
+(lecture seule, sans compte) : OMNIS y cherche pourquoi les gens réagissent (questions, « partie 2 », rires…).
+Il relève aussi, image par image : l'instant de chaque coupe, le texte posé à l'écran (estimé), et pour le son
+l'énergie toutes les 0,5 s, le tempo de la musique et si c'est plutôt de la musique ou de la parole.
+
 Ce qu'il en garde : des chiffres et du texte, jamais la vidéo ni le son (le son est jeté après la transcription).
 Tout va dans <pont>/veille : videos.jsonl (une ligne par vidéo) et resume.json (ce qui distingue les vidéos qui
 marchent : rythme de montage, durée, sujets, accroches). OMNIS et Omnis Diffusion lisent resume.json.
@@ -163,12 +168,30 @@ def petite_image(png: bytes):
     return np.asarray(im, dtype=np.float32)
 
 
-def analyse_montage(images: list[tuple[float, object]]) -> dict:
-    """images : (temps, image 36x64 en couleur). Une coupe = l'image change d'un coup (écart moyen > 30 sur 255, et bien
-    plus que le mouvement d'avant)."""
+def texte_a_l_ecran(png: bytes) -> bool:
+    """Du texte posé sur l'image (sous-titres, titre) ? Estimation : une bande horizontale pleine de contrastes vifs et
+    serrés (les lettres), en gris à 90x160. Ce n'est pas une lecture du texte, seulement sa présence."""
+    import numpy as np
+    from PIL import Image
+    g = np.asarray(Image.open(io.BytesIO(png)).convert('L').resize((90, 160)), dtype=np.float32)
+    return texte_dans(g)
+
+
+def texte_dans(g) -> bool:
+    import numpy as np
+    dx = np.abs(np.diff(g, axis=1)) > 60
+    bandes = [float(dx[i:i + 12].mean()) for i in range(0, g.shape[0] - 12, 6)]
+    return bool(bandes) and max(bandes) > 0.16
+
+
+def analyse_montage(images: list[tuple]) -> dict:
+    """images : (temps, image 36x64 en couleur[, texte à l'écran]). Une coupe = l'image change d'un coup (écart moyen
+    > 30 sur 255, et bien plus que le mouvement d'avant)."""
     import numpy as np
     if len(images) < 3:
         return {}
+    textes = [im[2] for im in images if len(im) > 2]
+    images = [(im[0], im[1]) for im in images]
     d = [float(np.mean(np.abs(images[i][1] - images[i - 1][1]))) for i in range(1, len(images))]
     coupes, base = [], []
     for i, x in enumerate(d):
@@ -190,6 +213,11 @@ def analyse_montage(images: list[tuple[float, object]]) -> dict:
         'plan_moyen': round(statistics.mean(plans), 2) if plans else round(span, 1),
         'mouvement': round(statistics.median(base) if base else 0, 1),
         'luminosite': round(float(np.mean([im.mean() for _, im in images])), 1),
+        # image par image : l'instant de chaque coupe, et le mouvement seconde par seconde
+        'coupes_t': [round(c, 2) for c in coupes[:80]],
+        'mouvement_par_s': [round(float(np.mean([x for (t, _), x in zip(images[1:], d) if s0 <= t < s0 + 1] or [0])), 1)
+                            for s0 in range(int(t0), int(t1) + 1)][:90],
+        **({'texte_ecran': round(sum(textes) / len(textes), 2)} if textes else {}),
     }
 
 
@@ -222,6 +250,12 @@ class Oreille:
         w = pcm[: pcm.size // 8000 * 8000].reshape(-1, 8000)
         e = np.sqrt((w ** 2).mean(axis=1) + 1e-9)
         out['dynamique'] = round(float(np.std(e) / (np.mean(e) + 1e-9)), 2)
+        out['enveloppe'] = [round(float(x), 4) for x in e[:120]]  # énergie toutes les 0,5 s
+        bpm = tempo(pcm)
+        if bpm:
+            out['tempo'] = bpm
+        # musique : un son régulier et rythmé (la parole varie beaucoup d'une demi-seconde à l'autre)
+        out['musique'] = bool(out['dynamique'] < 0.45 and bpm is not None)
         if self.model is not None:
             try:
                 segs, info = self.model.transcribe(pcm, language=None, vad_filter=True, beam_size=1)
@@ -232,6 +266,60 @@ class Oreille:
             except Exception as e:
                 out['transcription_erreur'] = str(e)[:120]
         return out
+
+
+def tempo(pcm, rate: int = 16000) -> float | None:
+    """Tempo (battements par minute, 70 à 180) par l'autocorrélation des attaques du son. None si rien de régulier."""
+    import numpy as np
+    hop = rate // 100  # trames de 10 ms
+    n = pcm.size // hop
+    if n < 300:  # moins de 3 s
+        return None
+    e = np.sqrt((pcm[: n * hop].reshape(n, hop) ** 2).mean(axis=1) + 1e-12)
+    o = np.maximum(0, np.diff(np.log(e)))  # attaques : l'énergie qui monte d'un coup
+    o = o - o.mean()
+    if not np.any(o):
+        return None
+    ac = np.correlate(o, o, mode='full')[o.size - 1:]
+    lo, hi = int(60 * 100 / 180), int(60 * 100 / 70)
+    if hi >= ac.size:
+        return None
+    k = lo + int(np.argmax(ac[lo:hi + 1]))
+    if ac[k] < 0.3 * ac[0]:
+        return None
+    return round(6000 / k, 1)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Commentaires : seulement ceux que la page de la vidéo affiche à un visiteur sans compte (lecture seule)
+# ---------------------------------------------------------------------------------------------------------------
+COMMENTS_JS = r"""
+() => [...document.querySelectorAll('[data-e2e="comment-level-1"], [data-e2e="comment-text"]')]
+  .map(e => (e.textContent || '').trim()).filter(t => t.length > 1).slice(0, 25)
+"""
+
+
+def lire_commentaires(ctx, url: str, attente_ms: int = 3500) -> list[str]:
+    """Ouvre la page de la vidéo dans un onglet à part, lit les commentaires affichés, referme. Aucun clic sauf la
+    fermeture des fenêtres de connexion ; aucun commentaire n'est écrit."""
+    page = ctx.new_page()
+    try:
+        page.goto(url, wait_until='domcontentloaded')
+        page.wait_for_timeout(attente_ms)
+        page.evaluate(CLOSE_JS)
+        page.evaluate("() => document.querySelectorAll('video').forEach(v => { v.muted = true; v.pause(); })")
+        out, vus = [], set()
+        for t in page.evaluate(COMMENTS_JS) or []:
+            t = re.sub(r'\s+', ' ', str(t))[:200]
+            if t not in vus:
+                vus.add(t)
+                out.append(t)
+        return out[:20]
+    except Exception as e:
+        print(f'(commentaires illisibles : {e.__class__.__name__})', file=sys.stderr)
+        return []
+    finally:
+        page.close()
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -331,6 +419,7 @@ class Veille:
         self.rng = random.Random()
         self.fin = time.time() + a.heures * 3600
         self.n = 0
+        self.nc = 0  # vidéos dont on a lu les commentaires
 
     def stop(self) -> bool:
         return time.time() > self.fin or (self.dir / 'STOP').exists() or (self.a.max_videos and self.n >= self.a.max_videos)
@@ -369,7 +458,7 @@ class Veille:
                 # la capture prend du temps : l'image montre un instant entre les deux lectures de l'horloge
                 vt = (avant + apres) / 2 if 0 <= avant <= apres else apres
                 if vt >= 0 and vt > last:  # une vidéo qui reboucle : on s'arrête au premier tour
-                    images.append((vt, petite_image(png)))
+                    images.append((vt, petite_image(png), texte_a_l_ecran(png)))
                     last = vt
                 elif vt >= 0 and vt < last - 1:
                     break
@@ -389,6 +478,11 @@ class Veille:
             v[k + '_n'] = nombre(v[k] or '')
         v['montage'] = analyse_montage(images)
         v['ecoute'] = self.oreille.ecoute(son)
+        # une vidéo qui marche : OMNIS voudra savoir pourquoi les gens réagissent
+        if (self.a.commentaires and self.nc < self.a.commentaires and '/video/' in v['url']
+                and max(v.get('likes_n') or 0, (v.get('vues_n') or 0) / 20) >= self.a.seuil_commentaires):
+            v['commentaires_lus'] = lire_commentaires(page.context, v['url'])
+            self.nc += 1
         self.vus.add(v['url'])
         self.videos.append(v)
         with self.jsonl.open('a', encoding='utf-8') as f:
@@ -486,6 +580,8 @@ def main() -> None:
     ap.add_argument('--chrome', default='', help='chemin de Chrome, si besoin')
     ap.add_argument('--headless', action='store_true', help='sans fenêtre')
     ap.add_argument('--base', default='https://www.tiktok.com')
+    ap.add_argument('--commentaires', type=int, default=40, help='vidéos dont il lit les commentaires, au plus (0 : jamais)')
+    ap.add_argument('--seuil-commentaires', type=float, default=20000, help="j'aime à partir desquels il lit les commentaires")
     ap.add_argument('--pauses', type=float, default=1.0, help='multiplie les pauses (0 pour les tests)')
     Veille(ap.parse_args()).run()
 

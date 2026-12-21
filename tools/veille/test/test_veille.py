@@ -63,7 +63,8 @@ class H(http.server.SimpleHTTPRequestHandler):
         if '/video/' in p:
             i = int(p.rsplit('/', 1)[1]) - 1000
             nxt = f"<script>addEventListener('keydown',e=>{{if(e.key==='ArrowDown')location.href='/@createur{i + 1}/video/{1001 + i}'}})</script>" if i + 1 < len(VIDS) else ''
-            return self.page(CSS + item(i, *VIDS[i]) + nxt)
+            coms = ''.join(f'<p data-e2e="comment-level-1">commentaire {k} de la vidéo {i}{" : partie 2 ?" if k == 0 else ""}</p>' for k in range(3))
+            return self.page(CSS + item(i, *VIDS[i]) + coms + nxt)
         return super().do_GET()
 
     def page(self, body: str):
@@ -81,7 +82,8 @@ def main() -> None:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     pont = d / 'pont'
     a = SimpleNamespace(heures=0.2, pont=str(pont), requetes='fl studio', sans_fil=False, par_tour=3, regard_max=6.0, max_videos=6, whisper='',
-                        chrome=sys.argv[1] if len(sys.argv) > 1 else '', headless=True, base=f'http://127.0.0.1:{srv.server_port}', pauses=0)
+                        chrome=sys.argv[1] if len(sys.argv) > 1 else '', headless=True, base=f'http://127.0.0.1:{srv.server_port}', pauses=0,
+                        commentaires=40, seuil_commentaires=20000)
     OV.Veille(a).run()
     srv.shutdown()
     vs = [json.loads(l) for l in (pont / 'veille' / 'videos.jsonl').read_text(encoding='utf-8').splitlines()]
@@ -110,6 +112,24 @@ def main() -> None:
     check(any(v['source'].startswith('recherche') for v in vs) and any(v['source'] == 'fil' for v in vs), 'fil et recherche')
     check(res['top'] and res['top']['coupes_par_10s'] > res['reste']['coupes_par_10s'], f"résumé : les meilleures coupent plus ({res['top'] and res['top']['coupes_par_10s']} contre {res['reste'] and res['reste']['coupes_par_10s']} par 10 s)")
     check(any('coupent' in l for l in res['lecons']), 'leçon de montage : ' + ' | '.join(res['lecons']))
+    lus = {v['likes_n']: v.get('commentaires_lus') for v in vs}
+    check(all(lus[k] and lus[k][0].endswith('partie 2 ?') for k in (1.2e6, 980e3, 1.5e6)) and not any(lus[k] for k in (3400, 12500, 2100)),
+          "commentaires lus seulement pour les vidéos qui marchent (plus de 20 000 j'aime)")
+    r = [v for v in vs if 'rapide' in v['legende']][0]['montage']
+    check(len(r['coupes_t']) == r['coupes'] and all(b > a for a, b in zip(r['coupes_t'], r['coupes_t'][1:])), f"instant de chaque coupe : {r['coupes_t'][:5]}…")
+    check('mouvement_par_s' in r and 'texte_ecran' in r, 'mouvement seconde par seconde et texte à l\'écran relevés')
+    # pièces seules : tempo, texte à l'écran
+    import numpy as np
+    pcm = np.zeros(16000 * 8, dtype=np.float32)
+    for k in range(int(8 * 2)):  # un clic toutes les 0,5 s : 120 battements par minute
+        pcm[k * 8000: k * 8000 + 400] = 0.8
+    bpm = OV.tempo(pcm)
+    check(bpm is not None and abs(bpm - 120) <= 3, f'tempo d\'un clic toutes les 0,5 s : {bpm} (120 attendu)')
+    check(OV.tempo(np.full(16000 * 8, 0.3, dtype=np.float32)) is None, 'son continu : pas de tempo inventé')
+    g = np.full((160, 90), 40.0, dtype=np.float32)
+    check(not OV.texte_dans(g), 'image unie : pas de texte')
+    g[120:132, 10:80] = np.tile([40.0, 250.0, 40.0, 250.0], (12, 18))[:, :70]
+    check(OV.texte_dans(g), 'bande de lettres contrastées : texte vu')
     print('veille : tout est bon' if ok else 'veille : ÉCHEC')
     sys.exit(0 if ok else 1)
 

@@ -49,3 +49,8 @@ Testé sur un faux TikTok local, pas sur le vrai : `python test/test_veille.py [
 les coupes, le son capté pendant que Chrome est muet, le silence d'une vidéo sans son, la lecture des « 1,2 M »,
 le fil, la recherche et le résumé. Le vrai TikTok change ses pages : si les chiffres reviennent vides, il faudra
 mettre à jour les sélecteurs (`data-e2e`) dans `omnis_veille.py`.
+
+## Pour la partie test d'OMNIS
+- Pour chaque vidéo, la veille relève aussi l'instant de chaque coupe (`montage.coupes_t`), le mouvement seconde par seconde, la part des images avec du texte à l'écran (estimée), l'énergie du son toutes les 0,5 s, le tempo et si c'est plutôt de la musique.
+- Pour les vidéos qui marchent (20 000 j'aime ou plus, réglable avec `--seuil-commentaires`), elle ouvre la page de la vidéo dans un onglet à part et lit les premiers commentaires affichés à un visiteur sans compte. C'est de la lecture seule : rien n'est cliqué, aimé ni écrit. Au plus 40 vidéos par séance (`--commentaires`, 0 pour jamais).
+- OMNIS juge ces vidéos, les analyse, et teste les meilleures avant de sortir quoi que ce soit (voir `tools/diffusion/README.md`).
