@@ -536,10 +536,17 @@ inline std::string ConsigneChantier(const nlohmann::json& fiche) {
 }
 
 // Ce que la version suivante doit éviter (court : chaque version du chantier est écrite à neuf, dans un contexte limité)
-inline std::string ChantierAEviter(const std::vector<std::string>& problemes) {
-    if (problemes.empty()) return "Écris une version différente des précédentes (autre angle, autre accroche du même type).";
-    std::string s = "Écris une version différente des précédentes. Défauts à éviter, relevés sur la meilleure version jusqu'ici :\n";
-    for (std::size_t i = 0; i < problemes.size() && i < 5; ++i) s += "- " + problemes[i].substr(0, 200) + "\n";
+inline std::string ChantierAEviter(const std::vector<std::string>& problemes, const std::vector<std::string>& accrochesDeja = {}) {
+    std::string s = "Écris une version VRAIMENT différente des précédentes : autre angle, autres mots.\n";
+    // essai réel : sans cette liste, le petit modèle redonnait la même accroche à chaque version
+    if (!accrochesDeja.empty()) {
+        s += "Accroches déjà essayées, à NE PAS reprendre (même type d'accroche, mais d'autres mots) :\n";
+        for (std::size_t i = 0; i < accrochesDeja.size() && i < 4; ++i) s += "- « " + accrochesDeja[i].substr(0, 160) + " »\n";
+    }
+    if (!problemes.empty()) {
+        s += "Défauts à éviter, relevés sur la meilleure version jusqu'ici :\n";
+        for (std::size_t i = 0; i < problemes.size() && i < 5; ++i) s += "- " + problemes[i].substr(0, 200) + "\n";
+    }
     return s;
 }
 

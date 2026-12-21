@@ -1324,13 +1324,14 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
         }
     // Chantier : trois versions, toutes jugées (mon juge + fidélité à la recette), la meilleure seule peut sortir.
     std::vector<EssaiChantier> essais;
+    std::vector<std::string> accrochesDeja;
     double bestEssai = -1;
     for (int attempt = best.Empty() ? 0 : 1; attempt < 3 && !stop.stop_requested() && (best.Empty() || !bestProblems.empty() || chantier.is_object()); ++attempt) {
         std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
         if (chantier.is_object() && attempt > 0) {
             // chantier : chaque version est écrite à neuf (essai réel : renvoyer toute la conversation dépassait les
             // 4 096 jetons du contexte, et les versions 2 et 3 ne sortaient jamais), avec ce qu'il faut éviter
-            msgs[1].content = prompt + "\n\n" + ChantierAEviter(bestProblems);
+            msgs[1].content = prompt + "\n\n" + ChantierAEviter(bestProblems, accrochesDeja);
             o.temperature = 0.9f;
         } else if (attempt > 0 && !last.empty()) {
             msgs.push_back({"assistant", last});
@@ -1354,6 +1355,7 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
             const JugeAvis av = Juger(JugeDeScript(s, format, sujetJuge, target, 0), cxJuge, jugeMem);
             const EssaiChantier e = JugerEssai(chantier["fiche"], s.accroche.empty() ? s.lignes.front().voix : s.accroche, s.lignes.back().voix, EstimateSeconds(s), av.p);
             essais.push_back(e);
+            accrochesDeja.push_back(s.accroche.empty() ? s.lignes.front().voix : s.accroche);
             essai = e.score;
             for (const auto& x : e.ecarts) problems.push_back("Recette de l'exemple : " + x);
             log::Info("ContentStudio: chantier, version {} : juge {:.1f}/10, fidélité {:.0f} %, score {:.2f}", attempt + 1, av.note, e.fidelite * 100, e.score);

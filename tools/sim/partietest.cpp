@@ -150,6 +150,7 @@ int main(int argc, char** argv) {
             GenerateOptions o;
             o.maxTokens = 900, o.temperature = 0.85f, o.grammar = kScriptGrammar;
             std::vector<EssaiChantier> essais;
+            std::vector<std::string> accrochesDeja;
             Script best;
             double bestEssai = -1;
             std::vector<std::string> bestProblems;
@@ -157,7 +158,7 @@ int main(int argc, char** argv) {
             for (int attempt = 0; attempt < 3; ++attempt) {  // la même boucle que ContentStudio pour un chantier
                 std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
                 if (attempt > 0) {  // comme ContentStudio : chaque version du chantier écrite à neuf
-                    msgs[1].content = prompt + "\n\n" + ChantierAEviter(bestProblems);
+                    msgs[1].content = prompt + "\n\n" + ChantierAEviter(bestProblems, accrochesDeja);
                     o.temperature = 0.9f;
                 }
                 const auto t0 = std::chrono::steady_clock::now();
@@ -176,6 +177,7 @@ int main(int argc, char** argv) {
                 const JugeAvis av = Juger(JugeDeScript(s, spec->id, idee ? idee->sujet : "", target, 0), cxJuge, jugeMem);
                 const EssaiChantier ess = JugerEssai(fiche, s.accroche.empty() ? s.lignes.front().voix : s.accroche, s.lignes.back().voix, EstimateSeconds(s), av.p);
                 essais.push_back(ess);
+                accrochesDeja.push_back(s.accroche.empty() ? s.lignes.front().voix : s.accroche);
                 for (const auto& x : ess.ecarts) problems.push_back("Recette de l'exemple : " + x);
                 ligne(std::format("### Version {} ({:.0f} s de génération)\n", attempt + 1, sec));
                 ligne(std::format("**{}** — accroche : « {} » (type « {} »)\n", s.titre, s.accroche, TypeAccroche(s.accroche)));
