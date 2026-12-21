@@ -200,6 +200,8 @@ Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes
 4. **Tester.** Sur un exemple parfait, il ouvre un chantier ; s'il n'en a pas, sur une pépite très bien faite qu'il peut refaire. D'une vidéo « inspiration », il ne garde que la forme dans son skill tree. Il écrit 3 versions sur son propre sujet, chacune jugée par son juge et par sa fidélité à la recette. Une version trop proche des mots de l'original est éliminée d'office. Si aucune ne passe le seuil, rien ne sort et il note pourquoi la recette ne lui va pas.
 5. **Sortir et vérifier.** La meilleure version suit le chemin habituel : atelier, tes feux verts, publication. Ton feu vert sur le script te dit qu'elle sort d'un chantier et pourquoi l'exemple a marché. À 3 jours, il compare ses vues à sa médiane : la recette est confirmée ou non sur sa chaîne, et ça aussi va dans son skill tree.
 
+Un essai réel (vrai code, vrai cerveau local, faux TikTok avec de vraies vidéos) est raconté dans `tools/sim/partietest_rapport.md`, et se relance avec `tools/sim/partietest/lancer.sh`.
+
 Ce qu'il étudie, ses notes, son chantier et ses derniers tests s'affichent dans Omnis Diffusion, au-dessus de la liste de ses vidéos (« Ce qu'OMNIS étudie sur TikTok ») ; le fichier est `pont/exemples.json`. Code : `src/modules/Exemples.hpp` ; test : `tools/sim/exemplestest.cpp`.
 
 ## Ce qu'OMNIS a appris de la comparaison avec Cockpit
