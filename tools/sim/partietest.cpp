@@ -156,10 +156,9 @@ int main(int argc, char** argv) {
             std::string last;
             for (int attempt = 0; attempt < 3; ++attempt) {  // la même boucle que ContentStudio pour un chantier
                 std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
-                if (attempt > 0 && !last.empty()) {
-                    msgs.push_back({"assistant", last});
-                    msgs.push_back({"user", FixPrompt(last, bestProblems)});
-                    o.temperature = 0.6f;
+                if (attempt > 0) {  // comme ContentStudio : chaque version du chantier écrite à neuf
+                    msgs[1].content = prompt + "\n\n" + ChantierAEviter(bestProblems);
+                    o.temperature = 0.9f;
                 }
                 const auto t0 = std::chrono::steady_clock::now();
                 const auto out = brain.Generate(msgs, o);

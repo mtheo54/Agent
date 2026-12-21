@@ -43,7 +43,7 @@ trap 'kill $SRV 2>/dev/null || true' EXIT
 for _ in $(seq 120); do grep -q "prêt" "$W/site.log" 2>/dev/null && break; sleep 1; done
 rm -rf "$W/pont"
 python3 "$R/tools/veille/omnis_veille.py" --heures 1 --pont "$W/pont" --requetes "fl studio" --sans-fil --par-tour 20 --max-videos 20 --headless \
-  --base http://127.0.0.1:8765 --pauses 0 --whisper base --regard-max 25 | tee "$W/veille.log"
+  --base http://127.0.0.1:8765 --pauses 0 --whisper small --regard-max 25 | tee "$W/veille.log"
 # 4) OMNIS étudie, apprend, teste
 "$W/partietest" "$R/assets" "$W/pont" "$W/$M-Q4_K_M.gguf" "$W/site/verite.json" "$W/rapport.md" "$(nproc)" 2> "$W/omnis.log"
 echo "Rapport : $W/rapport.md"

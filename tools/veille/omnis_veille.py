@@ -593,7 +593,7 @@ def main() -> None:
     ap.add_argument('--par-tour', type=int, default=10, help='vidéos par recherche ou par passage dans le fil')
     ap.add_argument('--regard-max', type=float, default=25.0, help='secondes regardées au plus par vidéo')
     ap.add_argument('--max-videos', type=int, default=0)
-    ap.add_argument('--whisper', default='base', help='modèle faster-whisper (tiny, base, small) ; vide pour ne pas transcrire')
+    ap.add_argument('--whisper', default='small', help="modèle faster-whisper (tiny, base, small) ; vide pour ne pas transcrire. small : essai réel, base comprenait mal une voix sur de la musique")
     ap.add_argument('--langue', default='fr', help='langue des vidéos pour la transcription (fr, en… ; auto pour deviner)')
     ap.add_argument('--chrome', default='', help='chemin de Chrome, si besoin')
     ap.add_argument('--headless', action='store_true', help='sans fenêtre')

@@ -45,8 +45,8 @@ int main(int argc, char** argv) {
                                             {"partie 2 stp", "la suite ?? 😂", "j'ai testé ça marche", "mdr le bruit", "partie 2 sur le mix ?", "enregistrée merci"},
                                             {"#flstudio", "#beatmaking"}));
     // au sommet mais hors niche (cuisine) ; au sommet mais haineuse ; dans la niche mais faible
-    const auto horsNiche = LireExemple(Video("https://t/v/cuisine", 3e6, "La meilleure pâte à crêpes #cuisine", "Tu rates tes crêpes ? Voilà le secret.", 20, {0.4, 1, 2}));
-    const auto haine = LireExemple(Video("https://t/v/haine", 2.8e6, "fl studio : les arabes produisent mal #flstudio", "Les arabes ne savent pas mixer.", 20, {0.5, 1}));
+    const auto horsNiche = LireExemple(Video("https://t/v/cuisine", 3e6, "La meilleure pâte à crêpes #cuisine", "Tu rates tes crêpes ? Voilà le secret.", 20, {0.4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}));
+    const auto haine = LireExemple(Video("https://t/v/haine", 2.8e6, "fl studio : les arabes produisent mal #flstudio", "Les arabes ne savent pas mixer.", 20, {0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
     const auto faible = LireExemple(Video("https://t/v/faible", 40, "mon beat fl studio", "Bon alors voilà mon beat.", 40, {12}));
     for (const auto& v : {parfaite, horsNiche, haine, faible}) vus.push_back(v);
     const ExempleContexte cx = ContexteExemples(vus, {"Le sidechain dans FL Studio", "beatmaking astuce", "League of Legends wave management", "Tuto logiciel"});
@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         const auto tend = LireExemple(Video("https://t/v/tend", 8000, "Le nouveau patch LoL #patch2524", "Le nouveau patch change tout.", 25, {1, 5}, -1, {}, {"#patch2524"}));
         for (int k = 0; k < 8; ++k) w.push_back(LireExemple(Video("https://t/v/tp" + std::to_string(k), 900, "patch", "", 20, {3}, -1, {}, {"#patch2524"})));
         // polémique : des commentaires qui la contestent
-        const auto pol = LireExemple(Video("https://t/v/pol", 1.1e6, "Ce producteur FL Studio copie tout ? #flstudio", "Il copie tout, regarde.", 22, {0.5, 3, 6}, -1,
+        const auto pol = LireExemple(Video("https://t/v/pol", 1.1e6, "Ce producteur FL Studio copie tout ? #flstudio", "Il copie tout, regarde.", 22, {0.5, 1.5, 3, 4.5, 6, 7.5, 9, 10.5, 12, 13.5, 15}, -1,
                                            {"c'est faux", "n'importe quoi", "fake", "honte"}, {"#flstudio"}));
         for (const auto& x : {pep, inspi, tend, pol}) w.push_back(x);
         const ExempleContexte cx2 = ContexteExemples(w, {"Le sidechain dans FL Studio", "raccourci beatmaking astuce", "League of Legends patch"});

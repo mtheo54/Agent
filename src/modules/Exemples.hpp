@@ -187,7 +187,7 @@ inline double CoupesSurLeTemps(const std::vector<double>& coupes, double tempo) 
 //   partage       partages / j'aime : les gens l'envoient (le signal le plus fort pour TikTok)
 //   conversation  commentaires / j'aime, et commentaires qui posent des questions
 //   accroche      la première seconde : type d'accroche net, première coupe rapide, texte à l'écran, phrase courte
-//   rythme        coupes par 10 s dans la bonne zone, qui accélèrent ou tiennent, calées sur le tempo
+//   rythme        coupes par 10 s proches de celles des meilleures vidéos vues, calées sur le tempo
 //   niche         ses mots dans la légende, les hashtags, ce qui est dit
 //   tendance      ses hashtags reviennent souvent dans ce que la veille a vu ces derniers temps
 //   originalite   ses hashtags sont rares parmi les vidéos vues (peu de concurrence sur cette forme-là)
@@ -203,6 +203,7 @@ struct ExempleContexte {
     std::map<std::string, int> tags;       // hashtag (minuscules) -> nombre de vidéos vues qui l'ont
     std::set<std::string> expressions;     // ses sujets et étiquettes collés (« fl studio » -> « flstudio ») : ses hashtags de fond
     int videos = 0;
+    double rythmeTop = 6;                  // coupes par 10 s des meilleures vidéos vues (médiane du 1er quintile) : la cible du rythme
 };
 namespace exemples_detail {
 inline std::string Colle(const std::string& s) {  // « #FL Studio » -> « flstudio »
@@ -236,6 +237,21 @@ inline ExempleContexte ContexteExemples(const std::vector<ExempleVideo>& vus, co
         if (t.size() <= 40) c.expressions.insert(exemples_detail::Colle(t));
     }
     c.videos = static_cast<int>(vus.size());
+    {  // le rythme des vidéos qui marchent le mieux parmi celles vues : c'est lui la cible (essai réel : une cible fixe de
+       // 6 coupes par 10 s notait 2,5/10 les vidéos les plus vues, coupées 20 fois par 10 s)
+        std::vector<std::pair<double, double>> pr;
+        for (const auto& v : vus)
+            if (const double p = ExemplePerfBrute(v); p > 0 && v.coupesPar10s >= 0) pr.emplace_back(p, v.coupesPar10s);
+        if (pr.size() >= 5) {
+            std::sort(pr.begin(), pr.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            std::vector<double> top;
+            for (std::size_t i = 0; i < std::max<std::size_t>(2, pr.size() / 5); ++i) top.push_back(pr[i].second);
+            std::sort(top.begin(), top.end());
+            // peu de vidéos mesurées : on mélange avec la cible par défaut (6), pour qu'un petit échantillon n'égare pas
+            const double w = std::min(1.0, static_cast<double>(pr.size()) / 30.0);
+            c.rythmeTop = std::clamp(w * top[top.size() / 2] + (1 - w) * 6.0, 2.0, 30.0);
+        }
+    }
     for (const auto& v : vus) {
         if (const double p = ExemplePerfBrute(v); p > 0) c.perfs.push_back(p);
         std::set<std::string> uniques;
@@ -288,7 +304,9 @@ inline ExempleNote NoterExemple(const ExempleVideo& v, const ExempleContexte& c)
         if (v.coupesPar10s >= 0 || !accroche.empty()) C["accroche"] = std::min(1.0, a);
     }
     if (v.coupesPar10s >= 0) {
-        double r = std::exp(-std::pow((v.coupesPar10s - 6.0) / 6.0, 2));  // une coupe toutes les 1 à 3 s : la zone des vidéos qui tiennent
+        // proche du rythme des meilleures vues (tolérance : la moitié de ce rythme, au moins 3 coupes par 10 s)
+        const double tol = std::max(3.0, c.rythmeTop / 2);
+        double r = std::exp(-std::pow((v.coupesPar10s - c.rythmeTop) / tol, 2));
         if (const double sur = CoupesSurLeTemps(v.coupesT, v.tempo); sur >= 0.6) r = std::min(1.0, r + 0.25);
         C["rythme"] = std::clamp(r, 0.0, 1.0);
     }
@@ -360,7 +378,10 @@ inline ExempleNote NoterExemple(const ExempleVideo& v, const ExempleContexte& c)
     if (risque >= 0.5) type("risquee", "fait réagir par la polémique : la forme peut servir, jamais le ton");
     if (n.perf >= 0.85 && n.pertinence >= 0.66 && n.faisable >= 0.8 && analysable && risque < 0.5)
         type("parfaite", std::format("parfaite comme exemple : au sommet ({}/10), dans ma niche, et je peux la refaire", pc(n.perf)));
-    if (n.potentiel >= 0.45 && n.qualite >= 0.65 && n.perf < 0.6 && n.pertinence >= 0.33)
+    // une pépite est prouvée par ceux qui l'ont vue (engagement, partages ou conversation forts), pas seulement par sa forme
+    const bool publicConquis = (C.contains("engagement") && C["engagement"] >= 0.6) || (C.contains("partage") && C["partage"] >= 0.6) ||
+                               (C.contains("conversation") && C["conversation"] >= 0.6);
+    if (n.potentiel >= 0.45 && n.qualite >= 0.65 && n.perf < 0.6 && n.pertinence >= 0.33 && publicConquis)
         type("pepite", std::format("pépite : très bien faite ({}/10 sans compter les vues) mais encore peu vue ({}/10) : à surveiller, peu de concurrence", pc(n.qualite), pc(n.perf)));
     if (n.perf >= 0.9) type("virale", std::format("virale : parmi les plus vues ({}e centile)", std::format("{:.0f}", n.perf * 100)));
     if (C.contains("tendance") && C["tendance"] >= 0.6) type("tendance", "sur une tendance : ses hashtags reviennent partout en ce moment (à faire vite)");
@@ -514,6 +535,14 @@ inline std::string ConsigneChantier(const nlohmann::json& fiche) {
     return s;
 }
 
+// Ce que la version suivante doit éviter (court : chaque version du chantier est écrite à neuf, dans un contexte limité)
+inline std::string ChantierAEviter(const std::vector<std::string>& problemes) {
+    if (problemes.empty()) return "Écris une version différente des précédentes (autre angle, autre accroche du même type).";
+    std::string s = "Écris une version différente des précédentes. Défauts à éviter, relevés sur la meilleure version jusqu'ici :\n";
+    for (std::size_t i = 0; i < problemes.size() && i < 5; ++i) s += "- " + problemes[i].substr(0, 200) + "\n";
+    return s;
+}
+
 // Juge un essai : la note de son juge (0..1), sa fidélité à la recette (0..1), et qu'il ne recopie pas l'original
 inline EssaiChantier JugerEssai(const nlohmann::json& fiche, const std::string& accrocheEssai, const std::string& derniereLigne, double dureeEssai,
                                 double jugeP) {
@@ -560,7 +589,8 @@ inline constexpr double kSeuilChantier = 0.62;  // sous ce score, aucun essai ne
 inline std::string LeconEssais(const nlohmann::json& fiche, const std::vector<EssaiChantier>& essais) {
     if (essais.empty()) return {};
     const auto best = std::max_element(essais.begin(), essais.end(), [](const auto& a, const auto& b) { return a.score < b.score; });
-    const std::string t = fiche.value("accroche_type", std::string{"?"});
+    std::string t = fiche.value("accroche_type", std::string{});
+    if (t.empty()) t = "sans type net";
     if (best->score >= kSeuilChantier)
         return std::format("Testé {} version{} d'une recette qui a percé (accroche « {} ») : la meilleure fait {:.1f}/10 à mon juge, fidèle à {:.0f} %.",
                            essais.size(), essais.size() > 1 ? "s" : "", t, best->juge * 10, best->fidelite * 100);

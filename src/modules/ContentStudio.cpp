@@ -1327,7 +1327,12 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     double bestEssai = -1;
     for (int attempt = best.Empty() ? 0 : 1; attempt < 3 && !stop.stop_requested() && (best.Empty() || !bestProblems.empty() || chantier.is_object()); ++attempt) {
         std::vector<ChatTurn> msgs{{"system", system}, {"user", prompt}};
-        if (attempt > 0 && !last.empty()) {
+        if (chantier.is_object() && attempt > 0) {
+            // chantier : chaque version est écrite à neuf (essai réel : renvoyer toute la conversation dépassait les
+            // 4 096 jetons du contexte, et les versions 2 et 3 ne sortaient jamais), avec ce qu'il faut éviter
+            msgs[1].content = prompt + "\n\n" + ChantierAEviter(bestProblems);
+            o.temperature = 0.9f;
+        } else if (attempt > 0 && !last.empty()) {
             msgs.push_back({"assistant", last});
             msgs.push_back({"user", FixPrompt(last, bestProblems)});
             o.temperature = 0.6f;
