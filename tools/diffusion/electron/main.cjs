@@ -359,6 +359,7 @@ app.whenReady().then(() => {
   ipcMain.handle('pontPlanche', wrap(async o => PONT.planche(o.id, o.data)));
   ipcMain.handle('pontVeille', wrap(async () => PONT.veille()));
   ipcMain.handle('pontBilans', wrap(async () => PONT.bilans()));
+  ipcMain.handle('pontExemples', wrap(async () => PONT.exemples()));
   ipcMain.handle('pontValidations', wrap(async l => PONT.validations(l)));
   ipcMain.handle('pontReponses', wrap(async () => PONT.reponses()));
   ipcMain.handle('cerveauDemande', wrap(async o => PONT.cerveauDemande(o)));

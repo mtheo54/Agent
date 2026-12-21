@@ -401,6 +401,7 @@ std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, cons
     }
     std::string report;
     int nouvelles = 0, utiles = 0, parfaites = 0, lecons = 0;
+    std::map<std::string, int> parType;
     if (!tout.empty()) {
         std::vector<std::string> textes;
         for (const auto& i : training.idees) textes.push_back(i.sujet + " " + i.titre);
@@ -411,6 +412,7 @@ std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, cons
             if (vus.contains(v.cle)) continue;
             vus.insert(v.cle), st["vus"].push_back(v.cle), ++nouvelles;
             const ExempleNote n = NoterExemple(v, cx);
+            for (const auto& t : n.types) ++parType[t];
             if (n.verdict == "inutile") continue;
             ++utiles;
             const ExempleFiche f = AnalyserExemple(v);
@@ -422,7 +424,16 @@ std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, cons
                 for (const auto& [noeud, texte] : f.lecons)
                     if (lecons < 6) ApprendreDansArbre(ctx, bridge, noeud, texte, "exemple TikTok", now), ++lecons;
                 ctx.db.AddLesson("tiktok exemple", "pourquoi une vidéo a percé", f.pourquoi.empty() ? f.accroche : f.pourquoi.front());
-            }
+            } else if (n.A("inspiration")) {
+                // hors de ma niche : seulement la forme (accroche, montage, son), jamais le sujet
+                for (const auto& [noeud, texte] : f.lecons)
+                    if (lecons < 6 && (noeud == "accroche_art" || noeud == "art_montage" || noeud == "musique_beat")) {
+                        std::string t = texte;
+                        if (const auto k = t.find("Exemple qui a percé"); k != std::string::npos) t.replace(k, 19, "Vidéo hors de ma niche qui a percé");
+                        ApprendreDansArbre(ctx, bridge, noeud, t, "exemple TikTok (inspiration)", now), ++lecons;
+                    }
+            } else if (n.A("pepite"))
+                ctx.db.AddLesson("tiktok exemple", "pépite repérée (bien faite, encore peu vue)", f.pourquoi.empty() ? f.accroche : f.pourquoi.front());
             st["fiches"].push_back(fj);
         }
         // je garde les 40 meilleures fiches, et le souvenir des 6 000 dernières vidéos vues
@@ -431,8 +442,15 @@ std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, cons
         if (fs_.size() > 40) fs_.erase(fs_.begin() + 40, fs_.end());
         if (st["vus"].size() > 6000) st["vus"].erase(st["vus"].begin(), st["vus"].end() - 6000);
         if (nouvelles) log::Info("ContentStudio: exemples : {} vidéo(s) jugée(s), {} utile(s), {} parfaite(s)", nouvelles, utiles, parfaites);
-        if (parfaites) report = std::format("J'ai étudié {} vidéo{} TikTok : {} parfaite{} comme exemple{}.", nouvelles, nouvelles > 1 ? "s" : "", parfaites,
-                                            parfaites > 1 ? "s" : "", parfaites > 1 ? "s" : "");
+        if (parfaites || parType["pepite"]) {
+            static const std::vector<std::pair<const char*, const char*>> noms = {{"parfaite", "parfaite"}, {"pepite", "pépite"}, {"virale", "virale"},
+                                                                                  {"tendance", "sur une tendance"}, {"inspiration", "inspiration"},
+                                                                                  {"durable", "durable"}, {"conversation", "qui fait parler"}, {"risquee", "risquée"}};
+            std::string l;
+            for (const auto& [k, nom] : noms)
+                if (parType[k]) l += (l.empty() ? "" : ", ") + std::format("{} {}", parType[k], nom);
+            report = std::format("J'ai étudié {} vidéo{} TikTok ({} utile{}) : {}.", nouvelles, nouvelles > 1 ? "s" : "", utiles, utiles > 1 ? "s" : "", l);
+        }
     }
     // le chantier : vérifier celui qui est sorti, sinon en ouvrir un sur le meilleur exemple parfait pas encore travaillé
     nlohmann::json& ch = st["chantier"];
@@ -463,13 +481,28 @@ std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, cons
     if (!ch.is_object()) {
         std::set<std::string> deja;
         for (const auto& h : st["historique"]) deja.insert(h.value("fiche", nlohmann::json::object()).value("cle", std::string{}));
-        for (const auto& f : st["fiches"])
-            if (f["note"].value("verdict", std::string{}) == "parfaite" && !deja.contains(f.value("cle", std::string{})) && now - f.value("vu_le", now) < 5 * 86400) {
-                ch = {{"fiche", f}, {"etat", "a_tester"}, {"ouvert", now}};
-                log::Info("ContentStudio: chantier ouvert sur un exemple parfait ({})", f.value("url", std::string{}));
-                report += (report.empty() ? "" : " ") + std::string("Je travaille sur un exemple qui a percé : je le teste avant de sortir quoi que ce soit.");
-                break;
-            }
+        // une parfaite d'abord ; sinon une pépite très bien faite que je peux refaire (moins sûre : elle n'a pas encore été vue)
+        const auto candidate = [&](const nlohmann::json& f, bool pepite) {
+            const nlohmann::json n = f.value("note", nlohmann::json::object());
+            if (deja.contains(f.value("cle", std::string{})) || now - f.value("vu_le", now) >= 5 * 86400) return false;
+            if (!pepite) return n.value("verdict", std::string{}) == "parfaite";
+            const nlohmann::json c = n.value("criteres", nlohmann::json::object());
+            return n.value("verdict", std::string{}) == "pepite" && c.value("qualite", 0.0) >= 0.75 && c.value("reproductible", 0.0) >= 0.8 && !f.value("accroche_type", std::string{}).empty();
+        };
+        const nlohmann::json* choisi = nullptr;
+        for (bool pep : {false, true}) {
+            for (const auto& f : st["fiches"])
+                if (candidate(f, pep)) { choisi = &f; break; }
+            if (choisi) break;
+        }
+        if (choisi) {
+            const nlohmann::json f = *choisi;  // copie : st change juste après
+            const bool pep = f["note"].value("verdict", std::string{}) == "pepite";
+            ch = {{"fiche", f}, {"etat", "a_tester"}, {"ouvert", now}, {"depuis", pep ? "pepite" : "parfaite"}};
+            log::Info("ContentStudio: chantier ouvert sur {} ({})", pep ? "une pépite" : "un exemple parfait", f.value("url", std::string{}));
+            report += (report.empty() ? "" : " ") + std::string(pep ? "Je travaille sur une pépite (très bien faite, encore peu vue) : je la teste avant de sortir quoi que ce soit."
+                                                                    : "Je travaille sur un exemple qui a percé : je le teste avant de sortir quoi que ce soit.");
+        }
     }
     if (st["historique"].size() > 50) st["historique"].erase(st["historique"].begin(), st["historique"].end() - 50);
     WriteAtomic(etatF, st.dump(1));

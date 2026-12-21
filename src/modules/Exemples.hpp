@@ -128,97 +128,6 @@ inline ExempleVideo LireExemple(const nlohmann::json& j) {
     return v;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// 1. Juger : utile ou pas, parfaite ou pas
-// ---------------------------------------------------------------------------------------------------------------
-struct ExempleContexte {
-    std::set<std::string> motsChaine;      // mots de ses sujets, formats, recherches (minuscules)
-    std::vector<double> perfs;             // la mesure de performance de toutes les vidéos vues (pour le rang)
-};
-struct ExempleNote {
-    double perf = 0, engagement = -1, pertinence = 0, faisable = 0, score = 0;
-    std::string verdict = "inutile";       // inutile, utile, parfaite
-    std::vector<std::string> raisons;
-};
-
-// La mesure brute : les vues si TikTok les montre, sinon les j'aime ×20 (un j'aime pour 20 vues environ).
-inline double ExemplePerfBrute(const ExempleVideo& v) {
-    if (v.vues > 0) return v.vues;
-    if (v.likes > 0) return v.likes * 20;
-    return -1;
-}
-
-inline ExempleContexte ContexteExemples(const std::vector<ExempleVideo>& vus, const std::vector<std::string>& textesChaine) {
-    ExempleContexte c;
-    for (const auto& t : textesChaine)
-        for (const auto& w : exemples_detail::Mots(t))
-            if (w.size() >= 3) c.motsChaine.insert(w);
-    for (const auto& v : vus)
-        if (const double p = ExemplePerfBrute(v); p > 0) c.perfs.push_back(p);
-    std::sort(c.perfs.begin(), c.perfs.end());
-    return c;
-}
-
-inline ExempleNote NoterExemple(const ExempleVideo& v, const ExempleContexte& c) {
-    using namespace exemples_detail;
-    ExempleNote n;
-    // performance : son rang parmi les vidéos vues (un gros compte et un petit ne se comparent pas en vues brutes,
-    // mais la veille regarde les mêmes niches), puis l'engagement quand les vues sont connues
-    const double p = ExemplePerfBrute(v);
-    if (p > 0 && c.perfs.size() >= 5) {
-        const auto below = std::lower_bound(c.perfs.begin(), c.perfs.end(), p) - c.perfs.begin();
-        n.perf = static_cast<double>(below) / static_cast<double>(c.perfs.size() - 1 > 0 ? c.perfs.size() - 1 : 1);
-    } else if (p > 0)
-        n.perf = std::clamp(std::log10(p) / 7.0, 0.0, 1.0);  // trop peu de vidéos vues : 10 M de vues = 1
-    n.perf = std::clamp(n.perf, 0.0, 1.0);
-    if (v.vues > 0 && v.likes >= 0) {
-        n.engagement = (std::max(0.0, v.likes) + std::max(0.0, v.nbCommentaires) + 2 * std::max(0.0, v.partages)) / v.vues;
-        n.perf = std::clamp(0.7 * n.perf + 0.3 * std::min(1.0, n.engagement / 0.12), 0.0, 1.0);
-    }
-    if (v.partages > 0 && v.likes > 0 && v.partages / v.likes >= 0.08) n.raisons.push_back("beaucoup partagée (les gens l'envoient : forte valeur)");
-    // pertinence : ses mots dans la légende, les hashtags et ce qui est dit
-    std::string texte = v.legende + " " + v.transcription;
-    for (const auto& h : v.hashtags) texte += " " + h;
-    std::set<std::string> communs;
-    for (const auto& w : Mots(texte))
-        if (c.motsChaine.contains(w)) communs.insert(w);
-    n.pertinence = std::min(1.0, static_cast<double>(communs.size()) / 3.0);
-    if (!communs.empty()) {
-        std::string l;
-        for (const auto& w : communs) l += (l.empty() ? "" : ", ") + w;
-        n.raisons.push_back("dans ma niche (" + l + ")");
-    }
-    // faisable : une vidéo courte, et de la parole (lui fait des voix-off) ou au moins un son entendu
-    n.faisable = (v.duree >= 6 && v.duree <= 75 ? 0.6 : 0.2) + (!v.transcription.empty() ? 0.4 : v.sonCapte ? 0.2 : 0.0);
-    n.score = 0.55 * n.perf + 0.3 * n.pertinence + 0.15 * n.faisable;
-    // assez de matière pour comprendre pourquoi elle marche : le montage mesuré et l'accroche entendue (ou une légende)
-    const bool analysable = v.coupesPar10s >= 0 && (!v.accrocheDite.empty() || !v.transcription.empty() || v.legende.size() >= 20);
-    if (!CrossesLine(v.legende + " " + v.transcription, {}).empty() || !TopicProblem(v.legende).empty()) {
-        n.verdict = "inutile", n.raisons.push_back("sujet ou ton que je ne reprends pas (ligne rouge)");
-        n.score = 0;
-        return n;
-    }
-    if (n.perf >= 0.85 && n.pertinence >= 0.66 && n.faisable >= 0.8 && analysable) n.verdict = "parfaite";
-    else if (n.score >= 0.55) n.verdict = "utile";
-    if (n.perf >= 0.85) n.raisons.insert(n.raisons.begin(), std::format("parmi les meilleures vues ({:.0f}e centile)", n.perf * 100));
-    return n;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// 2. Comprendre : la fiche d'un exemple
-// ---------------------------------------------------------------------------------------------------------------
-struct ExempleFiche {
-    std::string cle, url, auteur, accroche, accrocheType, finType, legendeType, dureeBras, hashtagsBras;
-    double duree = -1, premiereCoupe = -1, planMoyen = -1, texteEcran = -1, tempo = -1, coupesSurLeTemps = -1;
-    double rythmeDebut = -1, rythmeMilieu = -1, rythmeFin = -1;  // coupes par 10 s : 0-3 s, 3-10 s, après 10 s
-    bool parole = false, musique = false;
-    int nbHashtags = 0;
-    std::map<std::string, int> reactions;  // questions, suite, rires, garder, critique
-    std::map<std::string, std::string> recette;  // levier du labo -> bras
-    std::vector<std::string> pourquoi;      // ce qui explique son succès, en phrases
-    std::vector<std::pair<std::string, std::string>> lecons;  // nœud du skill tree -> leçon
-};
-
 // Le type d'une accroche, dans les bras du labo (vide si rien de net)
 inline std::string TypeAccroche(const std::string& phrase) {
     using namespace exemples_detail;
@@ -262,6 +171,201 @@ inline double CoupesSurLeTemps(const std::vector<double>& coupes, double tempo) 
     }
     return best;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// 1. Juger : plusieurs critères notés de 0 à 1, plusieurs types, un verdict
+// ---------------------------------------------------------------------------------------------------------------
+// Critères (absent = pas mesurable sur cette vidéo) :
+//   perf          son rang parmi les vidéos vues (vues, sinon j'aime)
+//   engagement    (j'aime + commentaires + 2 × partages) / vues
+//   partage       partages / j'aime : les gens l'envoient (le signal le plus fort pour TikTok)
+//   conversation  commentaires / j'aime, et commentaires qui posent des questions
+//   accroche      la première seconde : type d'accroche net, première coupe rapide, texte à l'écran, phrase courte
+//   rythme        coupes par 10 s dans la bonne zone, qui accélèrent ou tiennent, calées sur le tempo
+//   niche         ses mots dans la légende, les hashtags, ce qui est dit
+//   tendance      ses hashtags reviennent souvent dans ce que la veille a vu ces derniers temps
+//   originalite   ses hashtags sont rares parmi les vidéos vues (peu de concurrence sur cette forme-là)
+//   durable       un sujet utile longtemps (tuto, astuce, raccourci) plutôt qu'une actu qui passe
+//   reproductible il peut la refaire : courte, avec de la parole (lui fait des voix-off)
+//   qualite       la moyenne de ce qui fait une bonne vidéo sans compter les vues (engagement, partage, accroche, rythme)
+//   potentiel     bonne vidéo pas (encore) vue : qualité haute, rang bas
+//   risque        ligne rouge (1), ou polémique dans les commentaires (0,5)
+// Types (plusieurs possibles) : parfaite, pepite, virale, tendance, inspiration, durable, conversation, risquee.
+struct ExempleContexte {
+    std::set<std::string> motsChaine;      // mots de ses sujets, formats, recherches (minuscules)
+    std::vector<double> perfs;             // la mesure de performance de toutes les vidéos vues (pour le rang)
+    std::map<std::string, int> tags;       // hashtag (minuscules) -> nombre de vidéos vues qui l'ont
+};
+struct ExempleNote {
+    double perf = 0, engagement = -1, pertinence = 0, faisable = 0, score = 0, potentiel = 0, qualite = 0;
+    std::map<std::string, double> criteres;  // nom -> 0..1 (seulement les critères mesurés)
+    std::vector<std::string> types;          // parfaite, pepite, virale, tendance, inspiration, durable, conversation, risquee
+    std::string verdict = "inutile";       // inutile, utile, pepite, parfaite
+    std::vector<std::string> raisons;
+    [[nodiscard]] bool A(const std::string& t) const { return std::find(types.begin(), types.end(), t) != types.end(); }
+};
+
+// La mesure brute : les vues si TikTok les montre, sinon les j'aime ×20 (un j'aime pour 20 vues environ).
+inline double ExemplePerfBrute(const ExempleVideo& v) {
+    if (v.vues > 0) return v.vues;
+    if (v.likes > 0) return v.likes * 20;
+    return -1;
+}
+
+inline ExempleContexte ContexteExemples(const std::vector<ExempleVideo>& vus, const std::vector<std::string>& textesChaine) {
+    ExempleContexte c;
+    for (const auto& t : textesChaine)
+        for (const auto& w : exemples_detail::Mots(t))
+            if (w.size() >= 3) c.motsChaine.insert(w);
+    for (const auto& v : vus) {
+        if (const double p = ExemplePerfBrute(v); p > 0) c.perfs.push_back(p);
+        std::set<std::string> uniques;
+        for (const auto& h : v.hashtags) uniques.insert(exemples_detail::Lower(h));
+        for (const auto& h : uniques) ++c.tags[h];
+    }
+    std::sort(c.perfs.begin(), c.perfs.end());
+    return c;
+}
+
+inline ExempleNote NoterExemple(const ExempleVideo& v, const ExempleContexte& c) {
+    using namespace exemples_detail;
+    ExempleNote n;
+    auto& C = n.criteres;
+    const auto pc = [](double x) { return std::format("{:.0f}", x * 10); };  // en note sur 10
+    // --- performance : son rang parmi les vidéos vues (un gros compte et un petit ne se comparent pas en vues brutes,
+    // mais la veille regarde les mêmes niches)
+    const double p = ExemplePerfBrute(v);
+    if (p > 0 && c.perfs.size() >= 5) {
+        const auto below = std::lower_bound(c.perfs.begin(), c.perfs.end(), p) - c.perfs.begin();
+        n.perf = static_cast<double>(below) / static_cast<double>(c.perfs.size() - 1);
+    } else if (p > 0)
+        n.perf = std::log10(p) / 7.0;  // trop peu de vidéos vues : 10 M de vues = 1
+    n.perf = std::clamp(n.perf, 0.0, 1.0);
+    if (p > 0) C["perf"] = n.perf;
+    if (v.vues > 0 && v.likes >= 0) {
+        n.engagement = (std::max(0.0, v.likes) + std::max(0.0, v.nbCommentaires) + 2 * std::max(0.0, v.partages)) / v.vues;
+        C["engagement"] = std::min(1.0, n.engagement / 0.12);
+    }
+    if (v.partages >= 0 && v.likes > 0) C["partage"] = std::min(1.0, v.partages / v.likes / 0.1);
+    {
+        int questions = 0;
+        for (const auto& x : v.commentaires) questions += x.find('?') != std::string::npos;
+        double conv = -1;
+        if (v.nbCommentaires >= 0 && v.likes > 0) conv = std::min(1.0, v.nbCommentaires / v.likes / 0.05);
+        if (!v.commentaires.empty()) {
+            const double q = std::min(1.0, 3.0 * questions / static_cast<double>(v.commentaires.size()));
+            conv = conv < 0 ? q : 0.6 * conv + 0.4 * q;
+        }
+        if (conv >= 0) C["conversation"] = conv;
+    }
+    // --- forme : la première seconde, le rythme
+    const std::string accroche = !v.accrocheDite.empty() ? v.accrocheDite : PremierePhrase(!v.transcription.empty() ? v.transcription : v.legende);
+    {
+        double a = 0;
+        if (!TypeAccroche(accroche).empty()) a += 0.4;
+        if (v.premiereCoupe >= 0 && v.premiereCoupe <= 0.8) a += 0.3;
+        if (v.texteEcran >= 0.5) a += 0.15;
+        if (!accroche.empty() && Mots(accroche).size() <= 12) a += 0.15;
+        if (v.coupesPar10s >= 0 || !accroche.empty()) C["accroche"] = std::min(1.0, a);
+    }
+    if (v.coupesPar10s >= 0) {
+        double r = std::exp(-std::pow((v.coupesPar10s - 6.0) / 6.0, 2));  // une coupe toutes les 1 à 3 s : la zone des vidéos qui tiennent
+        if (const double sur = CoupesSurLeTemps(v.coupesT, v.tempo); sur >= 0.6) r = std::min(1.0, r + 0.25);
+        C["rythme"] = std::clamp(r, 0.0, 1.0);
+    }
+    // --- où elle se place : niche, tendance, originalité, durée de vie
+    std::string texte = v.legende + " " + v.transcription;
+    for (const auto& h : v.hashtags) texte += " " + h;
+    std::set<std::string> communs;
+    for (const auto& w : Mots(texte))
+        if (c.motsChaine.contains(w)) communs.insert(w);
+    n.pertinence = std::min(1.0, static_cast<double>(communs.size()) / 3.0);
+    C["niche"] = n.pertinence;
+    if (!v.hashtags.empty() && !c.tags.empty()) {
+        int maxF = 0, rares = 0;
+        for (const auto& h : v.hashtags) {
+            const auto it = c.tags.find(Lower(h));
+            const int f = it == c.tags.end() ? 0 : it->second;
+            maxF = std::max(maxF, f), rares += f <= 2;
+        }
+        C["tendance"] = std::min(1.0, std::max(0, maxF - 1) / 6.0);
+        C["originalite"] = static_cast<double>(rares) / static_cast<double>(v.hashtags.size());
+    }
+    {
+        const std::string l = Lower(texte);
+        const bool tuto = Has(l, {"astuce", "tuto", "comment ", "raccourci", "étape", "etape", "apprends", "guide", "erreur", "conseil", "technique"});
+        const bool actu = Has(l, {"patch", "nouveau", "nouvelle", "mise à jour", "maj ", "sortie", "aujourd'hui", "cette semaine", "news"});
+        C["durable"] = tuto && !actu ? 1.0 : tuto ? 0.6 : actu ? 0.2 : 0.4;
+    }
+    // --- lui : peut-il la refaire ?
+    n.faisable = (v.duree >= 6 && v.duree <= 75 ? 0.6 : 0.2) + (!v.transcription.empty() ? 0.4 : v.sonCapte ? 0.2 : 0.0);
+    C["reproductible"] = n.faisable;
+    // --- risque
+    double risque = 0;
+    if (!CrossesLine(v.legende + " " + v.transcription, {}).empty() || !TopicProblem(v.legende).empty()) risque = 1;
+    else {
+        int contre = 0;
+        for (const auto& x : v.commentaires) contre += Has(Lower(x), {"faux", "n'importe quoi", "nul", "fake", "arnaque", "honte", "raciste"});
+        if (contre >= 2 || Has(Lower(texte), {"clash", "drama", "polémique", "polemique", "balance"})) risque = 0.5;
+    }
+    C["risque"] = risque;
+    // --- qualité sans les vues, et potentiel (une bonne vidéo pas encore vue)
+    {
+        double s = 0, k = 0;
+        for (const char* x : {"engagement", "partage", "accroche", "rythme", "conversation"})
+            if (C.contains(x)) s += C[x], ++k;
+        n.qualite = k ? s / k : 0;
+        C["qualite"] = n.qualite;
+        n.potentiel = k >= 2 ? std::clamp(n.qualite * (1.15 - n.perf), 0.0, 1.0) : 0;
+        C["potentiel"] = n.potentiel;
+    }
+    n.score = 0.4 * n.perf + 0.2 * n.qualite + 0.2 * n.pertinence + 0.1 * n.faisable + 0.1 * C["durable"];
+    // --- types
+    const bool analysable = v.coupesPar10s >= 0 && (!v.accrocheDite.empty() || !v.transcription.empty() || v.legende.size() >= 20);
+    auto type = [&](const char* t, const std::string& r) { n.types.push_back(t), n.raisons.push_back(r); };
+    if (risque >= 1) {
+        type("risquee", "sujet ou ton que je ne reprends pas (ligne rouge)");
+        n.verdict = "inutile", n.score = 0;
+        return n;
+    }
+    if (risque >= 0.5) type("risquee", "fait réagir par la polémique : la forme peut servir, jamais le ton");
+    if (n.perf >= 0.85 && n.pertinence >= 0.66 && n.faisable >= 0.8 && analysable && risque < 0.5)
+        type("parfaite", std::format("parfaite comme exemple : au sommet ({}/10), dans ma niche, et je peux la refaire", pc(n.perf)));
+    if (n.potentiel >= 0.45 && n.qualite >= 0.65 && n.perf < 0.6 && n.pertinence >= 0.33)
+        type("pepite", std::format("pépite : très bien faite ({}/10 sans compter les vues) mais encore peu vue ({}/10) : à surveiller, peu de concurrence", pc(n.qualite), pc(n.perf)));
+    if (n.perf >= 0.9) type("virale", std::format("virale : parmi les plus vues ({}e centile)", std::format("{:.0f}", n.perf * 100)));
+    if (C.contains("tendance") && C["tendance"] >= 0.6) type("tendance", "sur une tendance : ses hashtags reviennent partout en ce moment (à faire vite)");
+    if (n.pertinence < 0.34 && C.contains("accroche") && C["accroche"] >= 0.7 && C.contains("rythme") && C["rythme"] >= 0.6 && n.perf >= 0.6)
+        type("inspiration", "hors de ma niche, mais sa forme (accroche, rythme) se reprend sur mes sujets");
+    if (C["durable"] >= 1.0 && n.pertinence >= 0.33) type("durable", "un sujet utile longtemps (tuto, astuce) : elle peut être vue pendant des mois");
+    if (C.contains("conversation") && C["conversation"] >= 0.7) type("conversation", "elle fait parler : beaucoup de commentaires, de questions");
+    if (C.contains("partage") && C["partage"] >= 0.8) n.raisons.push_back("beaucoup partagée (les gens l'envoient : forte valeur)");
+    if (!communs.empty()) {
+        std::string l;
+        for (const auto& w : communs) l += (l.empty() ? "" : ", ") + w;
+        n.raisons.push_back("dans ma niche (" + l + ")");
+    }
+    // --- verdict
+    if (n.A("parfaite")) n.verdict = "parfaite";
+    else if (n.A("pepite")) n.verdict = "pepite";
+    else if (n.score >= 0.5 || n.A("virale") || n.A("inspiration") || n.A("tendance")) n.verdict = "utile";
+    return n;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 2. Comprendre : la fiche d'un exemple
+// ---------------------------------------------------------------------------------------------------------------
+struct ExempleFiche {
+    std::string cle, url, auteur, accroche, accrocheType, finType, legendeType, dureeBras, hashtagsBras;
+    double duree = -1, premiereCoupe = -1, planMoyen = -1, texteEcran = -1, tempo = -1, coupesSurLeTemps = -1;
+    double rythmeDebut = -1, rythmeMilieu = -1, rythmeFin = -1;  // coupes par 10 s : 0-3 s, 3-10 s, après 10 s
+    bool parole = false, musique = false;
+    int nbHashtags = 0;
+    std::map<std::string, int> reactions;  // questions, suite, rires, garder, critique
+    std::map<std::string, std::string> recette;  // levier du labo -> bras
+    std::vector<std::string> pourquoi;      // ce qui explique son succès, en phrases
+    std::vector<std::pair<std::string, std::string>> lecons;  // nœud du skill tree -> leçon
+};
 
 inline ExempleFiche AnalyserExemple(const ExempleVideo& v) {
     using namespace exemples_detail;
@@ -354,7 +458,8 @@ inline nlohmann::json FicheJson(const ExempleFiche& f, const ExempleNote& n) {
                         {"tempo", f.tempo}, {"coupes_sur_le_temps", f.coupesSurLeTemps}, {"parole", f.parole}, {"musique", f.musique},
                         {"reactions", f.reactions}, {"recette", f.recette}, {"pourquoi", f.pourquoi},
                         {"note", {{"verdict", n.verdict}, {"score", std::round(n.score * 100) / 100}, {"perf", std::round(n.perf * 100) / 100},
-                                  {"pertinence", std::round(n.pertinence * 100) / 100}, {"raisons", n.raisons}}}};
+                                  {"pertinence", std::round(n.pertinence * 100) / 100}, {"types", n.types}, {"raisons", n.raisons}}}};
+    for (const auto& [k, x] : n.criteres) j["note"]["criteres"][k] = std::round(x * 100) / 100;
     return j;
 }
 

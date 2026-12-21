@@ -162,16 +162,45 @@ Les réponses s'écrivent comme une vraie personne sur son téléphone : courtes
 
 ## La partie test d'OMNIS : étudier ce qui perce, tester avant de sortir
 1. **Observer.** Sa veille (`tools/veille`) regarde TikTok sans compte. Pour chaque vidéo, elle relève les chiffres, l'instant de chaque coupe, le mouvement seconde par seconde, le texte posé à l'écran (estimé), le son (parole ou musique, tempo) et les hashtags. Pour celles qui marchent, elle lit aussi les commentaires affichés.
-2. **Juger.** OMNIS classe chaque vidéo : inutile, utile, ou parfaite comme exemple. Il regarde son rang parmi les vidéos vues, l'engagement, si elle est dans sa niche et s'il peut la refaire avec sa voix. Une vidéo qui franchit une ligne rouge n'est jamais un exemple.
+2. **Juger.** OMNIS note chaque vidéo sur 14 critères, de 0 à 10 :
+
+   | Critère | Ce qu'il mesure |
+   |---|---|
+   | performance | son rang parmi les vidéos vues |
+   | engagement | j'aime, commentaires et partages par vue |
+   | partages | les gens l'envoient (le signal le plus fort) |
+   | conversation | commentaires par j'aime, questions posées |
+   | accroche | type net, première coupe rapide, texte à l'écran, phrase courte |
+   | rythme | coupes dans la bonne zone, calées sur le tempo |
+   | niche | ses sujets à lui |
+   | tendance | ses hashtags reviennent partout en ce moment |
+   | originalité | ses hashtags sont rares, peu de concurrence |
+   | durée de vie | tuto ou astuce utile longtemps, plutôt qu'une actu |
+   | refaisable | courte, avec de la parole |
+   | qualité | tout ce qui fait une bonne vidéo, sans compter les vues |
+   | potentiel | bien faite, mais encore peu vue |
+   | risque | ligne rouge, ou polémique |
+
+   Chaque vidéo reçoit un ou plusieurs types :
+   - **parfaite** : au sommet, dans sa niche, refaisable ;
+   - **pépite** : très bien faite mais encore peu vue (peu de concurrence) ;
+   - **virale** : parmi les plus vues ;
+   - **tendance** : à faire vite ;
+   - **inspiration** : hors de sa niche, mais sa forme se reprend ;
+   - **durable** : utile longtemps ;
+   - **fait parler** : beaucoup de commentaires et de questions ;
+   - **risquée** : polémique, ou ligne rouge (jamais un exemple).
+
+   Le verdict final est inutile, utile, pépite ou parfaite.
 3. **Comprendre.** Pour chaque vidéo utile, il écrit une fiche « pourquoi ça a marché » :
    - le type d'accroche, la première coupe, le rythme au début, au milieu et à la fin ;
    - le texte à l'écran, les coupes calées ou non sur le tempo, la durée ;
    - la légende, les hashtags, et ce que disent les commentaires (questions, demandes de suite, rires).
    Il en tire une « recette » dans les leviers de son labo. Les leçons d'un exemple parfait vont dans son skill tree : la forme seulement, jamais les mots de l'auteur.
-4. **Tester.** Sur un exemple parfait, il ouvre un chantier. Il écrit 3 versions sur son propre sujet, chacune jugée par son juge et par sa fidélité à la recette. Une version trop proche des mots de l'original est éliminée d'office. Si aucune ne passe le seuil, rien ne sort et il note pourquoi la recette ne lui va pas.
+4. **Tester.** Sur un exemple parfait, il ouvre un chantier ; s'il n'en a pas, sur une pépite très bien faite qu'il peut refaire. D'une vidéo « inspiration », il ne garde que la forme dans son skill tree. Il écrit 3 versions sur son propre sujet, chacune jugée par son juge et par sa fidélité à la recette. Une version trop proche des mots de l'original est éliminée d'office. Si aucune ne passe le seuil, rien ne sort et il note pourquoi la recette ne lui va pas.
 5. **Sortir et vérifier.** La meilleure version suit le chemin habituel : atelier, tes feux verts, publication. Ton feu vert sur le script te dit qu'elle sort d'un chantier et pourquoi l'exemple a marché. À 3 jours, il compare ses vues à sa médiane : la recette est confirmée ou non sur sa chaîne, et ça aussi va dans son skill tree.
 
-Ce qu'il étudie et son chantier en cours sont dans `pont/exemples.json`. Code : `src/modules/Exemples.hpp` ; test : `tools/sim/exemplestest.cpp`.
+Ce qu'il étudie, ses notes, son chantier et ses derniers tests s'affichent dans Omnis Diffusion, au-dessus de la liste de ses vidéos (« Ce qu'OMNIS étudie sur TikTok ») ; le fichier est `pont/exemples.json`. Code : `src/modules/Exemples.hpp` ; test : `tools/sim/exemplestest.cpp`.
 
 ## Ce qu'OMNIS a appris de la comparaison avec Cockpit
 - **Il exploite quand ça perce** : quand ses vidéos passent souvent 100 000 vues, il teste moins de nouveaux réglages.

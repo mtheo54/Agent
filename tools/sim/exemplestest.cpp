@@ -61,6 +61,39 @@ int main(int argc, char** argv) {
     CHECK(LireExemple(nlohmann::json::parse("42")).url.empty());               // ligne illisible : ignorée
     CHECK(LireExemple(Video("a", 1, "", "", 10, {})).cle != LireExemple(Video("b", 1, "", "", 10, {})).cle);
 
+    // 1 bis) plus de jugement : critères mesurés, types
+    CHECK(np.criteres.contains("accroche") && np.criteres.contains("rythme") && np.criteres.contains("durable") && np.criteres.at("risque") == 0);
+    CHECK(np.A("parfaite") && np.A("virale") && !np.A("pepite"));
+    {
+        std::vector<ExempleVideo> w = vus;
+        // pépite : dans la niche, très bien faite (partagée, engagée, accroche nette, rythme), mais encore peu vue
+        nlohmann::json pj = Video("https://t/v/pepite", 300, "Raccourci FL Studio que personne ne connaît #flstudio #raccourci",
+                                  "Personne ne te dit ça sur FL Studio. Appuie sur Ctrl B. Dis-moi si tu connaissais ?", 16, {0.4, 2, 4, 6, 8, 10, 12, 14}, -1,
+                                  {"sérieux ??", "ça marche ?", "je savais pas merci", "et sur mac ?"}, {"#flstudio", "#raccourci"});
+        pj["vues_n"] = 4000, pj["partages_n"] = 60, pj["commentaires_n"] = 40;
+        const auto pep = LireExemple(pj);
+        // inspiration : hors niche (cuisine), très vue, accroche et rythme qui se reprennent
+        nlohmann::json ij = Video("https://t/v/inspi", 1.9e6, "Arrête de rater tes crêpes #cuisine", "Arrête de rater tes crêpes. Trois gestes.", 20, {0.3, 2, 4, 6, 8, 10, 12, 14, 16, 18});
+        const auto inspi = LireExemple(ij);
+        // tendance : un hashtag que la veille voit partout
+        const auto tend = LireExemple(Video("https://t/v/tend", 8000, "Le nouveau patch LoL #patch2524", "Le nouveau patch change tout.", 25, {1, 5}, -1, {}, {"#patch2524"}));
+        for (int k = 0; k < 8; ++k) w.push_back(LireExemple(Video("https://t/v/tp" + std::to_string(k), 900, "patch", "", 20, {3}, -1, {}, {"#patch2524"})));
+        // polémique : des commentaires qui la contestent
+        const auto pol = LireExemple(Video("https://t/v/pol", 1.1e6, "Ce producteur FL Studio copie tout ? #flstudio", "Il copie tout, regarde.", 22, {0.5, 3, 6}, -1,
+                                           {"c'est faux", "n'importe quoi", "fake", "honte"}, {"#flstudio"}));
+        for (const auto& x : {pep, inspi, tend, pol}) w.push_back(x);
+        const ExempleContexte cx2 = ContexteExemples(w, {"Le sidechain dans FL Studio", "raccourci beatmaking astuce", "League of Legends patch"});
+        const ExempleNote a = NoterExemple(pep, cx2), b = NoterExemple(inspi, cx2), t = NoterExemple(tend, cx2), d = NoterExemple(pol, cx2);
+        CHECK(a.A("pepite") && a.verdict == "pepite" && a.potentiel >= 0.45 && a.perf < 0.6);
+        CHECK(a.A("durable") && a.A("conversation"));
+        CHECK(b.A("inspiration") && !b.A("parfaite") && b.verdict == "utile");
+        CHECK(t.A("tendance") && t.criteres.at("tendance") >= 0.6 && t.criteres.at("durable") < 0.5);
+        CHECK(d.A("risquee") && d.criteres.at("risque") == 0.5 && !d.A("parfaite"));
+        CHECK(NoterExemple(haine, cx2).A("risquee") && NoterExemple(haine, cx2).verdict == "inutile");
+        const nlohmann::json aj = FicheJson(AnalyserExemple(pep), a);
+        CHECK(aj["note"]["criteres"].contains("potentiel") && aj["note"]["types"].size() >= 2);
+    }
+
     // 2) comprendre
     const ExempleFiche f = AnalyserExemple(parfaite);
     CHECK(f.accrocheType == "erreur");                                          // « Tu fais encore … ? »

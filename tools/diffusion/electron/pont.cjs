@@ -60,6 +60,8 @@ function planche(id, data) { id = safeId(id); if (!id) throw new Error('identifi
 /* ce que la veille TikTok a vu (écrit par le programme Python, pas par OMNIS : pas de champ schema) */
 function veille() { try { const j = JSON.parse(fs.readFileSync(path.join(sub('veille'), 'resume.json'), 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } }
 /* le bilan d'OMNIS sur ses vidéos publiées (à 12 h, à 3 jours ; écrit par OMNIS, pas de champ schema) */
+/* ce qu'OMNIS étudie sur TikTok : ses jugements, son chantier (écrit par OMNIS) */
+function exemples() { const j = readJson(path.join(base, 'exemples.json')); return j && Array.isArray(j.fiches) ? j : null; }
 function bilans() { try { const j = JSON.parse(fs.readFileSync(path.join(base, 'bilans.json'), 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } }
 /* ce que le labo d'OMNIS a mesuré (pont/labo.json, écrit par OMNIS) : leviers, meilleurs choix, découvertes */
 function labo() { return readJson(path.join(base, 'labo.json')); }
@@ -209,4 +211,4 @@ function watch(onNew) {
   });
 }
 
-module.exports = { SCHEMA, init, dir, list, retour, demande, labo, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, nettoyer, cerveauDemande, cerveauLire, validations, reponses, reponseLue, conversation, safeId };
+module.exports = { SCHEMA, init, dir, list, retour, demande, labo, exemples, audio, image, atelier, planche, veille, bilans, watch, veoDemande, veoResultat, veoFait, veoClip, veoVivant, genDemande, genResultat, genEtat, capacites, nettoyer, cerveauDemande, cerveauLire, validations, reponses, reponseLue, conversation, safeId };
