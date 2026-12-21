@@ -305,23 +305,6 @@ Script ScriptFromProp(const nlohmann::json& prop) {
 nlohmann::json LireJuge(const ContentSessionContext& ctx) { return ReadJson(ctx.dataDir / L"juge.json"); }
 void GarderJuge(const ContentSessionContext& ctx, const nlohmann::json& m) { WriteAtomic(ctx.dataDir / L"juge.json", m.dump(1)); }
 
-JugeVideo JugeDeScript(const Script& s, const std::string& format, const std::string& sujet, double cible, double duree) {
-    JugeVideo v;
-    v.format = format;
-    v.sujet = sujet;
-    v.titre = s.titre;
-    v.accroche = s.accroche;
-    v.cible = cible;
-    double t = 0;
-    for (const auto& l : s.lignes) {  // temps estimés si la voix n'est pas encore enregistrée
-        const double d = content_detail::Words(l.voix) / kWordsPerSecond + 0.25;
-        v.lignes.push_back({l.voix, l.ecran, l.t1 > 0 ? l.t0 : t, l.t1 > 0 ? l.t1 : t + d});
-        t += d;
-    }
-    v.duree = duree > 0 ? duree : t;
-    return v;
-}
-
 JugeContexte ContexteJuge(const ContentSessionContext& ctx, const fs::path& bridge, const std::vector<Feedback>& mine, const nlohmann::json& m) {
     JugeContexte cx;
     std::vector<const Feedback*> recents;
@@ -380,138 +363,17 @@ void JugeVeille(const ContentSessionContext& ctx, const fs::path& bridge, const 
 std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, const TikTokTraining& training, const std::vector<Feedback>& mine, long long now) {
     const fs::path etatF = ctx.dataDir / L"exemples.json";
     nlohmann::json st = ReadJson(etatF);
-    if (!st.is_object()) st = nlohmann::json::object();
-    for (const char* k : {"vus", "fiches", "historique"})
-        if (!st.contains(k) || !st[k].is_array()) st[k] = nlohmann::json::array();
-    std::set<std::string> vus;
-    for (const auto& c : st["vus"])
-        if (c.is_string()) vus.insert(c.get<std::string>());
-    // ce que la veille a vu (les 3 000 dernières lignes au plus)
-    std::vector<ExempleVideo> tout;
-    {
-        std::istringstream in(ReadAll(bridge / L"veille" / L"videos.jsonl"));
-        std::vector<std::string> lignes;
-        for (std::string l; std::getline(in, l);)
-            if (l.size() > 2) lignes.push_back(std::move(l));
-        if (lignes.size() > 3000) lignes.erase(lignes.begin(), lignes.end() - 3000);
-        for (const auto& l : lignes) {
-            const nlohmann::json j = nlohmann::json::parse(l, nullptr, false);
-            if (ExempleVideo v = LireExemple(j); !v.url.empty()) tout.push_back(std::move(v));
-        }
-    }
-    std::string report;
-    int nouvelles = 0, utiles = 0, parfaites = 0, lecons = 0;
-    std::map<std::string, int> parType;
-    if (!tout.empty()) {
-        std::vector<std::string> textes;
-        for (const auto& i : training.idees) textes.push_back(i.sujet + " " + i.titre);
-        for (const auto& f : training.formats) textes.push_back(f.nom);
-        textes.push_back(ReadAll(bridge / L"veille" / L"requetes.txt"));
-        const ExempleContexte cx = ContexteExemples(tout, textes);
-        for (const auto& v : tout) {
-            if (vus.contains(v.cle)) continue;
-            vus.insert(v.cle), st["vus"].push_back(v.cle), ++nouvelles;
-            const ExempleNote n = NoterExemple(v, cx);
-            for (const auto& t : n.types) ++parType[t];
-            if (n.verdict == "inutile") continue;
-            ++utiles;
-            const ExempleFiche f = AnalyserExemple(v);
-            nlohmann::json fj = FicheJson(f, n);
-            fj["vu_le"] = now;
-            if (n.verdict == "parfaite") {
-                ++parfaites;
-                // ce qu'un exemple parfait m'apprend va dans mon skill tree (6 leçons par séance au plus)
-                for (const auto& [noeud, texte] : f.lecons)
-                    if (lecons < 6) ApprendreDansArbre(ctx, bridge, noeud, texte, "exemple TikTok", now), ++lecons;
-                ctx.db.AddLesson("tiktok exemple", "pourquoi une vidéo a percé", f.pourquoi.empty() ? f.accroche : f.pourquoi.front());
-            } else if (n.A("inspiration")) {
-                // hors de ma niche : seulement la forme (accroche, montage, son), jamais le sujet
-                for (const auto& [noeud, texte] : f.lecons)
-                    if (lecons < 6 && (noeud == "accroche_art" || noeud == "art_montage" || noeud == "musique_beat")) {
-                        std::string t = texte;
-                        if (const auto k = t.find("Exemple qui a percé"); k != std::string::npos) t.replace(k, 19, "Vidéo hors de ma niche qui a percé");
-                        ApprendreDansArbre(ctx, bridge, noeud, t, "exemple TikTok (inspiration)", now), ++lecons;
-                    }
-            } else if (n.A("pepite"))
-                ctx.db.AddLesson("tiktok exemple", "pépite repérée (bien faite, encore peu vue)", f.pourquoi.empty() ? f.accroche : f.pourquoi.front());
-            st["fiches"].push_back(fj);
-        }
-        // je garde les 40 meilleures fiches, et le souvenir des 6 000 dernières vidéos vues
-        auto& fs_ = st["fiches"];
-        std::stable_sort(fs_.begin(), fs_.end(), [](const auto& a, const auto& b) { return a["note"].value("score", 0.0) > b["note"].value("score", 0.0); });
-        if (fs_.size() > 40) fs_.erase(fs_.begin() + 40, fs_.end());
-        if (st["vus"].size() > 6000) st["vus"].erase(st["vus"].begin(), st["vus"].end() - 6000);
-        if (nouvelles) log::Info("ContentStudio: exemples : {} vidéo(s) jugée(s), {} utile(s), {} parfaite(s)", nouvelles, utiles, parfaites);
-        if (parfaites || parType["pepite"]) {
-            static const std::vector<std::pair<const char*, const char*>> noms = {{"parfaite", "parfaite"}, {"pepite", "pépite"}, {"virale", "virale"},
-                                                                                  {"tendance", "sur une tendance"}, {"inspiration", "inspiration"},
-                                                                                  {"durable", "durable"}, {"conversation", "qui fait parler"}, {"risquee", "risquée"}};
-            std::string l;
-            for (const auto& [k, nom] : noms)
-                if (parType[k]) l += (l.empty() ? "" : ", ") + std::format("{} {}", parType[k], nom);
-            report = std::format("J'ai étudié {} vidéo{} TikTok ({} utile{}) : {}.", nouvelles, nouvelles > 1 ? "s" : "", utiles, utiles > 1 ? "s" : "", l);
-        }
-    }
-    // le chantier : vérifier celui qui est sorti, sinon en ouvrir un sur le meilleur exemple parfait pas encore travaillé
-    nlohmann::json& ch = st["chantier"];
-    if (ch.is_object() && ch.value("etat", std::string{}) == "sorti") {
-        const std::string id = ch.value("id", std::string{});
-        std::vector<double> autres;
-        double vues = -1;
-        long long le = 0;
-        for (const auto& f : mine) {
-            if (f.id == id) vues = f.vues, le = f.publieLe;
-            else if (f.publie && f.vues >= 0) autres.push_back(f.vues);
-        }
-        std::sort(autres.begin(), autres.end());
-        const double med = autres.size() >= 5 ? autres[autres.size() / 2] : -1;
-        if (vues >= 0 && le > 0 && now - le >= 3 * 86400) {  // jugée sur ses chiffres à 3 jours
-            if (const BilanChantierRes b = BilanChantier(ch, vues, med); b.pret) {
-                ApprendreDansArbre(ctx, bridge, "analyse", b.lecon, "test d'un exemple", now);
-                ctx.db.AddLesson("tiktok exemple", "recette testée sur ma chaîne", b.lecon);
-                report += (report.empty() ? "" : " ") + b.lecon;
-                ch["bilan"] = {{"ratio", std::round(b.ratio * 100) / 100}, {"confirme", b.confirme}, {"le", now}};
-                ch["etat"] = b.confirme ? "confirme" : "infirme";
-            } else ch["etat"] = "sans_mesure";
-            st["historique"].push_back(ch), ch = nullptr;
-        } else if (now - ch.value("ouvert", now) > 20 * 86400)
-            ch["etat"] = "perdu", st["historique"].push_back(ch), ch = nullptr;
-    } else if (ch.is_object() && now - ch.value("ouvert", now) > 7 * 86400)  // pas testé en 7 jours : l'exemple a vieilli
-        ch["etat"] = "abandonne", st["historique"].push_back(ch), ch = nullptr;
-    if (!ch.is_object()) {
-        std::set<std::string> deja;
-        for (const auto& h : st["historique"]) deja.insert(h.value("fiche", nlohmann::json::object()).value("cle", std::string{}));
-        // une parfaite d'abord ; sinon une pépite très bien faite que je peux refaire (moins sûre : elle n'a pas encore été vue)
-        const auto candidate = [&](const nlohmann::json& f, bool pepite) {
-            const nlohmann::json n = f.value("note", nlohmann::json::object());
-            if (deja.contains(f.value("cle", std::string{})) || now - f.value("vu_le", now) >= 5 * 86400) return false;
-            if (!pepite) return n.value("verdict", std::string{}) == "parfaite";
-            const nlohmann::json c = n.value("criteres", nlohmann::json::object());
-            return n.value("verdict", std::string{}) == "pepite" && c.value("qualite", 0.0) >= 0.75 && c.value("reproductible", 0.0) >= 0.8 && !f.value("accroche_type", std::string{}).empty();
-        };
-        const nlohmann::json* choisi = nullptr;
-        for (bool pep : {false, true}) {
-            for (const auto& f : st["fiches"])
-                if (candidate(f, pep)) { choisi = &f; break; }
-            if (choisi) break;
-        }
-        if (choisi) {
-            const nlohmann::json f = *choisi;  // copie : st change juste après
-            const bool pep = f["note"].value("verdict", std::string{}) == "pepite";
-            ch = {{"fiche", f}, {"etat", "a_tester"}, {"ouvert", now}, {"depuis", pep ? "pepite" : "parfaite"}};
-            log::Info("ContentStudio: chantier ouvert sur {} ({})", pep ? "une pépite" : "un exemple parfait", f.value("url", std::string{}));
-            report += (report.empty() ? "" : " ") + std::string(pep ? "Je travaille sur une pépite (très bien faite, encore peu vue) : je la teste avant de sortir quoi que ce soit."
-                                                                    : "Je travaille sur un exemple qui a percé : je le teste avant de sortir quoi que ce soit.");
-        }
-    }
-    if (st["historique"].size() > 50) st["historique"].erase(st["historique"].begin(), st["historique"].end() - 50);
+    std::vector<std::string> textes;
+    for (const auto& i : training.idees) textes.push_back(i.sujet + " " + i.titre);
+    for (const auto& f : training.formats) textes.push_back(f.nom);
+    textes.push_back(ReadAll(bridge / L"veille" / L"requetes.txt"));
+    const EtudeExemples e = EtudierExemples(st, ReadAll(bridge / L"veille" / L"videos.jsonl"), textes, mine, now);
+    for (const auto& [noeud, texte, source] : e.arbre) ApprendreDansArbre(ctx, bridge, noeud, texte, source, now);
+    for (const auto& [sujet, texte] : e.notes) ctx.db.AddLesson("tiktok exemple", sujet, texte);
+    for (const auto& l : e.journal) log::Info("ContentStudio: {}", l);
     WriteAtomic(etatF, st.dump(1));
-    // la vue pour Omnis Diffusion et le launcher : sans la liste des vidéos vues
-    nlohmann::json vue = {{"schema", "omnis-pont/1"}, {"maj", now}, {"fiches", nlohmann::json::array()}, {"chantier", st["chantier"]},
-                          {"historique", st["historique"]}};
-    for (std::size_t i = 0; i < st["fiches"].size() && i < 15; ++i) vue["fiches"].push_back(st["fiches"][i]);
-    WriteAtomic(bridge / L"exemples.json", vue.dump(1));
-    return report;
+    WriteAtomic(bridge / L"exemples.json", VueExemples(st, now).dump(1));  // pour Omnis Diffusion et le launcher
+    return e.report;
 }
 
 // Le chantier en cours (null s'il n'y en a pas) et sa mise à jour, pour la fabrication du script

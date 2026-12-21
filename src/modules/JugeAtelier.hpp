@@ -10,6 +10,24 @@
 
 namespace companion {
 
+// Un script pas encore enregistré, pour le juge (temps estimés si la voix manque).
+inline JugeVideo JugeDeScript(const Script& s, const std::string& format, const std::string& sujet, double cible, double duree) {
+    JugeVideo v;
+    v.format = format;
+    v.sujet = sujet;
+    v.titre = s.titre;
+    v.accroche = s.accroche;
+    v.cible = cible;
+    double t = 0;
+    for (const auto& l : s.lignes) {  // temps estimés si la voix n'est pas encore enregistrée
+        const double d = content_detail::Words(l.voix) / kWordsPerSecond + 0.25;
+        v.lignes.push_back({l.voix, l.ecran, l.t1 > 0 ? l.t0 : t, l.t1 > 0 ? l.t1 : t + d});
+        t += d;
+    }
+    v.duree = duree > 0 ? duree : t;
+    return v;
+}
+
 inline JugeVideo JugeVideoDeProp(const nlohmann::json& prop, double duree) {
     JugeVideo v;
     v.id = prop.value("id", std::string{});
