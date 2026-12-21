@@ -364,7 +364,10 @@ std::string RunExemples(ContentSessionContext& ctx, const fs::path& bridge, cons
     const fs::path etatF = ctx.dataDir / L"exemples.json";
     nlohmann::json st = ReadJson(etatF);
     std::vector<std::string> textes;
-    for (const auto& i : training.idees) textes.push_back(i.sujet + " " + i.titre);
+    for (const auto& i : training.idees) {  // sujets et étiquettes : pas les titres (leurs mots courants passeraient pour ma niche)
+        textes.push_back(i.sujet);
+        for (const auto& t : i.tags) textes.push_back(t);
+    }
     for (const auto& f : training.formats) textes.push_back(f.nom);
     textes.push_back(ReadAll(bridge / L"veille" / L"requetes.txt"));
     const EtudeExemples e = EtudierExemples(st, ReadAll(bridge / L"veille" / L"videos.jsonl"), textes, mine, now);
@@ -1186,8 +1189,9 @@ std::string RunContentSession(ContentSessionContext& ctx, std::stop_token stop) 
     // Ma partie test : un exemple parfait attend d'être testé. Sa recette remplace l'expérience du labo (qui mesure quand
     // même ce qu'elle donne). Jamais pour ta demande, ni pour une séance reprise.
     nlohmann::json chantier = !yours && !rp.ok ? ChantierEnCours(ctx) : nlohmann::json(nullptr);
-    if (chantier.is_object())
-        for (const auto& [l, a] : chantier["fiche"].value("recette", nlohmann::json::object()).items())
+    // (copie locale : itérer « .value(...).items() » parcourrait un temporaire déjà détruit)
+    if (const nlohmann::json recette = chantier.is_object() ? chantier["fiche"].value("recette", nlohmann::json::object()) : nlohmann::json::object(); chantier.is_object())
+        for (const auto& [l, a] : recette.items())
             if (const LabLever* L = lab.Lever(l); L && a.is_string() && L->Arm(a.get<std::string>()) && allowed(l, a.get<std::string>())) choice[l] = a.get<std::string>();
     // Une vidéo ratée à retenter (bilan à 12 h) passe une fois sur deux avant le reste (jamais avant ta demande).
     nlohmann::json aRefaire = ReadJson(ctx.dataDir / L"a_refaire.json");

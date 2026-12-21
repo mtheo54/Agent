@@ -66,7 +66,11 @@ inline bool Has(const std::string& lower, std::initializer_list<const char*> xs)
 inline std::vector<std::string> Mots(const std::string& s) {
     static const std::set<std::string> vides = {"le", "la", "les", "un", "une", "des", "de", "du", "et", "en", "a", "à", "ce", "ca", "ça", "tu", "je",
                                                 "il", "on", "que", "qui", "pour", "sur", "dans", "pas", "est", "the", "and", "of", "to", "in", "fyp",
-                                                "foryou", "pourtoi", "viral", "tiktok", "fy", "foryoupage", "xyzbca"};
+                                                "foryou", "pourtoi", "viral", "tiktok", "fy", "foryoupage", "xyzbca", "tes", "ton", "ta", "mes", "mon", "ma",
+                                                "tout", "tous", "toute", "plus", "moins", "avec", "sans", "fait", "faire", "comment", "pourquoi", "voilà",
+                                                "voila", "arrête", "arrete", "vraiment", "jamais", "toujours", "mieux", "trop", "très", "tres", "vous",
+                                                "nous", "elle", "ils", "sont", "été", "être", "avoir", "cette", "ces", "son", "sa", "ses", "leur", "aux",
+                                                "par", "mais", "ou", "où", "donc", "car", "ni", "si", "quand", "même", "meme", "bien", "rien", "ici"};
     std::vector<std::string> out;
     std::string w;
     auto flush = [&] {
@@ -197,7 +201,17 @@ struct ExempleContexte {
     std::set<std::string> motsChaine;      // mots de ses sujets, formats, recherches (minuscules)
     std::vector<double> perfs;             // la mesure de performance de toutes les vidéos vues (pour le rang)
     std::map<std::string, int> tags;       // hashtag (minuscules) -> nombre de vidéos vues qui l'ont
+    std::set<std::string> expressions;     // ses sujets et étiquettes collés (« fl studio » -> « flstudio ») : ses hashtags de fond
+    int videos = 0;
 };
+namespace exemples_detail {
+inline std::string Colle(const std::string& s) {  // « #FL Studio » -> « flstudio »
+    std::string o;
+    for (unsigned char c : s)
+        if (std::isalnum(c) || c >= 0x80) o += static_cast<char>(std::tolower(c));
+    return o;
+}
+}  // namespace exemples_detail
 struct ExempleNote {
     double perf = 0, engagement = -1, pertinence = 0, faisable = 0, score = 0, potentiel = 0, qualite = 0;
     std::map<std::string, double> criteres;  // nom -> 0..1 (seulement les critères mesurés)
@@ -216,9 +230,12 @@ inline double ExemplePerfBrute(const ExempleVideo& v) {
 
 inline ExempleContexte ContexteExemples(const std::vector<ExempleVideo>& vus, const std::vector<std::string>& textesChaine) {
     ExempleContexte c;
-    for (const auto& t : textesChaine)
+    for (const auto& t : textesChaine) {
         for (const auto& w : exemples_detail::Mots(t))
             if (w.size() >= 3) c.motsChaine.insert(w);
+        if (t.size() <= 40) c.expressions.insert(exemples_detail::Colle(t));
+    }
+    c.videos = static_cast<int>(vus.size());
     for (const auto& v : vus) {
         if (const double p = ExemplePerfBrute(v); p > 0) c.perfs.push_back(p);
         std::set<std::string> uniques;
@@ -284,13 +301,23 @@ inline ExempleNote NoterExemple(const ExempleVideo& v, const ExempleContexte& c)
     n.pertinence = std::min(1.0, static_cast<double>(communs.size()) / 3.0);
     C["niche"] = n.pertinence;
     if (!v.hashtags.empty() && !c.tags.empty()) {
+        // une tendance : un hashtag qui revient souvent, mais pas un hashtag de fond : celui de la niche elle-même
+        // (#flstudio, #lol : exactement un de ses sujets ou étiquettes), un fourre-tout (#fyp), ou un hashtag présent
+        // sur plus de 40 % des vidéos vues (il est partout, il ne dit rien du moment)
+        const auto deFond = [&](const std::string& h) {
+            const std::string l = Colle(h);
+            if (Mots(Lower(h)).empty() || c.expressions.contains(l) || c.motsChaine.contains(l)) return true;
+            const auto it = c.tags.find(Lower(h));
+            return it != c.tags.end() && c.videos >= 5 && it->second * 10 > c.videos * 4;
+        };
         int maxF = 0, rares = 0;
         for (const auto& h : v.hashtags) {
             const auto it = c.tags.find(Lower(h));
             const int f = it == c.tags.end() ? 0 : it->second;
-            maxF = std::max(maxF, f), rares += f <= 2;
+            rares += f <= 2;
+            if (!deFond(h)) maxF = std::max(maxF, f);
         }
-        C["tendance"] = std::min(1.0, std::max(0, maxF - 1) / 6.0);
+        C["tendance"] = maxF >= 3 ? std::min(1.0, (maxF - 1) / 4.0) : 0.0;
         C["originalite"] = static_cast<double>(rares) / static_cast<double>(v.hashtags.size());
     }
     {
@@ -574,7 +601,8 @@ inline BilanChantierRes BilanChantier(const nlohmann::json& chantier, double vue
 // d'essai tools/sim/partietest.cpp aussi : le même code tourne sur ton PC et dans le test).
 //   st     : son état (<données>/exemples.json), modifié ici
 //   jsonl  : pont/veille/videos.jsonl
-//   textes : ses sujets, formats et recherches (pour reconnaître sa niche)
+//   textes : ses sujets, les étiquettes de ses idées, ses formats et recherches (pour reconnaître sa niche ; pas les
+//            titres, dont les mots courants feraient passer n'importe quoi pour sa niche)
 //   mine   : les retours de ses vidéos (pour vérifier un chantier sorti)
 // ---------------------------------------------------------------------------------------------------------------
 struct EtudeExemples {

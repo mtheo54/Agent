@@ -83,7 +83,7 @@ def main() -> None:
     pont = d / 'pont'
     a = SimpleNamespace(heures=0.2, pont=str(pont), requetes='fl studio', sans_fil=False, par_tour=3, regard_max=6.0, max_videos=6, whisper='',
                         chrome=sys.argv[1] if len(sys.argv) > 1 else '', headless=True, base=f'http://127.0.0.1:{srv.server_port}', pauses=0,
-                        commentaires=40, seuil_commentaires=20000)
+                        commentaires=40, seuil_commentaires=20000, langue='fr')
     OV.Veille(a).run()
     srv.shutdown()
     vs = [json.loads(l) for l in (pont / 'veille' / 'videos.jsonl').read_text(encoding='utf-8').splitlines()]
@@ -130,6 +130,11 @@ def main() -> None:
     check(not OV.texte_dans(g), 'image unie : pas de texte')
     g[120:132, 10:80] = np.tile([40.0, 250.0, 40.0, 250.0], (12, 18))[:, :70]
     check(OV.texte_dans(g), 'bande de lettres contrastées : texte vu')
+    g2 = np.full((160, 90), 40.0, dtype=np.float32)
+    g2[120:132, 30:58] = np.tile([40.0, 250.0], (12, 14))
+    check(OV.texte_dans(g2), 'texte court (28 colonnes) : vu aussi')
+    check(OV.merite_commentaires({'likes_n': 4000, 'partages_n': 900}, 20000) and not OV.merite_commentaires({'likes_n': 4000, 'partages_n': 10}, 20000),
+          'commentaires lus aussi pour une vidéo peu vue mais très partagée')
     print('veille : tout est bon' if ok else 'veille : ÉCHEC')
     sys.exit(0 if ok else 1)
 

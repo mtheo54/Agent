@@ -178,10 +178,16 @@ def texte_a_l_ecran(png: bytes) -> bool:
 
 
 def texte_dans(g) -> bool:
+    """Fenêtres de 12 lignes sur 30 colonnes : un texte court (« MON AVIS ») ne remplit pas toute la largeur ; une
+    image qui bouge (motifs, mire) reste sous 0,15, un texte au-dessus de 0,24 (mesuré sur des vidéos de test)."""
     import numpy as np
     dx = np.abs(np.diff(g, axis=1)) > 60
-    bandes = [float(dx[i:i + 12].mean()) for i in range(0, g.shape[0] - 12, 6)]
-    return bool(bandes) and max(bandes) > 0.16
+    h, w = dx.shape
+    best = 0.0
+    for i in range(0, h - 12, 6):
+        for j in range(0, max(1, w - 30), 6):
+            best = max(best, float(dx[i:i + 12, j:j + 30].mean()))
+    return best > 0.22
 
 
 def analyse_montage(images: list[tuple]) -> dict:
@@ -225,8 +231,11 @@ def analyse_montage(images: list[tuple]) -> dict:
 # Son : énergie, parole, transcription (faster-whisper, facultatif)
 # ---------------------------------------------------------------------------------------------------------------
 class Oreille:
-    def __init__(self, modele: str | None):
+    def __init__(self, modele: str | None, langue: str = 'fr'):
         self.model = None
+        # la langue de la niche : sur une voix couverte par la musique, Whisper devine mal (essai : japonais et tchèque
+        # pour du français) ; « auto » le laisse deviner
+        self.langue = None if langue in ('', 'auto') else langue
         if modele:
             try:
                 from faster_whisper import WhisperModel  # type: ignore
@@ -258,7 +267,7 @@ class Oreille:
         out['musique'] = bool(out['dynamique'] < 0.45 and bpm is not None)
         if self.model is not None:
             try:
-                segs, info = self.model.transcribe(pcm, language=None, vad_filter=True, beam_size=1)
+                segs, info = self.model.transcribe(pcm, language=self.langue, vad_filter=True, beam_size=1)
                 txt = ' '.join(s.text.strip() for s in segs).strip()
                 out['langue'] = info.language
                 out['transcription'] = txt[:600]
@@ -293,6 +302,15 @@ def tempo(pcm, rate: int = 16000) -> float | None:
 # ---------------------------------------------------------------------------------------------------------------
 # Commentaires : seulement ceux que la page de la vidéo affiche à un visiteur sans compte (lecture seule)
 # ---------------------------------------------------------------------------------------------------------------
+def merite_commentaires(v: dict, seuil: float) -> bool:
+    """Les vidéos qui marchent, et celles encore peu vues mais très partagées ou très commentées (les pépites
+    possibles : OMNIS veut savoir pourquoi les gens réagissent)."""
+    likes, vues = v.get('likes_n') or 0, v.get('vues_n') or 0
+    if max(likes, vues / 20) >= seuil:
+        return True
+    return likes >= 1000 and ((v.get('partages_n') or 0) / likes >= 0.1 or (v.get('commentaires_n') or 0) / likes >= 0.05)
+
+
 COMMENTS_JS = r"""
 () => [...document.querySelectorAll('[data-e2e="comment-level-1"], [data-e2e="comment-text"]')]
   .map(e => (e.textContent || '').trim()).filter(t => t.length > 1).slice(0, 25)
@@ -415,7 +433,7 @@ class Veille:
                     self.vus.add(v.get('url'))
                 except ValueError:
                     pass
-        self.oreille = Oreille(a.whisper)
+        self.oreille = Oreille(a.whisper, getattr(a, 'langue', 'fr'))
         self.rng = random.Random()
         self.fin = time.time() + a.heures * 3600
         self.n = 0
@@ -479,8 +497,7 @@ class Veille:
         v['montage'] = analyse_montage(images)
         v['ecoute'] = self.oreille.ecoute(son)
         # une vidéo qui marche : OMNIS voudra savoir pourquoi les gens réagissent
-        if (self.a.commentaires and self.nc < self.a.commentaires and '/video/' in v['url']
-                and max(v.get('likes_n') or 0, (v.get('vues_n') or 0) / 20) >= self.a.seuil_commentaires):
+        if self.a.commentaires and self.nc < self.a.commentaires and '/video/' in v['url'] and merite_commentaires(v, self.a.seuil_commentaires):
             v['commentaires_lus'] = lire_commentaires(page.context, v['url'])
             self.nc += 1
         self.vus.add(v['url'])
@@ -577,6 +594,7 @@ def main() -> None:
     ap.add_argument('--regard-max', type=float, default=25.0, help='secondes regardées au plus par vidéo')
     ap.add_argument('--max-videos', type=int, default=0)
     ap.add_argument('--whisper', default='base', help='modèle faster-whisper (tiny, base, small) ; vide pour ne pas transcrire')
+    ap.add_argument('--langue', default='fr', help='langue des vidéos pour la transcription (fr, en… ; auto pour deviner)')
     ap.add_argument('--chrome', default='', help='chemin de Chrome, si besoin')
     ap.add_argument('--headless', action='store_true', help='sans fenêtre')
     ap.add_argument('--base', default='https://www.tiktok.com')

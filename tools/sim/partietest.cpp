@@ -45,7 +45,10 @@ int main(int argc, char** argv) {
     const TikTokTraining training = LoadTraining(assets / "persona" / "tiktok.json");
     const LabConfig lab = LoadLab(assets / "persona" / "tiktok.json");
     std::vector<std::string> textes;  // exactement comme ContentStudio::RunExemples
-    for (const auto& i : training.idees) textes.push_back(i.sujet + " " + i.titre);
+    for (const auto& i : training.idees) {
+        textes.push_back(i.sujet);
+        for (const auto& t : i.tags) textes.push_back(t);
+    }
     for (const auto& f : training.formats) textes.push_back(f.nom);
     textes.push_back(Lire(pont / "veille" / "requetes.txt"));
 
@@ -126,7 +129,8 @@ int main(int argc, char** argv) {
         const FormatSpec* spec = idee ? training.Format(idee->format) : nullptr;
         if (!spec && !training.formats.empty()) spec = &training.formats.front();
         LabChoice choice;
-        for (const auto& [l, a] : fiche.value("recette", nlohmann::json::object()).items())
+        const nlohmann::json recette = fiche.value("recette", nlohmann::json::object());  // copie : pas d'items() sur un temporaire
+        for (const auto& [l, a] : recette.items())
             if (const LabLever* L = lab.Lever(l); L && a.is_string() && L->Arm(a.get<std::string>())) choice[l] = a.get<std::string>();
         const double target = LabTargetSeconds(choice, *spec);
         ligne(std::format("Son sujet à lui : « {} » ({}), format {}, durée visée {:.0f} s.\n", idee ? idee->titre : "?", idee ? idee->sujet : "?", spec->id, target));
